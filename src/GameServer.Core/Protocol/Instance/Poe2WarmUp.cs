@@ -82,7 +82,7 @@ public static class Poe2WarmUp
                 byte[] message = Convert.FromHexString($"01A500{skill:X8}0400FF08{session.MonsterId(target):X8}{at.GridX:X8}{at.GridY:X8}");
                 int sheets = session.SheetsMade;
                 long start = Stopwatch.GetTimestamp();
-                var answers = session.Handle(message, now);
+                var answers = session.Answer(message, now);
                 used?.Invoke(Stopwatch.GetElapsedTime(start).TotalMilliseconds, session.SheetsMade - sheets);
                 Say(answers);
                 Say(session.Handle([0x01, 0xbe, 0x00], now));

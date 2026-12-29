@@ -34,10 +34,37 @@ public sealed class Poe2FrameClock
     private long _worldMs;     // the world time the client has been sent, ms after _start
     private byte _setting;     // the client's +0x124 (the length the next 0x2f4 queues)
 
+    /// <summary>Whether the Gateway sends whole frames only (env <c>Game_POE2_WHOLE_FRAMES=1</c>; off: frames as long as the time they cover, and the
+    /// answers in one of their own). Recorded on the official server, 28 Dec, 1.0.1: in 194,971 frames no 0x2f5 at all, one frame end every 33 ms. Off: in
+    /// the one start with it (29 Dec) the client drew no world after entering, three entries of three.</summary>
+    public static bool WholeFrames { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WHOLE_FRAMES") == "1";
+
+    /// <summary>Whether a frame end carries its number (env <c>Game_POE2_FRAME_COUNT</c>, on unless "0": always the same, as before).</summary>
+    public static bool Counts { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_FRAME_COUNT") != "0";
+
+    private readonly bool _whole;
+    private uint? _number;      // the last frame end's
+
+    /// <summary>The number of the last frame end; null when they carry none.</summary>
+    public uint? Number => _number;
+
+    /// <summary>The next whole beat after <paramref name="now"/>: the beats keep their places in time, however late one ran.</summary>
+    public double NextBeat(double now) => _start + (Math.Floor((ElapsedMs(now) + 1) / (double)RegularMs) + 1) * RegularMs / 1000;
+
+    private byte[] NextEnd()
+    {
+        if (_number is not { } n) return InstanceProtocolPoe2.FrameEnd();
+        _number = n + 1;
+        return InstanceProtocolPoe2.FrameEnd(n + 1);
+    }
+
     /// <param name="start">The session time (seconds) the frames start from (the session sent the beat's 0x2f5 before).</param>
     /// <param name="regularMs">The beat's length.</param>
-    public Poe2FrameClock(double start, byte regularMs = InstanceSessionPoe2.FrameMs)
+    /// <param name="whole">Frames of the beat's length only (<see cref="WholeFrames"/>): what is sent between two beats belongs to the frame under way.</param>
+    /// <param name="before">The number of the area's last frame before these; null: the ends carry none.</param>
+    public Poe2FrameClock(double start, byte regularMs = InstanceSessionPoe2.FrameMs, bool whole = false, uint? before = null)
     {
+        (_whole, _number) = (whole, before);
         if (regularMs == 0) throw new ArgumentOutOfRangeException(nameof(regularMs));
         (_start, RegularMs, _setting) = (start, regularMs, regularMs);
     }
@@ -56,11 +83,18 @@ public sealed class Poe2FrameClock
     /// frames).</summary>
     public IReadOnlyList<byte[]> End(double now, int reserveMs = 0)
     {
+        if (_whole)
+        {
+            // One for each beat that has passed; a beat may run half a millisecond early.
+            var ends = new List<byte[]>(1);
+            for (long beats = (ElapsedMs(now) + 1) / RegularMs; _worldMs < beats * RegularMs; _worldMs += RegularMs) ends.Add(NextEnd());
+            return ends;
+        }
         long due = ElapsedMs(now) - reserveMs;
         byte length = (byte)Math.Clamp(due - _worldMs, 1, 255);
         var sent = new List<byte[]>(3);
         if (length != _setting) sent.Add(InstanceProtocolPoe2.FrameLength(length));
-        sent.Add(InstanceProtocolPoe2.FrameEnd());
+        sent.Add(NextEnd());
         _worldMs += length;
         _setting = length;
         if (length < RegularMs)
@@ -79,7 +113,7 @@ public sealed class Poe2FrameClock
     /// </summary>
     public IReadOnlyList<byte[]> Flush(double now, IReadOnlyList<byte[]> messages)
     {
-        if (messages.Count == 0) return [];
+        if (messages.Count == 0 || _whole) return messages;
         var sent = new List<byte[]>(messages.Count + 6);
         if (ElapsedMs(now) - _worldMs >= 2) sent.AddRange(End(now, reserveMs: 1));
         sent.AddRange(messages);
@@ -94,5 +128,5 @@ public sealed class Poe2FrameClock
     /// millisecond past now covers the contact itself: the action began at most 1 ms before the server's time. Nothing when the last end
     /// is less than 2 ms ago.
     /// </summary>
-    public IReadOnlyList<byte[]> Mark(double now) => ElapsedMs(now) + 1 - _worldMs < 2 ? [] : End(now + 0.001);
+    public IReadOnlyList<byte[]> Mark(double now) => _whole || ElapsedMs(now) + 1 - _worldMs < 2 ? [] : End(now + 0.001);
 }

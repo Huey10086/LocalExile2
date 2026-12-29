@@ -63,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
         if (m.Stat("support_holy_descent_consecrated_ground_on_landing") == 0) return;
         double radius = AreaCells(Math.Round(m.Stat("support_holy_descent_consecrated_ground_on_landing_radius") * m.RadiusMultiplier, MidpointRounding.AwayFromZero)),
             seconds = m.Stat("support_holy_descent_consecrated_ground_base_duration_ms") / 1000.0 * GroundDuration(m);
-        ScheduleAction(at, t => _stormMessages.AddRange(AddGround(new("Consecration", 0, land ?? Walk.Cell(t), radius, seconds, Hostile: false, Dot: [], Key: $"holy:{use.SkillId}") { Limit = int.MaxValue }, t)));
+        ScheduleAction(at, t => _stormMessages.AddRange(AddGround(new("Consecration", 0, land ?? Walk.Cell(t), radius, seconds, Hostile: false, Dot: [], Key: $"holy:{use.SkillId}") { Limit = int.MaxValue, Grows = GroundGrowth(m, 0, 0) }, t)));
     }
 
     /// <summary>What Consecrated Ground gives those of its side in it (KeywordPopups ConsecratedGround): 5 % of maximum life
@@ -84,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
         if (stands && !had) sent.AddRange(ApplyBuff(PlayerId, ConsecratedBuff, double.PositiveInfinity, now));
         if (!stands && had) sent.AddRange(RemoveBuff(PlayerId, ConsecratedBuff));
         sent.AddRange(stands
-            ? GiveSpiritStats(ConsecratedBuff, now, ("life_regeneration_rate_per_minute_%", 0x1b9, ConsecratedRegeneration * 60), ("curse_effect_on_self_+%", Poe2Build.Stat(0x4f1), ConsecratedCurses))
+            ? GiveSpiritStats(ConsecratedBuff, now, ("life_regeneration_rate_per_minute_%", 0x1b9, ConsecratedRegeneration * 60), ("curse_effect_on_self_+%", 0x4f2u, ConsecratedCurses))
             : GiveSpiritStats(ConsecratedBuff, now));
         if (stands != had) sent.AddRange(RescalePlayerCurses(now));
         foreach (var m in _minions.Where(m => m.Life > 0 && m.Life < m.MaximumLife && OnConsecratedGround(MinionCell(m, now), now)).ToList())
@@ -102,7 +102,7 @@ public sealed partial class InstanceSessionPoe2
     private double AtmosphericSeconds() =>
         _activePersistent.Values.Max(a => (int?)GemModifiers(a.SkillId).Stat("support_atmospheric_mana_spells_usable_without_mana_cost_for_X_ms_on_reaching_low_mana")) / 1000.0 ?? 0;
 
-    private void LowManaTick(double now)
+    internal void LowManaTick(double now)
     {
         bool low = PlayerOnLowMana && _playerLife > 0;
         if (low && !_onLowMana && AtmosphericSeconds() > 0) _lowManaAt = now;
@@ -148,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
         use.Once.ShockedGround = true;
         var cell = MonsterCell(i, now);
         return AddGround(new("ShockedGround", 0, (cell.X, cell.Y), AreaCells(Math.Round(m.Stat("support_shocking_leap_shocked_ground_radius") * m.RadiusMultiplier, MidpointRounding.AwayFromZero)),
-            m.Stat("support_shocking_leap_shocked_ground_duration_ms") / 1000.0 * GroundDuration(m), Hostile: false, Dot: [], Key: $"leap:{use.SkillId}"), now);
+            m.Stat("support_shocking_leap_shocked_ground_duration_ms") / 1000.0 * GroundDuration(m), Hostile: false, Dot: [], Key: $"leap:{use.SkillId}") { Grows = GroundGrowth(m, 0, 0) }, now);
     }
 
     // What one use does at most once, shared by the use's copies.

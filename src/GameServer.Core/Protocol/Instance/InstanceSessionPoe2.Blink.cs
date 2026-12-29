@@ -20,15 +20,16 @@ public sealed partial class InstanceSessionPoe2
     // The flags (Stats rows + 1) of the reservations that take the place of the dodge roll. BuffDefinitions' GrantedFlags of their buffs.
     private static readonly Dictionary<string, (string Id, uint Key)> DodgeReplacements = new()
     {
-        [BlinkEffect] = ("dodge_roll_is_replaced_by_blink", Poe2Build.Stat(0x481c)),
-        [BlitzEffect] = ("dodge_roll_is_replaced_by_black_powder_blitz", Poe2Build.Stat(0x5854)),
+        [BlinkEffect] = ("dodge_roll_is_replaced_by_blink", 0x481du),
+        [BlitzEffect] = ("dodge_roll_is_replaced_by_black_powder_blitz", 0x5855u),
+        [QueenEffect] = ("dodge_roll_is_replaced_by_locusts", 0x6943u),   // the dodge key still rolls with it (InstanceSessionPoe2.QueensProcession.cs)
     };
 
     // "While active, replaces your dodge roll": Sands of Silk's Sand Blink and Nightwalker's Shadowstep reserve nothing. Each has a buff
     // blink_fake_reservation_* with Blink's flag, and the dodge key takes the skill by the item's own stat (0x1401ae6c7, Shadowstep first,
     // then 0x1401ae7cc). That the buff is on for as long as the item is worn is inferred.
-    private static readonly (string Effect, string Buff, string Id, uint Key)[] WornBlinks =
-        [("BlinkSandPlayer", "blink_fake_reservation_sand", "unique_blink_sand", Poe2Build.Stat(0x55f2)), ("ShadowstepPlayer", "blink_fake_reservation_shadow", "unique_shadowstep", Poe2Build.Stat(0x6f19))];
+    internal static readonly (string Effect, string Buff, string Id, uint Key)[] WornBlinks =
+        [("BlinkSandPlayer", "blink_fake_reservation_sand", "unique_blink_sand", 0x55f5u), ("ShadowstepPlayer", "blink_fake_reservation_shadow", "unique_shadowstep", 0x6f1du)];
 
     // Without one of these taken back the client would look for a skill that is gone, and neither blink nor roll.
     private static readonly HashSet<uint> DodgeFlags = [.. DodgeReplacements.Values.Select(r => r.Key), .. WornBlinks.Select(b => b.Key)];
@@ -48,8 +49,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // blink_travel_distance, blink_valid_placement_search_radius and active_skill_override_turn_duration_ms (Stats rows + 1).
-    private static readonly (uint Key, string Id)[] BlinkRecordStats =
-        [(Poe2Build.Stat(0x45a8), "active_skill_override_turn_duration_ms"), (Poe2Build.Stat(0x481d), "blink_travel_distance"), (Poe2Build.Stat(0x481e), "blink_valid_placement_search_radius")];
+    internal static readonly (uint Key, string Id)[] BlinkRecordStats =
+        [(0x45a9u, "active_skill_override_turn_duration_ms"), (0x481eu, "blink_travel_distance"), (0x481fu, "blink_valid_placement_search_radius")];
 
     private static IEnumerable<(uint Key, int Value)> BlinkStats(HandSkill hand)
     {

@@ -20,13 +20,20 @@ public sealed record PlacedArmRoom(string Path, int X, int Y, int Width, int Hei
 /// angle and room.</summary>
 public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room)
 {
+    /// <summary>Which of the room's point lists holds it (<see cref="NamedPoint"/>).</summary>
+    public int Section { get; init; }
+
     /// <summary>The ground of the point's room, in area cells.</summary>
     public (int X, int Y, int Width, int Height) Ground { get; init; }
 }
 
 /// <summary>A camp of the Conquerors league in a placed room (<see cref="AreaObjects.Poe2Camps"/>): its spawner, and the line that
 /// marks its chest's place, null without one.</summary>
-public sealed record Poe2Camp(Poe2PlacedObject Spawner, Poe2PlacedObject? Chest);
+public sealed record Poe2Camp(Poe2PlacedObject Spawner, Poe2PlacedObject? Chest)
+{
+    /// <summary>The lines the room links to the spawner as "small_chest": two in each room of a supply camp.</summary>
+    public IReadOnlyList<Poe2PlacedObject> Small { get; init; } = [];
+}
 
 /// <summary>The area transitions and waypoints of a generated grid, placed as <see cref="DoodadStage"/>'s tile lines
 /// place tile objects (<c>0x142041200</c>): row by row, every tile origin's objects (the record master's Reskin copy
@@ -74,6 +81,10 @@ public static class AreaObjects
         "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelCosmetic", "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelBlockerCosmetic",
         // The secret doors of the Mausoleum of the Praetor (G1_8) and their switches.
         Poe2SwitchDoors.CryptSwitch, Poe2SwitchDoors.CryptDoor, Poe2SwitchDoors.MausoleumSwitch, Poe2SwitchDoors.MausoleumDoor,
+        // The way out of the Crowbell's last arena (G1_11).
+        Poe2CrowbellArena.RootDoor,
+        // What Draven and Asinia stand on (G1_8, G1_9): it starts their fights.
+        GameServer.Core.Protocol.Instance.Act1BossScripts.DravensMedallion, GameServer.Core.Protocol.Instance.Act1BossScripts.AsiniasMedallion,
     };
 
     /// <summary>The Ziggurat Encampment's door to the Temple of Kopec (Act 3), which a tile of the town places.</summary>
@@ -127,7 +138,7 @@ public static class AreaObjects
         Place(files, result, IsPoe2TileChest, _ => false);
 
     /// <summary>Whether a tile object is a spawner the client leaves to the server: the Mud Burrow's wall golems
-    /// (<c>MudGolemSpawnerBase…</c>), which no room line places, Ogham Village's exploding boars and the small scarabs of
+    /// (<c>MudGolemSpawnerBase…</c>), which no room line places, Ogham Village's burning pigs and the small scarabs of
     /// Keth and the Lost City. The Tomb of the Consort's TombWallSpawner is not one: the client's data names no monster for it.</summary>
     public static bool IsPoe2TileSpawner(string type) =>
         type.StartsWith("Metadata/Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/", StringComparison.OrdinalIgnoreCase)
@@ -231,9 +242,11 @@ public static class AreaObjects
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
                     var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path)
                     {
+                        Section = p.Section,
                         Ground = (code & 1) == 0 ? (room.X * 23, room.Y * 23, room.Room.Width * 23, room.Room.Height * 23) : (room.X * 23, room.Y * 23, room.Room.Height * 23, room.Room.Width * 23),
                     };
-                    if (!placed.Contains(point)) placed.Add(point);
+                    // A name counts once however many lists hold it; points without one are places of their list.
+                    if (!placed.Any(q => (p.Name == "" ? q : q with { Section = point.Section }) == point)) placed.Add(point);
                 }
             }
         return placed;
@@ -264,10 +277,14 @@ public static class AreaObjects
                     float angle = ((code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle) + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
                     return new(d.Type, d.Model, room.Room.Path, room.X * 23 + cx, room.Y * 23 + cy, angle);
                 }
-                var links = Poe2WorldMap.RoomLinks(files.Text(room.Room.Path) ?? "").Where(l => l.Name == "main_chest").ToList();
+                var links = Poe2WorldMap.RoomLinks(files.Text(room.Room.Path) ?? "").Where(l => l.Name is "main_chest" or "small_chest").ToList();
                 for (int i = 0; i < lines.Count; i++)
                     if (IsPoe2CampSpawner(lines[i].Type))
-                        camps.Add(new(At(i), links.Where(l => l.A == i && l.B >= 0 && l.B < lines.Count).Select(l => At(l.B)).FirstOrDefault()));
+                    {
+                        var own = links.Where(l => l.A == i && l.B >= 0 && l.B < lines.Count).ToList();
+                        camps.Add(new(At(i), own.Where(l => l.Name == "main_chest").Select(l => At(l.B)).FirstOrDefault())
+                            { Small = [.. own.Where(l => l.Name == "small_chest").Select(l => At(l.B))] });
+                    }
             }
         return camps;
     }

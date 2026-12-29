@@ -23,8 +23,29 @@ public sealed class PrivateCampaignCollection : ICollectionFixture<LocalStage> {
 /// between areas and seeds in the same way.</summary>
 public sealed class LocalBundles : IDisposable
 {
-    readonly Lazy<(NodeOodleDecoder Decoder, GameFileSystem Files, TerrainCache Terrain)> opened = new(() =>
+    // The opened files and what was read of them: made once, then lent to one owner after the other. Every part of a divided test makes a fixture of its
+    // own, and opening them and reading the same rooms and tiles again took a good part of its time. Who has them has them for himself: they are not thread-safe.
+    sealed class Opened(GameFileSystem files)
     {
+        readonly Dictionary<string, byte[]?> tables = new(StringComparer.OrdinalIgnoreCase);
+        TerrainCache? terrain;
+
+        public TerrainCache Terrain => terrain ??= new(Read);
+
+        // The tables are few, and each level asks for the same ones; nobody writes into them.
+        public byte[]? Read(string path)
+        {
+            if (!path.EndsWith(".datc64", StringComparison.OrdinalIgnoreCase)) return files.TryReadFile(path, out var data) ? data : null;
+            if (!tables.TryGetValue(path, out var table)) tables[path] = table = files.TryReadFile(path, out var read) ? read : null;
+            return table;
+        }
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentBag<Opened> Free = [];
+
+    readonly Lazy<Opened> opened = new(() =>
+    {
+        if (Free.TryTake(out var used)) return used;
         string bundles = Environment.GetEnvironmentVariable("Game_POE2_BUNDLES")
             ?? @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
         string worker = Path.Combine(Directory.GetCurrentDirectory(), "Tools/ooz/ooz_worker.mjs");
@@ -32,10 +53,10 @@ public sealed class LocalBundles : IDisposable
         Assert.True(System.IO.File.Exists(worker), worker);
         var decoder = new NodeOodleDecoder("node", worker);
         var files = GameFileSystem.OpenBundles(bundles, decoder);
-        return (decoder, files, new TerrainCache(path => files.TryReadFile(path, out var data) ? data : null));
+        return new Opened(files);
     });
 
-    internal byte[]? Read(string path) => opened.Value.Files.TryReadFile(path, out var data) ? data : null;
+    internal byte[]? Read(string path) => opened.Value.Read(path);
 
     public byte[]? File(string path) => Read(path);
 
@@ -45,15 +66,16 @@ public sealed class LocalBundles : IDisposable
 
     public Poe2Level Generate(string area, uint seed) => Poe2Level.Generate(opened.Value.Terrain, Read, area, seed);
 
+    /// <summary>A floor of the Trial of the Sekhemas with all its rooms, as the Gateway makes it.</summary>
+    public Poe2Level GenerateExpedition(string floor, uint seed) => Poe2TrialTerrain.GenerateExpedition(opened.Value.Terrain, Read, floor, seed);
+
     /// <summary>As the official server made it for a character of the Conquerors league (Poe2MapWorld 57:1).</summary>
     public Poe2Level GenerateConquerors(string area, uint seed) =>
         Poe2Level.Generate(opened.Value.Terrain, Read, area, seed, league: 57, worldMapSeed: 1, leagueSite: area == "G1_5" ? "ConquerorsSuppliesEzomyte" : null);   // Poe2MapWorld.SiteOf
 
     public void Dispose()
     {
-        if (!opened.IsValueCreated) return;
-        opened.Value.Files.Dispose();
-        opened.Value.Decoder.Dispose();
+        if (opened.IsValueCreated) Free.Add(opened.Value);
     }
 }
 
@@ -62,16 +84,15 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
 {
     internal static string? SkipReason =>
         string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LE2_STAGE"))
-            ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-            : Poe2Build.Is100 ? null : "The staged data is for the PoE2 1.0 profile.";
+            ? "Requires a private PoE2 data stage. See Agents/docs/poe2-1.0.md."
+            : null;
 
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = SkipReason; }
     sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = SkipReason; }
 
-    // LE2_STAGE, checked to be a complete 1.0 generation.
+    // LE2_STAGE, checked to be a complete generation.
     JsonDocument OpenStage(out string stage)
     {
-        Assert.True(Poe2Build.Is100, "Set Game_POE2_BUILD to 1.0 or 1.0.1 to match the stage.");
         stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
         var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(stage, "manifest.json")));
         Assert.False(manifest.RootElement.GetProperty("partial").GetBoolean());
@@ -453,6 +474,19 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
         }
     }
 
+    // Where the Executioner's soldiers wait and land. Recorded on the official server, 28 Dec, 1.0.1: the same three kinds of places in his room.
+    [LocalWorldFact]
+    public void The_Executioners_room_has_the_places_of_his_soldiers()
+    {
+        for (uint seed = 1; seed <= 3; seed++)
+        {
+            var places = GameServer.Core.Protocol.Instance.InstanceSessionPoe2.BossPlaces(ServerLevelsPoe2.From(bundles.Generate("G1_13_2", seed)).Objects!);
+            int Of(string kind) => places.Count(p => p.Type.EndsWith("/" + kind, StringComparison.Ordinal));
+            // (His room comes in two forms; the recorded one is the first.)
+            Assert.Contains((Of("ExecutionerBossTargetMarkerSerialized"), Of("MeleeMercSpawner"), Of("RangedMercSpawner")), new[] { (26, 25, 11), (29, 26, 12) });
+        }
+    }
+
     // Behind Jamanra's arena (Poe2Transitions.InLineOrder): the way into the canyon, and the canyon's way back beside it.
     [LocalWorldFact]
     public void The_canyon_behind_Jamanras_arena_can_be_entered_and_left()
@@ -685,9 +719,12 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             var opening = new InstanceSessionPoe2(new(start.X, start.Y, 100), quests: quests, area: bank, monsters: encounter, serverObjects: guides)
                 { BossTable = bosses, RequireMiller = true };
             var initial = opening.Handle(Convert.FromHexString("009A000000000000000000"), 0);
-            Assert.Equal(6, opening.QuestStage("TheMiller")?.Order);
-            Assert.Contains("SamuelDyingWords", opening.QuestFlags);
-            Assert.Contains(initial, m => m.SequenceEqual(InstanceQuestsPoe2.PlayerQuestFlags(opening.PlayerId, quests.FlagRows(opening.QuestFlags))));
+            // "Find Clearfell" waits for the wounded man's words where he is served.
+            Assert.Equal(guides.Count > 0 ? null : 6, opening.QuestStage("TheMiller")?.Order);
+            Assert.Equal(guides.Count == 0, opening.QuestFlags.Contains("SamuelDyingWords"));
+            // Bytes 6 to 12 are the header: this one goes to the end of the frame that makes the player (OBJECTS_AT_END).
+            var flags = InstanceQuestsPoe2.PlayerQuestFlags(opening.PlayerId, quests.FlagRows(opening.QuestFlags));
+            Assert.Contains(initial, m => m.Length == flags.Length && m.AsSpan(0, 6).SequenceEqual(flags.AsSpan(0, 6)) && m.AsSpan(13).SequenceEqual(flags.AsSpan(13)));
             Assert.True(opening.BossPhase(0) >= 0);
             Assert.Contains("Visited-G1_1", opening.QuestFlags);
             Assert.DoesNotContain("MillerDefeated", opening.QuestFlags);
@@ -697,10 +734,10 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 uint id = opening.ServerObjectId(0);
                 Assert.True(paths.CanReach((man.GridX, man.GridY), InstanceSessionPoe2.TalkReach));
                 opening.Handle(Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{man.GridX:X8}{man.GridY:X8}"), 0);
-                Assert.Contains(opening.Tick(60), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
-                opening.Handle(Convert.FromHexString("00A10000"), 60.1);
+                Assert.Contains(opening.Tick(60), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id, 0)));      // his unheard talk at the click
                 opening.Handle(Convert.FromHexString("00A400"), 60.2);
                 Assert.Contains("SamuelZombieAttackSeen", opening.QuestFlags);
+                opening.Tick(60.2 + Poe2WoundedMan.DyingWordsSeconds);
                 Assert.Equal(6, opening.QuestStage("TheMiller")?.Order);
             }
         }
@@ -717,8 +754,10 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             var walkable = layout.Walkable!;
             var (exits, objects) = Program.Poe2Layout("local-test", area.Hash, seed, layout);
             var destination = area.Town ? clearfell : town;
-            var gate = Assert.Single(exits, e => e.DestinationHash16 == destination.Hash);
-            foreach (var id in area.Town ? new[] { "G1_1" } : new[] { "G1_3", "G1_4" })
+            var gate = exits.First(e => e.DestinationHash16 == destination.Hash);      // the one that is arrived at
+            if (area.Town) Assert.Equal(3, exits.Count(e => e.DestinationHash16 == destination.Hash));
+            if (area.Town) Assert.Equal(3, exits.Count);      // no way back to the Riverbank (Poe2Areas.NoWayBackToRiverbank)
+            else foreach (var id in new[] { "G1_3", "G1_4" })
                 Assert.Contains(exits, e => e.DestinationHash16 == Poe2Areas.ById(id)!.Hash);
 
             ticket++;
@@ -734,8 +773,6 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             var npcs = Poe2ServerObjects.InArea(Poe2Areas.WithTileNpcs(objects, layout.TileNpcs), types, notes, area.Level, stats);
             if (area.Town && townGrid is null)
             {
-                var back = Assert.Single(exits, e => e.DestinationHash16 == bank.Hash);
-                Assert.False(walkable(back.GridX, back.GridY));
                 Assert.True(Poe2Areas.CameFrom.TryAdd(++ticket, new(bank.Hash)));
                 var landed = Program.Poe2Spawn("post-miller", ticket, area.Hash, exits, objects, walkable, layout.Points);
                 var marker = Assert.Single(layout.Points, p => p.Name == "entrance1");
@@ -751,7 +788,7 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 double time = 0;
                 Walk(arrival, toForge, ref time);
                 Assert.Null(arrival.LeavingTo);
-                Assert.Equal(toForge[^1], arrival.Walk.Cell(time));
+                EndsAt(toForge[^1], arrival, time);
                 // The stash and the blacksmith clicked from there: over open ground, up to where each is used.
                 foreach (var (used, opens) in new[] { (Assert.Single(npcs, o => o.IsStash), "0098"), (blacksmith, "00A3") })
                 {
@@ -834,7 +871,9 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             else
             {
                 Assert.Contains(enter, m => Code(m) == InstanceProtocolPoe2.MonsterTypesId);
-                for (int i = 0; i < monsters.Count; i++) Assert.Contains(session.MonsterId(i), created);
+                // Those within her sight, and no other (InstanceSessionPoe2.Sight.cs).
+                for (int i = 0; i < monsters.Count; i++) Assert.Equal(!session.OutOfSight(i), created.Contains(session.MonsterId(i)));
+                Assert.Contains(Enumerable.Range(0, monsters.Count), session.ClientHas);
             }
             double now = 0;
             session.Tick(now);
@@ -846,7 +885,7 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 // Re-enter the original generated town and walk back to its centre.
                 Walk(session, routes.To(InstanceSessionPoe2.G1TownSpawn, 0), ref now);
                 Assert.Null(session.LeavingTo);
-                Assert.Equal(InstanceSessionPoe2.G1TownSpawn, session.Walk.Cell(now));
+                EndsAt(InstanceSessionPoe2.G1TownSpawn, session, now);
                 Assert.True(session.Experience > 0);
                 Assert.Equal(previous!.Gold, session.Gold);
                 Assert.Equal(previous.SavedItems.ToArray(), session.SavedItems.ToArray());
@@ -870,9 +909,10 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 session.Handle(click, now);
                 var opened = session.Tick(now += 0.2);
                 Assert.Equal(id, session.TalkingTo);
-                // An unheard talk (an Introduction) starts at the click; Continue brings the options.
-                if (!opened.Any(m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id))))
-                    Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+                // The unheard talks start one after the other, at the click and at each Continue; after the last come the options.
+                for (int k = 0; k < npc.Talks.Count && !opened.Any(m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id))); k++)
+                    opened = session.Handle(Convert.FromHexString("00A400"), now += 0.1);
+                Assert.Contains(opened, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
                 session.Handle(Convert.FromHexString("00A400"), now += 0.1);
                 Assert.Equal(0u, session.TalkingTo);
                 output.WriteLine($"Opened and closed dialogue with {npc.TypePath} ({npc.Talks.Count} options).");
@@ -885,7 +925,7 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 Assert.NotEmpty(targets);
                 excursion = routes.To(targets[0], 0);
                 Walk(session, excursion, ref now);
-                Assert.Equal(targets[0], session.Walk.Cell(now));
+                EndsAt(targets[0], session, now);
                 output.WriteLine($"Reached a monster spawn at {targets[0]} via {excursion.Count - 1} walkable steps.");
                 var victim = Enumerable.Range(0, monsters.Count).Where(i => monsters[i].Attack is not null && session.MonsterLife(i) > 0)
                     .MinBy(i => Distance(targets[0], session.MonsterCell(i, now)));
@@ -914,9 +954,10 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                     Assert.Equal(dropped.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
                     output.WriteLine($"Manually picked up {loot.Item.StackSize}x {dropped.Id}. Position after combat and pickup {session.Walk.Cell(now)}.");
                 }
-                // Attacking and interacting can move the character away from the first encounter cell.
-                excursion = routes.To(session.Walk.Cell(now), 0);
             }
+            // Attacking and interacting can move the character away from the first encounter cell, and a stop walks one frame on
+            // (DirectionWalk.StopOnTheBeat): back from where she stands.
+            excursion = routes.To(session.Walk.Cell(now), 0);
             Assert.Null(session.LeavingTo);
             excursion.Reverse();
             Walk(session, excursion, ref now);
@@ -1022,7 +1063,7 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
         };
         static readonly Dictionary<string, string[]> Ways = new()
         {
-            ["G1_town"] = ["G1_1", "G1_2"], ["G1_2"] = ["G1_3", "G1_4", "G1_town"], ["G1_4"] = ["G1_2", "G1_5", "G1_6"],
+            ["G1_town"] = ["G1_2", "G1_2", "G1_2"], ["G1_2"] = ["G1_3", "G1_4", "G1_town"], ["G1_4"] = ["G1_2", "G1_5", "G1_6"],
         };
 
         readonly Poe2Quests quests = Poe2Quests.Load(Path.Combine(stage, Poe2Quests.DefaultPath));
@@ -1075,7 +1116,7 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             foreach (var o in meet)
                 Assert.True(open.CanReach((o.GridX, o.GridY), o.IsNpc ? 15 : InstanceSessionPoe2.TalkReach), $"No way from {spawn} to {o.TypePath} at ({o.GridX}, {o.GridY}).");
 
-            var gate = next is null ? null : Assert.Single(exits, e => e.DestinationHash16 == next.Hash);
+            var gate = next is null ? null : exits.First(e => e.DestinationHash16 == next.Hash);
             var routes = new Routes(layout, spawn, npcs);
             // One monster near the first way through Clearfell. A whole area of them would end the walk.
             var monsters = area.Id == "G1_2" && previous!.Experience == 0 ? NearestMonster(area, layout, exits, spawn, routes) : [];
@@ -1148,8 +1189,8 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             Assert.Equal(1, session.ServerObject(index).State("spawned"));   // out of her portal
             Click(id, now);
             Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id, 0)));      // her unheard Introduction
-            Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
-            session.Handle(Convert.FromHexString("00A10001"), now += 0.1);
+            // Continue: "Secrets in the Dark" follows by itself (recorded on the official server, 28 Dec, 1.0.1).
+            Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id, 1)));
             session.Handle(Convert.FromHexString("00A400"), now += 0.1);
             Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);
             Assert.Equal("Find the Red Vale", session.QuestStage("TreeOfSouls")?.Message);
@@ -1199,9 +1240,18 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
         for (int step = 0; step < 300 && session.LeavingTo is null; step++) session.Tick(now += 1 / 30.0);
     }
 
+    static void EndsAt(Cell end, InstanceSessionPoe2 session, double now)
+    {
+        var (x, y) = session.Walk.Cell(now);
+        Assert.True(Math.Max(Math.Abs(x - end.X), Math.Abs(y - end.Y)) <= 2, $"she stands at {(x, y)}, not at {end}");
+    }
+
     static void Walk(InstanceSessionPoe2 session, List<Cell> route, ref double now)
     {
-        Assert.Equal(route[0], session.Walk.Cell(now));
+        // She walks on for a beat after the key is let go, as on the official server (DirectionWalk.StopOnTheBeat): about a cell past the end of
+        // the route before, and no more. This one goes on from where she stands.
+        EndsAt(route[0], session, now);
+        var last = session.Walk.Cell(now);
         void Move(int dx, int dy, double time)
         {
             var w = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
@@ -1210,16 +1260,19 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             var replies = session.Handle(w.U8(0).U8(0).U8(0).ToArray(), time);
             Assert.Contains(replies, m => Code(m) == InstanceMovementPoe2.DirectionMoveEchoId);
         }
-        for (int i = 1; i < route.Count; i++)
+        for (int i = Math.Max(route.FindIndex(0, Math.Min(4, route.Count), c => c == last), 0) + 1; i < route.Count; i++)
         {
             var (x, y) = route[i];
-            Move(x - route[i - 1].X, y - route[i - 1].Y, now);
-            now += 1 / session.Walk.Speed;
+            Move(x - last.X, y - last.Y, now);
+            // The whole step: a cell is hers once its middle is reached (DirectionWalk.CellAtMiddle), and a slanted one is longer.
+            now += Math.Sqrt(Math.Pow(x - last.X, 2) + Math.Pow(y - last.Y, 2)) / session.Walk.Speed;
             session.Tick(now);
             Assert.Equal(route[i], session.Walk.Cell(now));
             Assert.Null(session.LeavingTo);   // walking takes no exit
+            last = route[i];
         }
         Move(0, 0, now);
+        session.Tick(now += InstanceSessionPoe2.FrameMs / 1000.0);
     }
 
     static void CheckMillerGem(Poe2Classes.Row warrior, Poe2Items.ItemType club,

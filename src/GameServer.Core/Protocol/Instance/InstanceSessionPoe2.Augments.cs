@@ -12,18 +12,18 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? SocketAugment(InstanceGemsPoe2.SocketClick click)
     {
         var worn = EquipmentOf(click.InventoryId);
-        var inventory = worn ?? (click.InventoryId == _mainInventory.InventoryId ? _mainInventory : null);
+        var inventory = worn ?? (IsBag(click.InventoryId) ? _mainInventory : null);
         if (inventory?.Find(click.ItemId) is not { } host || host.Item.Sockets.Count == 0
             || !host.Item.Components.Contains("Mods") || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type)) return null;
         var held = _cursor.Items.FirstOrDefault();
         var augment = held is null ? null : _itemTypesByHash.GetValueOrDefault(held.Item.TypeHash);
         bool fits = click.Place && augment is not null && (augment.Socketable is not null || CraftingData.SoulCoreOf(augment.Id) is not null);
         // Before 1.0 both messages also move items in the grid.
-        if (!fits) return Poe2Build.Is100 ? [] : null;
+        if (!fits) return [];
         var context = new Poe2Crafting.Context(_modTable, _random)
         {
-            Data = CraftingData, TypeOf = id => _itemTypes.GetValueOrDefault(id), ClickedSocket = (int)Math.Min(click.Socket, int.MaxValue),
-            TypeByHash = hash => _itemTypesByHash.GetValueOrDefault(hash), OtherWorn = worn is null ? [] : OtherWorn(host.Item),
+            Data = CraftingData, TypeOf = id => _itemTypes.GetValueOrDefault(id), ClickedSocket = (int)Math.Min(click.Socket, int.MaxValue), CharacterLevel = _level,
+            TypeByHash = hash => _itemTypesByHash.GetValueOrDefault(hash), OtherWorn = worn is null ? [] : OtherWorn(host.Item), Tattoos = worn is null ? [] : Tattooed(),
         };
         if (host.Item.Original is not null) return [];   // gloves worn as Fists of Stone are unmodifiable
         if (Poe2Crafting.Apply(augment!.Id, host.Item, type, context) is not { } outcome) return [];

@@ -9,6 +9,9 @@ public sealed partial class InstanceSessionPoe2
         RegisterBladeVortex(registry);
         RegisterMountainFury(registry);
         RegisterRampage(registry);
+        RegisterChariot(registry);
+        RegisterFlameBreath(registry);
+        RegisterOilBarrage(registry);
         RegisterDuplicity(registry);
         RegisterBloodRage(registry);
         RegisterToxicDomain(registry);
@@ -17,15 +20,19 @@ public sealed partial class InstanceSessionPoe2
         RegisterRunicSkills(registry);
         RegisterDjinnSkills(registry);
         RegisterExtraction(registry);
-        registry.Add("CyclonePlayer", new SkillBehaviourPoe2((s, cast) => s.Spin(cast))
-        {
-            Echo = false, WhileMoving = true, Release = (s, cast) => s.StopSpin(cast),
-        });
+        foreach (string cyclone in new[] { "CyclonePlayer", "ArcticCyclonePlayer" })
+            registry.Add(cyclone, new SkillBehaviourPoe2((s, cast) => s.Spin(cast))
+            {
+                Echo = false, WhileMoving = true, Release = (s, cast) => s.StopSpin(cast),
+            });
         registry.Add(HollowFormEffect, new SkillBehaviourPoe2((s, cast) => s.ChannelHollowForm(cast))
         {
             Echo = false, WhileMoving = true, Release = (s, cast) => s.StopSpin(cast),
         });
     }
+
+    // Shiversting's Arctic Cyclone is the same action class (ActionTypes 200) with other numbers, and sets of its own names.
+    private static bool IsCyclone(string? effect) => effect is "CyclonePlayer" or "ArcticCyclonePlayer";
 
     static partial void RegisterBladeVortex(SkillRegistryPoe2 registry);
     static partial void RegisterDuplicity(SkillRegistryPoe2 registry);

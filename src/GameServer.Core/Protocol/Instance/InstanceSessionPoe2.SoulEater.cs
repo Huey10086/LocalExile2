@@ -38,7 +38,7 @@ public sealed partial class InstanceSessionPoe2
         _souls = count;
         ForgetCombatStats();
         return [.. count == 0 ? RemoveBuff(PlayerId, SoulBuff) : ApplyBuff(PlayerId, SoulBuff, double.PositiveInfinity, now, stacks: count),
-            .. count == 0 ? GiveSpiritStats(SoulBuff, now) : GiveSpiritStats(SoulBuff, now, ("skill_speed_+%", Poe2Build.Stat(0x4ca8), SoulSkillSpeed * count))];
+            .. count == 0 ? GiveSpiritStats(SoulBuff, now) : GiveSpiritStats(SoulBuff, now, ("skill_speed_+%", 0x4caau, SoulSkillSpeed * count))];
     }
 
     private IEnumerable<byte[]> SoulEaterTick(double now)

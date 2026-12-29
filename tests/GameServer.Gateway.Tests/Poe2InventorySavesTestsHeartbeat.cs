@@ -20,7 +20,7 @@ public sealed partial class Poe2InventorySavesTestsOverlap
     public async Task A_latency_tick_is_answered_as_it_is_read_and_only_with_the_switch_and_the_clients_table(bool on, bool table)
     {
         byte[] mask = [.. Enumerable.Range(0, 64).Select(i => (byte)(i * 29 + 11))];
-        var ids = Poe2Build.Is101 ? Poe2WireIds.Client101 : Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+        var ids = Poe2WireIds.Client;
         var (enabled, before) = (Poe2LatencyAnswers.Enabled, Program.Poe2LatencyMask);
         // A client with another table than the server's sends ticks that do not decrypt.
         (Poe2LatencyAnswers.Enabled, Program.Poe2LatencyMask) = (on, table ? mask : [.. mask.Reverse()]);

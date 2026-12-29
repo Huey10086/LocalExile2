@@ -17,6 +17,8 @@ public sealed partial class InstanceSessionPoe2
         EnergyOnShock = "_gain_X_centienergy_per_monster_power_on_shock", EnergyOnFreeze = "_gain_X_centienergy_per_monster_power_on_freeze",
         EnergyOnMeleeKill = "_gain_X_centienergy_per_monster_power_on_melee_kill", EnergyOnMeleeHit = "_gain_X_centienergy_per_monster_power_on_hit",
         EnergyOnCast = "_gain_X_centienergy_per_10ms_base_cast_time",
+        EnergyOnBlock = "_gain_X_centienergy_on_block",
+        EnergyOnCharm = "_gain_X_centienergy_per_charm_charge_used_on_using_charm",
         EnergyOnDodge = "_gain_X_centienergy_per_unit_travelled_while_dodge_rolling";   // "per metre" in the client's text
     private const string FireSpellOnHitEffect = "MetaCastFireSpellOnHitPlayer";      // "Can only socket Fire Spells"
     private const string BarrierEnergyStat = "barrier_invocation_gain_1_energy_per_X_energy_shield_damage_taken_when_hit";
@@ -26,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
     private const string TriggersAtMaximum = "generic_ongoing_trigger_triggers_at_maximum_energy";
 
     // Hundredths of energy by the meta gem's skill, with the gem they were gathered in.
-    private readonly Dictionary<uint, (uint Gem, double Centi)> _energy = [];
+    internal readonly Dictionary<uint, (uint Gem, double Centi)> _energy = [];
     private readonly Dictionary<uint, double> _invokeReady = [];
 
     /// <summary>The energy a meta gem's skill has.</summary>
@@ -46,6 +48,9 @@ public sealed partial class InstanceSessionPoe2
         if (!_socketedSkills.ContainsKey(skillId)) return null;
         uint slot = InstanceGemsPoe2.SlotOf(skillId & ~0xf00u);
         int socket = (int)(skillId >> 8 & 0xf) - 1;
+        if (ModSkillRow(skillId & ~0xf00u) is byte place)
+            return ModSkillOf(place) is { } own && NestedGems(own.Nested).TryGetValue(socket, out var nested)
+                ? (nested.Gem, EquippedLevel(nested.Gem, nested.Level, SupportsOf((byte)(FirstModSkillSlot + place))), (byte)(FirstModSkillSlot + place)) : null;
         return slot < InstanceGemsPoe2.GemSlotCount && _supports.TryGetValue((byte)slot, out var sockets) && sockets.TryGetValue(socket, out var inner)
             ? (inner.Gem, EquippedLevel(inner.Gem, inner.Level, SupportsOf((byte)slot)), (byte)slot) : null;
     }
@@ -56,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
         BaseCastMs(effect, combat) is > 0 and var ms ? Math.Max(0, ms + 2 * (combat?.AddedCastMs ?? 0)) : 0;
 
     // The spells a meta gem can trigger, each with the energy (hundredths) its cast time asks for: one energy per X ms.
-    private List<(uint Id, long Centi)> TriggeredSpells(uint metaSkill)
+    internal List<(uint Id, long Centi)> TriggeredSpells(uint metaSkill)
     {
         if (GemOf(metaSkill)?.Gem.MetaStats.GetValueOrDefault(VisageCost) is > 0 and var visage) return VisageAttacks(metaSkill, visage);
         if (GemOf(metaSkill) is not { } meta || meta.Gem.MetaStats.GetValueOrDefault("generic_ongoing_trigger_1_maximum_energy_per_Xms_total_cast_time") is not (> 0 and var per))
@@ -126,6 +131,14 @@ public sealed partial class InstanceSessionPoe2
             }
     }
 
+    // Whose doing it is that a charm is used now, while a hit on the player is worked out; and who hit him last, for a stun, which is seen in the
+    // tick after it. -1: no enemy's.
+    private int _charmCause = -1, _lastHitBy = -1;
+
+    // A charm was used for `charges` of its own: Cast on Charm Use, "When a Charm is used gains {0} Energy per Charge used". The spells go at the enemy
+    // that brought the charm on (its hit, curse, stun or death); at the player's own place when none did (inferred: no text says where).
+    private void EnergyOfCharm(int charges, int cause, double now) => GainEnergy(EnergyOnCharm, charges, 0, cause, now, (0, 0));
+
     // An enemy's hit took `shield` energy shield: Barrier Invocation.
     private void GainBarrierEnergy(int shield, int cause, double now)
     {
@@ -140,7 +153,7 @@ public sealed partial class InstanceSessionPoe2
             + (Poe2PassiveStats.Enabled && GemOf(skill)?.Gem.Effect.Is("Invocation") == true ? S(PassiveStatBag(), "invocation_skill_maximum_energy_+%") : 0)) / 100.0, MidpointRounding.AwayFromZero);
 
     // The most energy (hundredths) a meta gem holds.
-    private long MostEnergy(uint skill, List<(uint Id, long Centi)> spells, Dictionary<string, int> stats) => stats.GetValueOrDefault(TriggersAtMaximum) != 0
+    internal long MostEnergy(uint skill, List<(uint Id, long Centi)> spells, Dictionary<string, int> stats) => stats.GetValueOrDefault(TriggersAtMaximum) != 0
         ? spells.Sum(s => s.Centi) : InvocationEnergy(skill, stats) * 100L;
 
     // The energy in percent of the most, which is the count of the gem's own buff: the client writes the count as a percent on its icon
@@ -164,7 +177,7 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    private void AddEnergy(uint skill, Dictionary<string, int> stats, double centi, int cause, double now, (int X, int Y)? aim = null)
+    internal void AddEnergy(uint skill, Dictionary<string, int> stats, double centi, int cause, double now, (int X, int Y)? aim = null)
     {
         if (_rituals.Contains(skill)) return;
         var spells = TriggeredSpells(skill);

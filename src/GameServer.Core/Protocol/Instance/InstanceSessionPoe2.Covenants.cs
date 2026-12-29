@@ -26,14 +26,14 @@ public sealed partial class InstanceSessionPoe2
     private static readonly Dictionary<string, CovenantKind> Covenants = new()
     {
         [BeidatEffect] = new("Metadata/Monsters/Anomalies/CovenantOfBeidat", "covenant_of_beidat_buff", "covenant_of_beidat_loss", "ManaPercent",
-            [("skill_buff_grants_recover_%_maximum_mana_on_kill", "recover_%_maximum_mana_on_kill", Poe2Build.Stat(0x16fe)),
-                ("skill_buff_grants_spell_damage_+%_final", "spell_damage_+%_final_from_covenant_of_beidat", Poe2Build.Stat(0x6d27))]),
+            [("skill_buff_grants_recover_%_maximum_mana_on_kill", "recover_%_maximum_mana_on_kill", 0x16ffu),
+                ("skill_buff_grants_spell_damage_+%_final", "spell_damage_+%_final_from_covenant_of_beidat", 0x6d2bu)]),
         ["CovenantOfGhorrPlayer"] = new("Metadata/Monsters/Anomalies/CovenantOfGhorr", "covenant_of_ghorr_buff", "covenant_of_ghorr_loss", "LifePercent",
-            [("skill_buff_grants_recover_%_maximum_life_on_kill", "recover_%_maximum_life_on_kill", Poe2Build.Stat(0xc5e)),
-                ("skill_buff_grants_damage_over_time_+%_final", CovenantDotDamage, Poe2Build.Stat(0x6c38))]),
+            [("skill_buff_grants_recover_%_maximum_life_on_kill", "recover_%_maximum_life_on_kill", 0xc5fu),
+                ("skill_buff_grants_damage_over_time_+%_final", CovenantDotDamage, 0x6c3cu)]),
         [KtashEffect] = new("Metadata/Monsters/Anomalies/CovenantOfKtash", "covenant_of_ktash_buff", "covenant_of_ktash_loss", "ESPercent",
-            [("skill_buff_grants_recover_energy_shield_%_on_kill", "recover_energy_shield_%_on_kill", Poe2Build.Stat(0x19df)),
-                ("skill_buff_grants_minion_damage_+%_final", CovenantMinionDamage, Poe2Build.Stat(0x6c39))]),
+            [("skill_buff_grants_recover_energy_shield_%_on_kill", "recover_energy_shield_%_on_kill", 0x19e0u),
+                ("skill_buff_grants_minion_damage_+%_final", CovenantMinionDamage, 0x6c3du)]),
     };
 
     private sealed class Covenant

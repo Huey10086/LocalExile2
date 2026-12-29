@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 /// of the gems' texts, written out.</summary>
 public class WitchNumbersPoe2Tests
 {
-    const double Cells = 10 / 10.869565217391305;
+    const double Cells = 1;     // to a unit of radius
     const int Big = 100_000_000;
 
     static Poe2Monster At(int x, int y = 200, int life = Big) => Still(x, y, life, level: 1);
@@ -493,10 +493,10 @@ public class WitchNumbersPoe2Tests
     }
 
     // The farthest whole cell that an area of so many cells touches: with its slack and the monster's own body.
-    static int Edge(InstanceSessionPoe2 s, double cells, double slack = InstanceSessionPoe2.AreaSlack)
+    static int Edge(InstanceSessionPoe2 s, double cells, double? slack = null)
     {
         object body = Call(s, "MonsterBody", 0)!;
-        return (int)(cells + slack + Convert.ToDouble(body.GetType().GetProperty("TargetingSize")!.GetValue(body)) + 1e-9);
+        return (int)(cells + (slack ?? InstanceSessionPoe2.AreaSlack) + Convert.ToDouble(body.GetType().GetProperty("TargetingSize")!.GetValue(body)) + 1e-9);
     }
 
     // "{0}% increased cone angle": 100 degrees become 120 with 20 % of quality.

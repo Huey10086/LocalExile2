@@ -33,6 +33,9 @@ public sealed class Poe2PlayerClips
         public int? DashStart { get; init; }
         /// <inheritdoc cref="CooldownMark"/>
         public int? LeaveGround { get; init; }
+        /// <summary>Its start_target_update windows: from and to (ms), and by how many degrees a second the action turns to a new aim there, first
+        /// and how much more at the end; 0 at once. Empty without, or when the file predates them.</summary>
+        public (int From, int To, double Rate, double Change)[] AimUpdates { get; init; } = [];
         /// <summary>How its PathfindActionComponentType events carry the player; null without, or when the file predates them.</summary>
         public Glide[]? Glides { get; init; }
         /// <summary>The clips of a heavy stun: how far the clip has moved its root ahead (world units, negative: back) at evenly spaced
@@ -135,6 +138,13 @@ public sealed class Poe2PlayerClips
     readonly Dictionary<string, Clip> _clips;
     readonly Dictionary<string, string> _forms = new(StringComparer.Ordinal);   // the ACT of the animal form a skill is used in
 
+    readonly Dictionary<string, float> _contactScale = new(StringComparer.OrdinalIgnoreCase);   // by class, or by the ACT of a form
+
+    /// <summary>What the client multiplies the place of a clip's contact event by for this class, or for the animal form the skill is used in: its .ao's
+    /// contact_position_scale (read in 1.0.1: 0x142090340); 1 without. Seen in the client, 29 Dec: a Ranger's arrows (0.9) start 6 cells ahead of her, not 7.</summary>
+    public float ContactScale(string classId, string effectId) =>
+        _contactScale.GetValueOrDefault(_forms.GetValueOrDefault(effectId.Split('|')[0]) ?? classId, 1f);
+
     Poe2PlayerClips(Dictionary<string, (int, bool)> animations, Dictionary<string, string> effects, Dictionary<string, string> classes,
         List<(string, bool, int?)> stances, Dictionary<string, Dictionary<string, Dictionary<string, int>>> characters,
         List<Entry[][]> chains, Dictionary<string, Clip> clips)
@@ -160,6 +170,7 @@ public sealed class Poe2PlayerClips
         Poe2AnimationClips.Log?.Invoke(clips.ClassCount == 0
             ? $"[poe2] player clips: no {DefaultPath} (scripts/re/poe2/player_clips.py): the player's hits keep the earlier timing (a gap)"
             : $"[poe2] player clips: {clips.ClassCount} classes, {chains} key chains, {timed} with every clip's contact known, {clips._clips.Values.Count(c => c.Glides is { Length: > 0 })} clips that carry the player");
+        if (clips.OldFile is { } old) Poe2AnimationClips.Log?.Invoke(old);
         return clips;
     }
 
@@ -205,9 +216,11 @@ public sealed class Poe2PlayerClips
                     m.GetArrayLength() > 5 ? Enum.Parse<MoveEnd>(m[5].GetString()!, ignoreCase: true) : MoveEnd.Unknown)
                     { Course = m.GetArrayLength() > 6 ? [.. m[6].EnumerateArray().Select(x => x.GetDouble())] : [] })] : null,
                 c.Value.TryGetProperty("dodge", out var dodge) && dodge.GetArrayLength() > 0 ? (dodge[0][0].GetInt32(), dodge[0][1].GetInt32()) : null)
-                { Travel = c.Value.TryGetProperty("travel", out var travel) && Frames(travel, "still") is { } still ? new(still, Frames(travel, "step"), Frames(travel, "moving")) : null, Root = c.Value.TryGetProperty("root", out var way) ? [.. way.EnumerateArray().Select(x => x.GetDouble())] : null, Glides = c.Value.TryGetProperty("glides", out var glides) ? [.. glides.EnumerateArray().Select(GlideOf)] : null, CooldownMark = Time(c.Value, "cooldownMark"), DashStart = Time(c.Value, "dashStart"), LeaveGround = Time(c.Value, "leaveGround") };
+                { AimUpdates = c.Value.TryGetProperty("aim", out var updates) ? [.. updates.EnumerateArray().Select(u => (u[0].GetInt32(), u[1].GetInt32(), u[2].GetDouble(), u[3].GetDouble()))] : [],
+                  Travel = c.Value.TryGetProperty("travel", out var travel) && Frames(travel, "still") is { } still ? new(still, Frames(travel, "step"), Frames(travel, "moving")) : null, Root = c.Value.TryGetProperty("root", out var way) ? [.. way.EnumerateArray().Select(x => x.GetDouble())] : null, Glides = c.Value.TryGetProperty("glides", out var glides) ? [.. glides.EnumerateArray().Select(GlideOf)] : null, CooldownMark = Time(c.Value, "cooldownMark"), DashStart = Time(c.Value, "dashStart"), LeaveGround = Time(c.Value, "leaveGround") };
         var read = new Poe2PlayerClips(animations, effects, classes, stances, characters, chains, clips);
         foreach (var form in Children(root, "forms")) read._forms[form.Name] = form.Value.GetString()!;
+        foreach (var scale in Children(root, "contactScale")) read._contactScale[scale.Name] = scale.Value.GetSingle();
         return read;
     }
 
@@ -405,6 +418,14 @@ public sealed class Poe2PlayerClips
 
     /// <summary>Whether the file says how the client takes the clips' movements.</summary>
     public bool HasMoveEnds => _clips.Values.Any(c => c.Moves is [{ End: not MoveEnd.Unknown }, ..]);
+
+    /// <summary>Whether the file has the windows in which an action turns to a new aim (<see cref="AimWindow"/>).</summary>
+    public bool HasAims => _clips.Values.Any(c => c.AimUpdates.Length > 0);
+
+    /// <summary>What to say when the file was written before the aim windows; null when it has them or there is none.</summary>
+    public string? OldFile => ClassCount == 0 || HasAims ? null
+        : $"[poe2] WARNING: {DefaultPath} is OLD, it has no \"aim\" windows: the client turns the player's shots and blows to a new aim and the server does not, "
+            + "so they miss what they are seen to hit. Run python scripts/re/poe2/player_clips.py";
 
     /// <summary>Whether the file has the clips' glides (one written before them has none).</summary>
     public bool HasGlides => _clips.Values.Any(c => c.Glides is not null);
@@ -627,16 +648,35 @@ public sealed class Poe2PlayerClips
                 if (clip.Patterns is not { Length: > 0 } patterns) return (null, $"{where}: {entry.Clip} has no damage pattern");
                 if (patterns.Select(Poe2PlayerSwing.Unported).FirstOrDefault(u => u is not null) is { } unported) return (null, $"{where}: {unported}");
                 if (first is null) first = patterns;
-                else if (first.Length != patterns.Length || !first.Zip(patterns).All(p => SameCover(p.First, p.Second)))
+                else if (!SameCover(first, patterns))
                     return (null, $"{where}: the clips that may play cover different ground");
             }
         }
         return (first, null);
     }
 
+    /// <summary>Whether the effect, or one of its suffixes ("|end"), has an animation.</summary>
+    public bool Knows(string effectId) => KeyOf(effectId) is not null;
+
+    internal static bool SameCover(Poe2AnimationClips.Pattern[] a, Poe2AnimationClips.Pattern[] b) =>
+        a.Length == b.Length && a.Zip(b).All(p => SameCover(p.First, p.Second));
+
     static bool SameCover(Poe2AnimationClips.Pattern a, Poe2AnimationClips.Pattern b) =>
         a.Excludes == b.Excludes && a.Shape == b.Shape && a.Rotation == b.Rotation && a.Angle == b.Angle && a.Width == b.Width && a.Fixed == b.Fixed
         && (!a.Fixed || a.Length == b.Length) && a.Offset.SequenceEqual(b.Offset) && a.LocalOffset.SequenceEqual(b.LocalOffset);
+
+    /// <summary>A window in which an action turns to a new aim (seconds after its start; <see cref="Clip.AimUpdates"/>).</summary>
+    public readonly record struct AimWindow(double From, double To, double Rate, double Change);
+
+    /// <summary>The windows of an action as long as this; null without a clip. Of clips that may play, those of the first: which one the client
+    /// takes needs its use counter, and they differ by some hundredths.</summary>
+    public AimWindow[]? AimWindows(string classId, string effectId, int? mainStance, int? offStance, double durationSeconds)
+    {
+        if (!(durationSeconds > 0) || !double.IsFinite(durationSeconds) || ChainOf(classId, effectId, mainStance, offStance).Chain is not [var part, ..]
+            || Passing(part, durationSeconds).Item1 is not { Count: > 0 } passing) return null;
+        var clip = passing[0].Clip;
+        return [.. clip.AimUpdates.Select(w => new AimWindow((double)w.From / clip.Length * durationSeconds, (double)w.To / clip.Length * durationSeconds, w.Rate, w.Change))];
+    }
 
     static bool SameLocks((double From, double To)[] a, (double From, double To)[] b) =>
         a.Length == b.Length && a.Zip(b).All(p => Math.Abs(p.First.From - p.Second.From) < 1e-6 && Math.Abs(p.First.To - p.Second.To) < 1e-6);

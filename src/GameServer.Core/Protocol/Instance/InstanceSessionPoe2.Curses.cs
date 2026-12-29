@@ -32,6 +32,8 @@ public sealed partial class InstanceSessionPoe2
         public int MarkEffect { get; init; }
         /// <summary>How many percent more immobilisation hits build up on the target (Assassin's Mark).</summary>
         public int Immobilisation { get; init; }
+        /// <summary>Predator's Mark: what the marked takes.</summary>
+        public PredatorPrey? Prey { get; init; }
 
         /// <summary>What the client's buff of it carries: its values in the order of the buff's stats.</summary>
         public IReadOnlyList<int> Shown(double share) => EffectId switch
@@ -39,6 +41,7 @@ public sealed partial class InstanceSessionPoe2
             "TemporalChainsPlayer" => [Of(ActionSpeedMore, share), -(int)Math.Round(OthersSlower * share)],
             "EnfeeblePlayer" => [Of(DamageMore, share)],
             AssassinsMark => [Immobilisation],
+            PredatorsMark => Prey is null ? [] : [Prey.PerEnemy, Prey.Cap],
             "VulnerabilityPlayer" => [(int)Math.Round(Armour * share)],
             _ => [.. Resist.Values.Select(v => (int)Math.Round(v * share))],
         };
@@ -50,7 +53,11 @@ public sealed partial class InstanceSessionPoe2
         public bool HalfExpired(double now) => Seconds > 0 && Until - now <= Seconds / 2;
     }
 
-    private sealed record PendingCurse(double At, (int X, int Y) Centre, double Radius, int MaximumLevel, Debuff Debuff, Func<int, Debuff>? Increased = null);
+    internal sealed record PendingCurse(double At, (int X, int Y) Centre, double Radius, int MaximumLevel, Debuff Debuff, Func<int, Debuff>? Increased = null)
+    {
+        /// <summary>The object that draws its Cursed Ground (0: none yet).</summary>
+        public uint Shown { get; init; }
+    }
 
     private readonly Dictionary<int, List<Debuff>> _debuffs = [];
     private readonly List<PendingCurse> _pendingCurses = [];
@@ -83,13 +90,19 @@ public sealed partial class InstanceSessionPoe2
         var cast = skill ?? SocketedSkill(effectId);
         var supports = cast is uint cursing ? GemModifiers(cursing) : new SkillModifiers();
         int magnitude = (Poe2PassiveStats.Enabled ? S(player, own) : 0) + increase + markEffect + supports.Stat(own);   // Heightened Curse
-        if (cast is uint casting && GemOf(casting) is { Gem.Effect.Sets: [var set, ..] }) magnitude += set.Stats.GetValueOrDefault("curse_effect_+%");   // the gem's quality
+        int marked = 0;   // Sniper's Mark's further quality: "Marked enemy deals {0}% less damage"
+        if (cast is uint casting && GemOf(casting) is { Gem.Effect: { Id: var id, Sets: [var set, ..] } })
+        {
+            magnitude += set.Stats.GetValueOrDefault("curse_effect_+%");   // the gem's quality
+            if (id == effectId) marked = set.Stats.GetValueOrDefault("gem_quality_marked_enemy_damage_dealt_+%_final");
+        }
         int slow = (int)Math.Round(100 * (SlowMagnitude(supports) - 1));   // with the supports' own
         int Value(string stat, int more) => (int)(Math.Round(c.Stat(stat) * Math.Max(0, 100 + more) / 100.0 * CurseMagnitudeMore(info.Kind), MidpointRounding.AwayFromZero) * share);
         var resist = new Dictionary<Poe2SkillKinds.Element, int>();
         foreach (var (stat, element) in ResistStats)
             if (Value(stat, magnitude) is var v and not 0) resist[element] = resist.GetValueOrDefault(element) + v;
-        return new(effectId, info.Kind, info.Buff, until, 1 + Value("base_skill_buff_damage_+%_final_to_apply", magnitude) / 100.0,
+        return new(effectId, info.Kind, info.Buff, until, (1 + Value("base_skill_buff_damage_+%_final_to_apply", magnitude) / 100.0)
+            * (1 + marked / 100.0),
             1 + Value("base_skill_debuff_action_speed_+%_final_to_inflict", magnitude + slow) / 100.0, resist, seconds, share)
         {
             MarkEffect = increase,
@@ -104,7 +117,7 @@ public sealed partial class InstanceSessionPoe2
         c.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault(stat) ?? 0;
 
     // The curse or mark a use casts: a pending area curse (after its delay), or a mark on one monster at once.
-    private IEnumerable<byte[]> Curse(uint skillId, string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, (int X, int Y) at, uint? target, double now, int markEffect = 0, double area = 1)
+    private IEnumerable<byte[]> Curse(uint skillId, string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, (int X, int Y) at, uint? target, double now, int markEffect = 0, double area = 1, PredatorPrey? prey = null)
     {
         var player = PlayerStatBag();
         // The client's product (0x142734130, 0x142734380): the skill's duration, which has its increases and "more" already, then a
@@ -114,7 +127,7 @@ public sealed partial class InstanceSessionPoe2
         if (SocketedSkill(effectId) is uint hex)   // Abiding Hex, for the power charge its use took
             seconds *= 1 + WithCharge(hex, ChargeTypePoe2.Power, "support_consume_power_charge_to_gain_curse_duration_+%_final") / 100.0;
         if (info.Kind == Poe2SkillKinds.Kind.Curse && Keystone("curses_never_expire")) seconds = EndlessSeconds;
-        var debuff = CurseDebuff(effectId, info, c, now + seconds, seconds, increase: markEffect);
+        var debuff = CurseDebuff(effectId, info, c, now + seconds, seconds, increase: markEffect) with { Prey = prey };
         if (info.Kind == Poe2SkillKinds.Kind.Curse)
         {
             // The client's own product (0x1427ddbbe): the increases, then Focused Curse's and Ritualistic Curse's parts.
@@ -192,7 +205,7 @@ public sealed partial class InstanceSessionPoe2
             int most = Math.Max(1, m.Stat("maximum_curse_zones_allowed") + m.Stat("virtual_total_limit_+"));
             var ended = _curseZones.Where(z => z.Curse.Debuff.EffectId == p.Debuff.EffectId).SkipLast(most - 1).ToList();
             _curseZones.RemoveAll(ended.Contains);
-            _curseZones.Add(new(p) { Laid = now });
+            _curseZones.Add(new(ShowCurseZone(p, now)) { Laid = now });
             return CurseZonesTick(now, ended);
         }
         var sent = new List<byte[]>();
@@ -213,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> LandCurse(int i, Debuff curse, double now) =>
         MonsterCurseShare(i) <= 0 || now >= curse.Until ? [] : SetCurse(i, curse, now);
 
-    private sealed class CurseZone(PendingCurse curse)
+    internal sealed class CurseZone(PendingCurse curse)
     {
         public PendingCurse Curse = curse;
         public double Laid;         // the next two: what it has set off (InstanceSessionPoe2.LineageCurses.cs)
@@ -222,7 +235,29 @@ public sealed partial class InstanceSessionPoe2
         public readonly HashSet<int> Inside = [];
     }
 
-    private readonly List<CurseZone> _curseZones = [];
+    internal readonly List<CurseZone> _curseZones = [];
+
+    /// <summary>The object that draws a curse's area (the client's MiscObjects CurseZoneBase; its code only loads it, so the server
+    /// makes it). It has no model: the curse's own is sent with it. <see cref="PersistentZone"/> is the variable its script looks at when
+    /// it wakes, to play the clip <c>loop</c>.</summary>
+    public const string CurseZoneObject = "Metadata/Monsters/CurseZones/CurseZoneBase", PersistentZone = "is_persistent_curse_zone";
+
+    /// <summary>When in the models' clips <c>start</c> and <c>loop</c> the curse lands (their contact event), and how long after its
+    /// death the type deletes itself.</summary>
+    public const double CurseZoneContact = 1.0, CurseZoneGoneSeconds = 1.0;
+
+    /// <summary>Cells per world unit, as the client sizes a model that is drawn for a radius (0x141647a9e).</summary>
+    private const float CellsPerUnit = 0.092f;
+
+    // The object of a Cursed Ground, so early that the clip's contact falls on the landing (inferred: the time and that the size is by
+    // the client's rule for such models). Any other curse: none.
+    private PendingCurse ShowCurseZone(PendingCurse p, double now)
+    {
+        if (p.Shown != 0 || SocketedSkill(p.Debuff.EffectId) is not uint skill || GemModifiers(skill).Stat("curse_apply_as_curse_zone") == 0
+            || !Poe2SkillObjects100.CurseZones.TryGetValue(p.Debuff.EffectId, out var art)) return p;
+        return p with { Shown = PlaceSkillObject(CurseZoneObject, p.Centre, now, owner: PlayerId, model: art.Model,
+            scale: (float)(p.Radius - AreaSlack) / (art.Radius * CellsPerUnit), variable: (PersistentZone, 1)) };
+    }
 
     /// <summary>How many areas of Cursed Ground lie.</summary>
     public int CurseZones { get { lock (_lock) return _curseZones.Count; } }
@@ -237,6 +272,11 @@ public sealed partial class InstanceSessionPoe2
         var gone = new List<CurseZone>(ended ?? []);
         gone.AddRange(_curseZones.Where(z => now >= z.Curse.Debuff.Until));
         _curseZones.RemoveAll(gone.Contains);
+        foreach (var zone in gone.Where(z => z.Curse.Shown != 0))
+        {
+            sent.Add(InstanceCombatPoe2.LifeUpdate(zone.Curse.Shown, 0));      // its type deletes it a second after its death
+            _removals.Add((now + CurseZoneGoneSeconds, zone.Curse.Shown));
+        }
         var left = new List<(int Monster, string Effect)>(gone.SelectMany(z => z.Inside.Select(i => (i, z.Curse.Debuff.EffectId))));
         foreach (var zone in _curseZones)
         {
@@ -295,9 +335,12 @@ public sealed partial class InstanceSessionPoe2
         _expiryAt = now;
         if (passed <= 0) return;
         HoldBloodhounds(passed, now);
+        if (Stole(TemporalAuraMod, now))
+            for (int i = 0; i < _monsters.Count; i++) if (MonsterAlive(i)) _debuffs.TryAdd(i, []);     // each is looked at, cursed or not
         foreach (var (i, list) in _debuffs)
         {
-            double slower = list.Where(d => now < d.Until).Select(d => d.OthersSlower).DefaultIfEmpty(0).Max() / 100.0 * MonsterCurseShare(i) * passed;
+            double slower = Math.Max(list.Where(d => now < d.Until).Select(d => d.OthersSlower).DefaultIfEmpty(0).Max() / 100.0 * MonsterCurseShare(i),
+                InStolenBubble(i, now) ? BubbleExpiry / 100.0 : 0) * passed;
             if (slower <= 0 || !MonsterAlive(i)) continue;
             for (int k = 0; k < list.Count; k++) if (list[k].OthersSlower == 0) list[k] = list[k] with { Until = list[k].Until + slower };
             foreach (var d in _spellDots) if (d.Monster == i && now < d.Until) d.Until += slower;
@@ -332,6 +375,7 @@ public sealed partial class InstanceSessionPoe2
         SlowerExpiry(now);
         for (int k = 0; k < _pendingCurses.Count; k++)
         {
+            if (now >= _pendingCurses[k].At - CurseZoneContact) _pendingCurses[k] = ShowCurseZone(_pendingCurses[k], now);
             if (now < _pendingCurses[k].At) continue;
             var p = _pendingCurses[k];
             _pendingCurses.RemoveAt(k--);
@@ -378,10 +422,10 @@ public sealed partial class InstanceSessionPoe2
     /// apart: <see cref="MonsterAttackSpeed"/>, <see cref="MonsterMoveSpeed"/>). A chill (the buff's
     /// action_speed_+%_final_from_chill) and the curses' slows (Temporal Chains: 0.6) multiply.</summary>
     public double MonsterActionSpeed(int i, double now) => SekhemasActionSpeed(Math.Max(SlowestMonster, DebuffsOn(i, now)
-        .Aggregate((1 - MonsterChillSlow(i, now)) * MonsterReprieve(i, now) * PresenceSlowMore(i, now), (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i)))));
+        .Aggregate((1 - MonsterChillSlow(i, now)) * MonsterReprieve(i, now) * PresenceSlowMore(i, now) * (InStolenBubble(i, now) ? 1 - BubbleSlow / 100.0 * MonsterSlowShare(i) : 1), (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i)))));
 
     /// <summary>The share of its walk speed a monster keeps: its action speed and Hinder, never under the slow's limit; times its stance's.</summary>
-    public double MonsterMoveSpeed(int i, double now) => StanceWalk(i) * WanderPace(i) * Math.Max(SlowestMonster, MonsterActionSpeed(i, now) * DebilitatedMove(i, now) * Math.Min(MonsterHindered(i, now), CurseHinder(i, now)) * MonsterMaimed(i, now) * MonsterOnJagged(i, now) * MonsterInWhirlwind(i, now) * MadnessSlows(i, now) * MonsterOiled(i, now) * SpectreTarSlow(i, now) * MoltenGoldSlows(i, now) * MonsterBlighted(i, now) * MonsterInVines(i, now) * MonsterVined(i, now) * MonsterInTornado(i, now)) * AuraMoveMore(i);
+    public double MonsterMoveSpeed(int i, double now) => StanceWalk(i) * WanderPace(i) * CrowbellFaster(i) * Math.Max(SlowestMonster, MonsterActionSpeed(i, now) * DebilitatedMove(i, now) * Math.Min(MonsterHindered(i, now), CurseHinder(i, now)) * MonsterMaimed(i, now) * MonsterOnJagged(i, now) * MonsterInWhirlwind(i, now) * MadnessSlows(i, now) * MonsterOiled(i, now) * SpectreTarSlow(i, now) * MoltenGoldSlows(i, now) * MonsterBlighted(i, now) * MonsterInVines(i, now) * MonsterVined(i, now) * MonsterInTornado(i, now)) * AuraMoveMore(i);
 
     /// <summary>What a hit of these elements on the i-th monster is multiplied by: 1 + the largest resistance its curses
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>

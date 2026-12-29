@@ -5,7 +5,7 @@ namespace GameServer.Core.World;
 
 /// <summary>
 /// The crafting stations of the world (PORTING-POE2.md, wave 106; Agents/docs/poe2-crafting-systems.md; <c>Game_POE2_BENCHES</c>,
-/// on by default on 1.0). Clearfell Encampment (G1_town) places, among its typed room lines:
+/// on by default). Clearfell Encampment (G1_town) places, among its typed room lines:
 /// <list type="bullet">
 /// <item><see cref="SalvageBenchPath"/> (display text "CraftingBench", the Salvage Bench: Renly's forge once the
 /// smithing tools are back, Finding the Forge). Its InteractionAction and client Targetable want the league quest flag
@@ -25,7 +25,7 @@ public static class Poe2Benches
 {
     /// <summary>Whether the benches are served and used: on the 1.0 client unless env <c>Game_POE2_BENCHES=0</c>, on the
     /// older one only with <c>=1</c>.</summary>
-    public static bool Enabled => Environment.GetEnvironmentVariable("Game_POE2_BENCHES") is { Length: > 0 } set ? set == "1" : Protocol.Poe2Build.Is100;
+    public static bool Enabled => Environment.GetEnvironmentVariable("Game_POE2_BENCHES") is not { Length: > 0 } set || set == "1";
 
     const string Objects = "Metadata/Terrain/Gallows/Act1/1_town_ExileEncampment/Objects/";
 
@@ -122,7 +122,7 @@ public static class Poe2Benches
     {
         [ToolsUsed] = 0xfba,
         [VaalHammerUsed] = 0xfef,
-        [LeagueBenchUnlocked] = 0x12f0,   // 1.0 only (build 27491293, the same table)
+        [LeagueBenchUnlocked] = 0x12f0,   // build 27491293, the same table
         [VarekSaved] = 0xf0,
         // The anvil's recipes (1.0, the same table).
         [AnvilUnlocked] = 4419, [UniqueForging] = 4429, ["ExpeditionLogbookKalguuranWeaponCraftingUnlocked"] = 4775,

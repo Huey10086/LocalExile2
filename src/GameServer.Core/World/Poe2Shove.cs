@@ -20,15 +20,25 @@ public static class Poe2Shove
     /// <summary>A body: the larger of its two sizes, its pushiness, the cells it can stand on (null: all) and whose it is (null: nobody's).</summary>
     public readonly record struct Body(int Id, (int X, int Y) Cell, int Size, int Pushiness, Func<int, int, bool>? Lands = null, int? Owner = null);
 
+    /// <summary>The direction of a mover's push where it is not that of a knockback: MovementPushDirection of client 1.0.1 (0x142107d50: Away 0, Forward 1,
+    /// Sideways 2, ForwardDiagonal 3) with the whole way of the move, which may not be shorter than two cells.</summary>
+    public readonly record struct Push(int Direction, (int X, int Y) Way);
+
     /// <summary>Where the bodies stand once <paramref name="pushed"/> has gone to <paramref name="to"/>: those that had to move, or null when one cannot.</summary>
-    public static IReadOnlyList<(int Id, (int X, int Y) Cell)>? Aside(Body pushed, (int X, int Y) to, IReadOnlyList<Body> bodies)
+    public static IReadOnlyList<(int Id, (int X, int Y) Cell)>? Aside(Body pushed, (int X, int Y) to, IReadOnlyList<Body> bodies, Push? push = null)
     {
-        var way = new Way(pushed, to, bodies);
+        var way = new Way(pushed, to, bodies, push);
         for (int k = 0; k < bodies.Count; k++)
             while (way.Touches(k))
                 if (++way.Steps > MostSteps || !way.Step(k, way.Out(k), 0)) return null;
         return [.. bodies.Select((b, k) => (b.Id, way.Cells[k])).Where((b, k) => b.Item2 != bodies[k].Cell)];
     }
+
+    /// <summary>The same for one step of a mover (a walk, a clip that moves, a charge) onto <paramref name="cell"/>: whom it touches there steps away from that cell, not from the
+    /// one it leaves. Head on the first step decides on which side of it a body ends. Replayed on recorded cells (a rhoa's charges into a player who stood; 28 Dec 2026 on the official server,
+    /// and our own client): 0 cells from where she was in 7 of 9, up to 13 by the cell it leaves.</summary>
+    public static IReadOnlyList<(int Id, (int X, int Y) Cell)>? Before(Body mover, (int X, int Y) cell, IReadOnlyList<Body> bodies, Push? push = null) =>
+        Aside(mover with { Cell = cell }, cell, bodies, push);
 
     /// <summary>The step (one cell, diagonal too) of a body at <paramref name="at"/> in a direction (0x1420f7400): along its longer axis or
     /// diagonally, by a hash of the cell and the direction, so that the steps follow it on the whole.</summary>
@@ -45,10 +55,10 @@ public static class Poe2Shove
         return hash < minor ? (sx, sy) : alongX ? (sx, 0) : (0, sy);
     }
 
-    private sealed class Way(Body pushed, (int X, int Y) to, IReadOnlyList<Body> bodies)
+    private sealed class Way(Body pushed, (int X, int Y) to, IReadOnlyList<Body> bodies, Push? push)
     {
         public readonly (int X, int Y)[] Cells = [.. bodies.Select(b => b.Cell)];
-        private readonly HashSet<(int X, int Y)>[] _closed = [.. bodies.Select(_ => new HashSet<(int X, int Y)>())];
+        private readonly HashSet<(int X, int Y)>?[] _closed = new HashSet<(int X, int Y)>?[bodies.Count];
         private readonly bool[] _steps = new bool[bodies.Count];
         public int Steps;
 
@@ -75,6 +85,13 @@ public static class Poe2Shove
         public (int X, int Y) Out(int k)
         {
             var at = Cells[k];
+            if (push is { Direction: not 0, Way: var whole } p && whole.X * whole.X + whole.Y * whole.Y >= 4)
+            {
+                // (0x141c52f80: her side of the way; dead ahead it is the way's left.)
+                bool left = (long)(at.Y - pushed.Cell.Y) * whole.X >= (long)(at.X - pushed.Cell.X) * whole.Y;
+                (int X, int Y) side = left ? (-whole.Y, whole.X) : (whole.Y, -whole.X);
+                return Unit(at, p.Direction switch { 1 => whole, 2 => side, _ => (whole.X + side.X, whole.Y + side.Y) });
+            }
             (int X, int Y) way = (to.X - pushed.Cell.X, to.Y - pushed.Cell.Y), off = (at.X - pushed.Cell.X, at.Y - pushed.Cell.Y);
             if (way.X * way.X + way.Y * way.Y < 4) return off == (0, 0) ? Unit(at, way) : Unit(at, off);
             return Unit(at, (long)off.Y * way.X >= (long)off.X * way.Y ? (-way.Y, way.X) : (way.Y, -way.X));
@@ -83,12 +100,12 @@ public static class Poe2Shove
         public bool Step(int k, (int X, int Y) step, int depth)
         {
             var body = bodies[k];
-            if (step == (0, 0) || depth > bodies.Count || body.Owner is not null || body.Pushiness == 0 || pushed.Pushiness <= body.Pushiness + Margin || _closed[k].Contains(step)) return false;
+            if (step == (0, 0) || depth > bodies.Count || body.Owner is not null || body.Pushiness == 0 || pushed.Pushiness <= body.Pushiness + Margin || _closed[k]?.Contains(step) == true) return false;
             var old = Cells[k];
             (int X, int Y) cell = (old.X + step.X, old.Y + step.Y);
             if (body.Lands?.Invoke(cell.X, cell.Y) == false)
             {
-                _closed[k].Add(step);
+                (_closed[k] ??= []).Add(step);
                 return false;
             }
             Cells[k] = cell;
@@ -97,11 +114,11 @@ public static class Poe2Shove
             for (int j = 0; free && j < bodies.Count; j++)
                 if (j != k && bodies[j].Owner != body.Id) free = Clears(j, k, cell, old, step, depth);
             _steps[k] = false;
-            if (free) _closed[k].Clear();
+            if (free) _closed[k]?.Clear();
             else
             {
                 Cells[k] = old;
-                _closed[k].Add(step);
+                (_closed[k] ??= []).Add(step);
             }
             return free;
         }

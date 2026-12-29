@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
 {
     private const string MaceAttacksUnarmed = "unique_facebreaker_can_use_mace_attacks_with_both_hands_empty_using_facebreaker_base_damage";
     // Stats row + 1: the client's weapon check of a skill reads it of the player (0x14229cab0), and greys the mace skills without.
-    private static uint MaceAttacksUnarmedKey => Poe2Build.Stat(0x6274);
+    private static uint MaceAttacksUnarmedKey => 0x6277u;
     private const int OneHandMace = 5;   // WieldableClasses
 
     // Punch's own row of the gem table (MeleeUnarmedPlayer).

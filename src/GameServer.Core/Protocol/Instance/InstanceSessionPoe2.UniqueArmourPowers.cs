@@ -39,11 +39,11 @@ public sealed partial class InstanceSessionPoe2
     // KeywordPopups Leviathan Scales: "4% more Armour, +25% of Armour also applies to Lightning Damage. Leviathan Scales never expire, but
     // one Scale is lost each time you are Stunned. Maximum 10 stacks."
     private List<byte[]> SetScales(int count, double now) => SetStacks(LeviathanScales, count, 10, double.PositiveInfinity, now,
-        ("base_armour_%_applies_to_lightning_damage", Poe2Build.Stat(22330), 25), ("armour_+%_final", Poe2Build.Stat(5007), 4));
+        ("base_armour_%_applies_to_lightning_damage", 22331u, 25), ("armour_+%_final", 5008u, 4));
 
     // Daresso's Dance: a Deflection Rating of 10% of the Evasion Rating and 2% increased Skill Speed each, at most 10.
     private List<byte[]> SetDance(int count, double now) => SetStacks(DaressosDance, count, 10, double.PositiveInfinity, now,
-        ("base_deflection_rating_%_of_evasion_rating", Poe2Build.Stat(17274), 10), ("skill_speed_+%", Poe2Build.Stat(19624), 2));
+        ("base_deflection_rating_%_of_evasion_rating", 17275u, 10), ("skill_speed_+%", 19626u, 2));
 
     private readonly HashSet<int> _culledOnce = [];
 
@@ -56,8 +56,8 @@ public sealed partial class InstanceSessionPoe2
         var s = PassiveStatBag();
         int incarnate = S(s, "grant_fear_incarnate_stack_on_culling_enemies"), overwhelming = S(s, "grant_fear_overwhelming_stack_on_culling_enemies");
         if (incarnate <= 0 && overwhelming <= 0 || !_culledOnce.Add(i)) return [];
-        return [.. incarnate > 0 ? SetStacks(FearIncarnate, StacksOf(FearIncarnate) + incarnate, 20, 10, now, ("base_culling_strike_threshold_+%", Poe2Build.Stat(18738), 10)) : [],
-            .. overwhelming > 0 ? SetStacks(FearOverwhelming, StacksOf(FearOverwhelming) + overwhelming, 20, 10, now, ("attack_area_of_effect_+%", Poe2Build.Stat(4652), 5)) : []];
+        return [.. incarnate > 0 ? SetStacks(FearIncarnate, StacksOf(FearIncarnate) + incarnate, 20, 10, now, ("base_culling_strike_threshold_+%", 18739u, 10)) : [],
+            .. overwhelming > 0 ? SetStacks(FearOverwhelming, StacksOf(FearOverwhelming) + overwhelming, 20, 10, now, ("attack_area_of_effect_+%", 4653u, 5)) : []];
     }
 
     // "Gain {0} Leviathan Scales for each Endurance Charge you consume", "Gain {0} Daresso's Dance whenever you Consume a Frenzy Charge".

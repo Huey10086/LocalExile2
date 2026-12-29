@@ -7,7 +7,7 @@ namespace GameServer.Data.Terrain.Generation;
 public static class Poe2Data
 {
     /// <summary>The topology variant of a plain load is 57 in 0.5.5 and 58 in 1.0.0.</summary>
-    public static int DefaultVariant => Poe2Build.Is100 ? 58 : 57;
+    public static int DefaultVariant => 58;
 
     /// <summary>Resolve short table paths under Data/Balance and keep other paths unchanged.</summary>
     public static string Path(string path) =>

@@ -26,10 +26,10 @@ public sealed partial class InstanceSessionPoe2
         List<byte[]> sent =
         [
             .. berserk is null ? GiveSpiritStats(BerserkEffect, now) : GiveSpiritStats(BerserkEffect, now,
-                ("rage_effect_+%", Poe2Build.Stat(0x49dc), berserk.GetValueOrDefault("skill_base_rage_effect_+%_to_apply")),
-                (BerserkLifeLoss, Poe2Build.Stat(0x22f2), berserk.GetValueOrDefault("skill_base_life_loss_%_per_minute_per_rage_while_not_losing_rage_to_apply"))),
+                ("rage_effect_+%", 0x49ddu, berserk.GetValueOrDefault("skill_base_rage_effect_+%_to_apply")),
+                (BerserkLifeLoss, 0x22f3u, berserk.GetValueOrDefault("skill_base_life_loss_%_per_minute_per_rage_while_not_losing_rage_to_apply"))),
             .. StatsWhileOn(EternalRageEffect) is { } eternal ? GiveSpiritStats(EternalRageEffect, now,
-                ("base_rage_regeneration_per_minute", Poe2Build.Stat(0x2c54), eternal.GetValueOrDefault("ceaseless_rage_base_rage_regeneration_per_minute"))) : GiveSpiritStats(EternalRageEffect, now),
+                ("base_rage_regeneration_per_minute", 0x2c55u, eternal.GetValueOrDefault("ceaseless_rage_base_rage_regeneration_per_minute"))) : GiveSpiritStats(EternalRageEffect, now),
         ];
         int perRage = berserk is null ? 0 : RageStat(BerserkLifeLoss);
         if (perRage <= 0 || _playerLife <= 1 || LifeHeld || InScene(now) || !NotLosingRage(now)) return sent;

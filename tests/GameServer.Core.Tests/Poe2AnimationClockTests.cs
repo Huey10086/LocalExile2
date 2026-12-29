@@ -198,7 +198,7 @@ public class Poe2AnimationClockTests
     [Fact]
     public void Blows_without_a_contact_are_timed_by_what_the_clip_shows()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
         Poe2AnimationClips.SwingTiming Of(string variety, string key, double cells, bool near = false)
         {
@@ -226,7 +226,7 @@ public class Poe2AnimationClockTests
     [Fact]
     public void A_starfishs_hind_arms_do_not_strike_ahead()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
         bool Ahead(string variety, string key) => clips.StrikesAhead("Metadata/Monsters/" + variety, key, 1, null, 20, 1, new(1, 5, Poe2ClientReach.Player));
         Assert.False(Ahead("GiantStarfish/GiantStarfish_", "SpellBuffFire"));
@@ -274,7 +274,7 @@ public class Poe2AnimationClockTests
     [Fact]
     public void Thraxs_stomp_is_timed_by_its_ring()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
         var timing = Enumerable.Range(1, 60).Select(n => clips.Swing("Metadata/Monsters/CyclopsMiniBoss/CyclopsBoss_", "Melee", (ushort)n, null, (0, 16), (0, 16), 1, true))
             .Select(s => { Assert.True(s.Timing is not null, s.Gap); return s.Timing!; }).First(t => t.Clip == "stomp_01");

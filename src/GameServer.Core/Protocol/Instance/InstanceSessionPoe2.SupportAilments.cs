@@ -60,9 +60,9 @@ public sealed partial class InstanceSessionPoe2
     // ---- Chaotic Freeze ----
 
     // "Chaos damage Contributes to Freeze buildup for Hits against targets taking damage over time from Supported Skills", from any
-    // source: a damage over time of the skill's own (its key), no ailment.
+    // source: a damage over time of the skill's own (its key, a ground's behind "ground:"), no ailment.
     private bool FreezesByChaos(int i, double now) => _spellDots.Any(d => d.Monster == i && now < d.Until
-        && d.Key.IndexOf(':') is > 0 and var end && uint.TryParse(d.Key.AsSpan(0, end), out uint skill)
+        && (IsGroundDot(d) ? d.Key.AsSpan(GroundDotKey.Length) : d.Key) is var key && key.IndexOf(':') is > 0 and var end && uint.TryParse(key[..end], out uint skill)
         && GemModifiers(skill).Stat("support_chaotic_freeze_dots_allow_enemies_to_be_frozen_by_chaos_damage") != 0);
 
     // ---- Neural Overload ----
@@ -110,12 +110,14 @@ public sealed partial class InstanceSessionPoe2
 
     private const double SpreadSeconds = 0.5;       // the text's
 
-    private void NoteSpread(SpellDot burn, bool attack, SkillModifiers mods, double faster)
+    // `stat`: the skill's own (Phantasmal Arrow's explosion). The widest radius counts, and the skill's own delay in the text's stead
+    // (1.0.1 0x1427ae4c0, 0x1427aeb79).
+    private void NoteSpread(SpellDot burn, bool attack, SkillModifiers mods, double faster, Func<string, int> stat)
     {
-        int within = Math.Max(mods.Stat("support_ignite_proliferation_radius"), attack ? StrikingHandLocal("local_ignite_proliferation_radius") : 0);
+        int within = Math.Max(Math.Max(mods.Stat("support_ignite_proliferation_radius"), stat("active_skill_ignite_proliferation_radius")), attack ? StrikingHandLocal("local_ignite_proliferation_radius") : 0);
         burn.SpreadsWithin = (int)(within * mods.RadiusMultiplier);
         // "Modifiers which make Ignite deal damage faster also affect how quickly it Spreads": never slower (0x14279a297).
-        burn.SpreadsAfter = SpreadSeconds / (BagStat("ignite_faster_burn_%_applies_to_ignite_proliferation_delay_ms") != 0 ? Math.Max(1, faster) : 1);
+        burn.SpreadsAfter = (stat("active_skill_ignite_proliferation_delay_ms") is > 0 and var delay ? delay / 1000.0 : SpreadSeconds) / (BagStat("ignite_faster_burn_%_applies_to_ignite_proliferation_delay_ms") != 0 ? Math.Max(1, faster) : 1);
     }
 
     // At each step, not with the damage every 0.25 s: that would count who stays near only from the next damage on, up to 0.25 s late, and

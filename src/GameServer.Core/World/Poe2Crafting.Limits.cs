@@ -13,8 +13,14 @@ public static partial class Poe2Crafting
     {
         if (core.Limit is not { } limit) return false;
         var beside = item.Sockets.Where((_, i) => i != c.ClickedSocket).Concat(c.OtherWorn.SelectMany(o => o.Sockets));
-        return beside.Count(s => s.Gem is { } g && Counts(limit, coreHash, g.TypeHash, c.Data, c.TypeByHash)) >= limit.Count;
+        return beside.Select(s => s.Gem?.TypeHash).OfType<uint>().Concat(c.Tattoos).Count(g => Counts(limit, coreHash, g, c.Data, c.TypeByHash)) >= limit.Count;
     }
+
+    /// <summary>The same for a rune that goes onto the body (0x14214a070): the other runes there and those in the worn items count.</summary>
+    public static bool TattooLimitReached(Poe2CraftingData.SoulCore core, uint coreHash, IEnumerable<uint> others, IEnumerable<Item> worn,
+        Poe2CraftingData data, Func<uint, Poe2Items.ItemType?> typeByHash) =>
+        core.Limit is { } limit && worn.SelectMany(i => i.Sockets).Select(s => s.Gem?.TypeHash).OfType<uint>().Concat(others)
+            .Count(g => Counts(limit, coreHash, g, data, typeByHash)) >= limit.Count;
 
     /// <summary>"Only Runes can be Socketed in this item" (Runeseeker's Call) and "Only Soul Cores ..." (Atziri's Splendour): the
     /// client asks for the augment's SoulCoreTypes row (0x14213eee5, 0x14213ef2d).</summary>

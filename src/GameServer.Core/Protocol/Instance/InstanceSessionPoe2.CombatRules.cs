@@ -159,8 +159,9 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The share of the base evasion that counts as base armour (total_evasion_rating_%_as_armour, 0x1427dbff0). The client adds Iron
-    // Reflexes' hundred here too; ours still converts the final evasion for it (Poe2PassiveStats.ArmourAndEvasion).
-    private static double EvasionAsArmour(IReadOnlyDictionary<string, int> s) => S(s, "evasion_rating_%_to_gain_as_armour") / 100.0;
+    // Reflexes' hundred here too, so what it converts stands under the armour's increases and not under the evasion's.
+    private static double EvasionAsArmour(IReadOnlyDictionary<string, int> s) => S(s, "evasion_rating_%_to_gain_as_armour") / 100.0
+        + (Poe2PassiveStats.Enabled && S(s, Poe2PassiveStats.IronReflexes) != 0 ? 1 : 0);
 
     // The armour and evasion with their increases, then the ascendancies' "more" and Iron Reflexes (Poe2PassiveStats).
     private (double Armour, double Evasion) ArmourAndEvasionLocked(double now)
@@ -174,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
         double evasionFlat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating") + S(s, "armour_and_evasion_rating_+");
         flat += WayfarerRating(s);
         // "Gain {0}% of Evasion Rating as extra Armour" (0x1427dbff0, 0x14272bfa0): of the evasion without its increases, with the armour's.
-        flat += evasionFlat * S(s, "evasion_rating_%_to_gain_as_armour") / 100.0;
+        flat += evasionFlat * EvasionAsArmour(s);
         // Titan's Stone Skin, "{0}% more Armour from Equipped Body Armour" (0x14272c572).
         double ArmourOf(byte row) => WornDefences(row) is var own ? own.Armour + own.Evasion * EvasionAsArmour(s) : 0;
         if (Poe2PassiveStats.Enabled && S(s, StoneSkin) is var stone and not 0) flat += ArmourOf(Poe2Equipment.BodyArmourRow) * stone / 100.0;
@@ -212,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return PlayerResistanceLocked(type, now);
     }
 
-    private static readonly (string Stat, Poe2DamageType First, Poe2DamageType Second)[] ResistancePairs =
+    internal static readonly (string Stat, Poe2DamageType First, Poe2DamageType Second)[] ResistancePairs =
     [
         ("fire_and_cold_damage_resistance_%", Poe2DamageType.Fire, Poe2DamageType.Cold),
         ("fire_and_lightning_damage_resistance_%", Poe2DamageType.Fire, Poe2DamageType.Lightning),
@@ -267,7 +268,7 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
         {
             var s = CombatStatsLocked(now);
-            if (S(s, "cannot_block") != 0) return 0;
+            if (CannotBlock(s)) return 0;
             // combined_base_block_% (0x14263a070): the shield's own and "+{0}% to Block chance", which needs no shield.
             int own = !UnmetRows().Contains(Poe2Equipment.OffRow(_weaponSet)) && Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is { } worn
                 && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type ? ShieldBlock(worn.Item, type, s) : 0;
@@ -299,7 +300,7 @@ public sealed partial class InstanceSessionPoe2
     private int MonsterHitChance(int accuracy, double evasion, Dictionary<string, int> s)
     {
         double share = MonsterHitShare(accuracy, evasion, s);
-        return OffenceCalc ? ChancePercent((float)share) : (int)Math.Round(100 * share);
+        return OffenceCalc && EvasionAsClient ? (int)((float)share * 100f) : OffenceCalc ? ChancePercent((float)share) : (int)Math.Round(100 * share);
     }
 
     // The share (0–1) the player's armour takes off a physical hit, with its additional reduction, both under the cap (the
@@ -308,18 +309,36 @@ public sealed partial class InstanceSessionPoe2
         Math.Min(Poe2PassiveStats.PhysicalReductionCap(s) / 100.0, S(s, "base_additional_physical_damage_reduction_%") / 100.0
             + Poe2CombatRules.ArmourReduction(Poe2PassiveStats.PhysicalArmour(s, armour, evasion, _playerEnergyShield), amount, 100));
 
+    /// <summary>Whether she evades monsters' spells as she does attacks, and an evaded projectile is not told (env <c>Game_POE2_EVADED_UNTOLD</c>, on
+    /// unless "0"). The client asks a spell's target for can_evade_spells (0x14232e9a0, DamageCalculationTypes), which Character.ot gives every player.
+    /// Recorded on the official server, 28 Dec, 1.0.1: none of 181 projectile hits (0x1cd with a clone index) names a miss, but 10 of 43 attack
+    /// projectiles and a skeleton's cold bolt flew through her with neither a hit nor a message, so missing messages do not show that spells always land.</summary>
+    public static bool EvadedUntold { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EVADED_UNTOLD") != "0";
+
+    // The hit is of a skill that the data knows and that is no attack (monster-hit-types.json "attack").
+    private bool SpellOfMonster(int monster, World.Poe2Monsters.Attack attack) => !EvadedUntold && monster >= 0 && monster < _monsters.Count
+        && HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null, attack.Effect) is { Attack: false } hit && !ReferenceEquals(hit, World.Poe2HitTypes.Physical);
+
+    /// <summary>Whether her evasion counts from the client's own start value and with its cut-off chance (env <c>Game_POE2_EVASION_AS_CLIENT</c>, on
+    /// unless "0"): the client decides for itself whether a monster's blow lands (0x14232ede0), and only a landed one pushes her. With another
+    /// start both sides disagree: damage without the push, or a push without damage.</summary>
+    public static bool EvasionAsClient { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EVASION_AS_CLIENT") != "0";
+
     // A monster's hit before its damage: evaded (its accuracy against the player's evasion, by entropy) or blocked
     // (the shield's chance). Hits without a known monster (its kit's spells) are neither.
-    private DefenceOutcome AvoidHit(int monster, double now, bool projectile = false)
+    // `spell`: never evaded, the older rule (SpellOfMonster, only without EvadedUntold).
+    // `sequence`: of the action that strikes, null for a blow of none.
+    private DefenceOutcome AvoidHit(int monster, double now, bool projectile = false, bool spell = false, ushort? sequence = null)
     {
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
         if (projectile && AvoidsProjectile(now)) return DefenceOutcome.Evaded;
-        int accuracy = AccuracyAgainstPlayer(monster, now);
+        int accuracy = spell ? 0 : AccuracyAgainstPlayer(monster, now);
         if (accuracy > 0 && S(CombatStatsLocked(now), "base_cannot_evade") == 0 && !RaiseShieldHeld)   // "You cannot Evade while your Shield is raised"; 0x142756af0
         {
             double evasion = PlayerEvasion(now);
             int chance = LandsWithLuck(MonsterHitChance(accuracy, evasion, CombatStatsLocked(now)));
-            bool landed = _playerEvasion.Hits(chance, now, CombatRandom);
+            bool landed = _playerEvasion.Hits(chance, now, CombatRandom,
+                EvasionAsClient && sequence is { } action && action != NoActionSequence ? World.EvasionEntropy.ClientStart(PlayerId, action) : null);
             measure?.Emit("evasion_check", now, MonsterId(monster), PlayerId, new { accuracy, evasion, chance_percent = chance, landed });
             if (!landed) return DefenceOutcome.Evaded;
         }
@@ -465,7 +484,7 @@ public sealed partial class InstanceSessionPoe2
     private static Poe2OffenceStats WithSupportCriticals(Poe2OffenceStats table, SkillModifiers? m, int vsChance = 0, int vsBonus = 0, int excessBase = 0)
     {
         int chance = (m?.CriticalChanceIncrease ?? 0) + vsChance, bonus = (m?.Stats.GetValueOrDefault("base_critical_strike_multiplier_+") ?? 0) + vsBonus;
-        return table.WithCriticals(chance, bonus, excessBase);
+        return table.WithCriticals(chance, bonus, excessBase, m?.Stat(SkillModifiers.PinpointBonus) ?? 0, m?.Stat(SkillModifiers.OverextendBonus) ?? 0);
     }
 
     // The player's offence for a hit of an attack skill: what it is (a projectile, melee) counts for its critical hits too, its own
@@ -477,6 +496,7 @@ public sealed partial class InstanceSessionPoe2
         // A crossbow's bolt is a skill of its own: its kind and its values, not those of the skill that loads it.
         if (used?.Combat?.Shot is { } shot && BoltOf(skillId, shot) is { } bolt)
             used = (bolt.Gem, InstanceGemsPoe2.Supported(bolt.Combat, GemModifiers(skillId)), used.Value.Supports);
+        if (_hitByTrap is { } blast && blast.SkillId == skillId) used = (blast.Gem, blast.Combat, used?.Supports ?? []);
         if (skillId == 0 || (used?.Gem ?? WeaponAttackGem ?? (skillId == Poe2StartingSkills.PunchId ? PunchGem : null))?.Effect is not { } effect) return PlayerOffenceLocked(null, now);
         var t = OffenceBag(null, null, now, draw);
         if (offHand) t = OfOffHand(t, null);
@@ -507,10 +527,8 @@ public sealed partial class InstanceSessionPoe2
             // The client's main_hand_critical_hit_damage_bonus (0x1422fa580): (100 + local) × (1 + the bonus +%) × more.
             if (OffenceCalc) return WithSupportCriticals(AttackOffence(skillId, now, offHand), skillId == 0 ? null : GemModifiers(skillId), vsBonus: vsTarget)["main_hand_critical_hit_damage_bonus"];
             var s = CombatStatsLocked(now);
-            int bonus = Poe2CombatRules.PlayerCriticalBonus + S(s, "base_critical_strike_multiplier_+") + S(s, "attack_critical_strike_multiplier_+") + vsTarget
+            return Poe2CombatRules.PlayerCriticalBonus + S(s, "base_critical_strike_multiplier_+") + S(s, "attack_critical_strike_multiplier_+") + vsTarget
                 + (offHand ? OffHandLocal("local_critical_strike_multiplier_+") : MainHandLocal("local_critical_strike_multiplier_+"));
-            // Pain Attunement before 1.0: 30 % less on full life, 30 % more on low life.
-            return Poe2PassiveStats.CriticalBonus(s, bonus, _playerLife >= _maximumLife, PlayerOnLowLife);
         }
     }
 
@@ -578,6 +596,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The attack that rolls is a ballista's: the player's critical chance and damage have what his ballistas' have.
     private bool _hitByBallista;
+    private AttackUse? _hitByTrap;      // what a trap set off, which is a skill of its own with the id of the one that threw it
 
     // accuracy_range_penalty_+% of the set that hits (Sunder's quality), in the one sum with the player's (0x1422bfcd0).
     private int _hitRangePenalty;
@@ -764,7 +783,9 @@ public sealed partial class InstanceSessionPoe2
 
     // "Enemies Hindered by you take {0}% increased Chaos (Elemental, Physical) Damage". No calculator reads them: that they join the one
     // sum of the increased damage taken is from their "increased", as for the others in MonsterDamageTaken.
-    private int HinderedTaken(int i, Poe2DamageType t, double now) => !Poe2PassiveStats.Enabled || now >= _hinderedUntil.GetValueOrDefault(i) ? 0
+    private int HinderedTaken(int i, Poe2DamageType t, double now) => PermanentFire(i, t) + HinderedOnly(i, t, now);
+
+    private int HinderedOnly(int i, Poe2DamageType t, double now) => !Poe2PassiveStats.Enabled || now >= _hinderedUntil.GetValueOrDefault(i) ? 0
         : S(CombatStatsLocked(now), t switch
         {
             Poe2DamageType.Chaos => "hinder_enemy_chaos_damage_taken_+%",
@@ -773,7 +794,7 @@ public sealed partial class InstanceSessionPoe2
         });
 
     // The factor the i-th monster's resistance leaves of damage of one type: its resistance with its curses and exposures, capped after them
-    // (MonsterResistance), then the player's penetration (not a minion's).
+    // (MonsterResistance), then the player's penetration (for a minion's hit only `own`, that of its skill).
     // `weapon`: the hit is an attack with the main hand, whose own penetration counts too (one sum).
     private double RulesTaken(int i, Poe2DamageType t, double now, bool byPlayer, uint skillId = 0, bool weapon = false, int own = 0)
     {
@@ -794,10 +815,11 @@ public sealed partial class InstanceSessionPoe2
         if (_ignoresPositiveResistance && resistance > 0 && t is (Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning)) resistance = 0;
         int afterCurse = resistance;
         int penetration = byPlayer ? PlayerPenetration(t, now, skillId) + (weapon ? WeaponPenetration(t) + (t == Poe2DamageType.Cold && FrozenForSkills(i, now) ? StrikingHandLocal("local_cold_penetration_%_vs_frozen_enemies") : 0) + (t is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning ? S(CombatStatsLocked(now), "base_attack_damage_penetrates_elemental_resist_%") : 0) : 0)
-            + (_hitOfWeapon ? InfinitePenetration(i, t, now) : 0) + own : 0;
+            + (_hitOfWeapon ? InfinitePenetration(i, t, now) : 0) + own : own;
         resistance += PresenceResistance(i, t, now);
         if (byPlayer && InvertsResistance(i, t, now)) resistance = -resistance;
         if (byPlayer) resistance = PenetratedBy(t, resistance, penetration);
+        else if (own != 0) resistance = Poe2CombatRules.Penetrated(resistance, own);
         if (byPlayer && CriticalIgnoresResistance(t)) resistance = 0;
         // Fire Penetration II ignores the resistance altogether, including a negative one. Never applies to damage over time.
         if (byPlayer && t == Poe2DamageType.Fire && skillId != 0 && GemModifiers(skillId).IgnoreFireResistance) resistance = 0;

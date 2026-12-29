@@ -28,8 +28,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (StatsWhileOn(SirensScalesEffect) is not { } stats || _playerLife <= 0) { _scalesDue = 0; return GiveSpiritStats(SirensScalesEffect, now); }
         int perMinute = stats.GetValueOrDefault("skill_mana_degeneration_per_minute");
-        List<byte[]> sent = [.. GiveSpiritStats(SirensScalesEffect, now, ("mana_degeneration_per_minute", Poe2Build.Stat(0x42d), perMinute),
-            ("physical_damage_taken_+", Poe2Build.Stat(0x48a), stats.GetValueOrDefault("skill_physical_damage_taken_+")), ("cold_damage_taken_+", Poe2Build.Stat(0x2047), stats.GetValueOrDefault("skill_cold_damage_taken_+")))];
+        List<byte[]> sent = [.. GiveSpiritStats(SirensScalesEffect, now, ("mana_degeneration_per_minute", 0x42eu, perMinute),
+            ("physical_damage_taken_+", 0x48bu, stats.GetValueOrDefault("skill_physical_damage_taken_+")), ("cold_damage_taken_+", 0x2048u, stats.GetValueOrDefault("skill_cold_damage_taken_+")))];
         _scalesDue += perMinute / 60.0 * passed;
         int whole = (int)_scalesDue;
         _scalesDue -= whole;
@@ -141,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> TombArmour(IReadOnlyDictionary<string, int> stats, double now)
     {
         List<byte[]> sent = [.. _tombStages == 0 ? GiveSpiritStats(ArcticTombEffect, now)
-            : GiveSpiritStats(ArcticTombEffect, now, ("arctic_tomb_total_armour_+%_final", Poe2Build.Stat(0x6b01), _tombStages * stats.GetValueOrDefault("arctic_tomb_armour_+%_final_per_stage")))];
+            : GiveSpiritStats(ArcticTombEffect, now, ("arctic_tomb_total_armour_+%_final", 0x6b05u, _tombStages * stats.GetValueOrDefault("arctic_tomb_armour_+%_final_per_stage")))];
         sent.AddRange(SheetDefencesNow(now));
         return sent;
     }
@@ -232,9 +232,10 @@ public sealed partial class InstanceSessionPoe2
         if (now - last.At < Poe2MonsterModEffects.TrailSeconds || Distance(p, last.Where) < Poe2MonsterModEffects.TrailStepCells || BuffDamage(FlamewalkerEffect, now) is not { } fire) yield break;
         _fireTrail = (now, p);
         var stand = IgnitedGroundOf(fire, fire.Def.First);
-        foreach (var m in AddGround(new("IgnitedGround", 0, last.Where, SpellRadius(RadiusUnits, fire), Seconds * ModifiersOf(fire.Cast).DurationMultiplier, Hostile: false, Dot: [], Key: "trail:flamewalker",
+        foreach (var m in AddGround(new("IgnitedGround", 0, last.Where, SpellRadius(RadiusUnits, fire), Seconds * GroundDuration(ModifiersOf(fire.Cast)), Hostile: false, Dot: [], Key: "trail:flamewalker",
             Limit: (int)Math.Ceiling(Seconds / Poe2MonsterModEffects.TrailSeconds) + 1)
         {
+            Grows = GroundGrowth(ModifiersOf(fire.Cast), 0, 0),
             Stand = (i, t) =>
             {
                 List<byte[]> sent = [.. stand(i, t)];
@@ -340,7 +341,7 @@ public sealed partial class InstanceSessionPoe2
                 [
                     ("base_movement_velocity_+%", 0xad, stats.GetValueOrDefault("base_skill_buff_movement_speed_+%_to_apply")),
                     ("base_life_regeneration_rate_per_minute", 0x78, stats.GetValueOrDefault("base_skill_buff_life_regeneration_rate_per_minute_to_apply")),
-                    ("base_immune_to_elemental_ailments", Poe2Build.Stat(0x6a62), 1), ("cannot_be_light_stunned", Poe2Build.Stat(0x523f), 1),
+                    ("base_immune_to_elemental_ailments", 0x6a66u, 1), ("cannot_be_light_stunned", 0x5242u, 1),
                 ]),
         ];
     }

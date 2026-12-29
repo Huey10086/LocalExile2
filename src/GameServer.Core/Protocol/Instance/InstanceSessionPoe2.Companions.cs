@@ -9,9 +9,9 @@ public sealed partial class InstanceSessionPoe2
     private const string CreatesCompanion = "CreatesCompanion";
 
     // The client's stats of the companions that are out; nothing in it works them out.
-    private static uint ActiveCompanionsKey => Poe2Build.Stat(0x5463);
-    private static readonly (string Stat, uint Size, uint Count)[] PackKeys =
-        [("skill_wolf_pack_size", Poe2Build.Stat(0x56c9), Poe2Build.Stat(0x56cb)), ("skill_hyena_cackle_size", Poe2Build.Stat(0x5f5c), Poe2Build.Stat(0x5f5d)), ("skill_werewolf_pack_size", Poe2Build.Stat(0x6ea0), Poe2Build.Stat(0x6ea1))];
+    private static uint ActiveCompanionsKey => 0x5466u;
+    internal static readonly (string Stat, uint Size, uint Count)[] PackKeys =
+        [("skill_wolf_pack_size", 0x56ccu, 0x56ceu), ("skill_hyena_cackle_size", 0x5f5fu, 0x5f60u), ("skill_werewolf_pack_size", 0x6ea4u, 0x6ea5u)];
 
     /// <summary>How many companions a pack skill keeps out, 0 for another skill. A pack costs its Spirit once and counts as one.</summary>
     public static int PackSize(Poe2Gems.Combat combat) =>
@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
     private static int PackSize(Poe2Gems.Combat combat, string stat) => combat.Sets is [var main, ..] ? main.Stats.GetValueOrDefault(stat) : 0;
 
     /// <summary>The client's virtual_gameplay_max_companions_allowed (0x1427b2d80). Client 1.0.1 has no can_have_unlimited_pack_companions
-    /// any more (Poe2Build.StatsGone101): Packleader's own stat says "any number of different Packs" too, and only packs pass it.</summary>
+    /// any more: Packleader's own stat says "any number of different Packs" too, and only packs pass it.</summary>
     public static int MaximumCompanions(IReadOnlyDictionary<string, int> stats) => !Poe2PassiveStats.Enabled ? 1
         : stats.GetValueOrDefault("can_have_unlimited_companions") != 0 || stats.GetValueOrDefault("can_have_unlimited_pack_companions") != 0
             || stats.GetValueOrDefault("you_have_packleader_buff") != 0 ? 100
@@ -56,7 +56,6 @@ public sealed partial class InstanceSessionPoe2
     // 0x1427b2b50: all of them, less each pack's size, plus the packs). By the skills that are on, so one that waits to revive counts.
     private IEnumerable<byte[]> CompanionCountMessages()
     {
-        if (!Poe2Build.Is100) yield break;
         int all = 0;
         var packs = PackKeys.ToDictionary(p => p.Stat, _ => (Size: 0, Count: 0));
         foreach (var active in _activePersistent.Values)
@@ -273,8 +272,8 @@ public sealed partial class InstanceSessionPoe2
     public const double OnslaughtSeconds = 4;
 
     // "Companions in your Presence have Onslaught while you are Shapeshifted" lasts as long as that holds, without the buff on it.
-    private bool HasOnslaught(Minion m, double now) => OnslaughtOfLowWard(m, now) || TotemOnslaught(m, now) || m.Companion
-        && (now < m.OnslaughtUntil || Shapeshifted && CompanionStatInPresence(m, "companions_in_presence_have_onslaught_while_you_are_shapeshifted", now) != 0);
+    private bool HasOnslaught(Minion m, double now) => OnslaughtOfLowWard(m, now) || TotemOnslaught(m, now) || now < m.OnslaughtUntil || m.Companion
+        && (Shapeshifted && CompanionStatInPresence(m, "companions_in_presence_have_onslaught_while_you_are_shapeshifted", now) != 0);
 
     private IEnumerable<byte[]> GiveOnslaught(Minion m, double seconds, double now)
     {

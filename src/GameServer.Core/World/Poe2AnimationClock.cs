@@ -86,7 +86,7 @@ public static class Poe2AnimationClock
     /// <summary>The Animation.dat rows the Actor clamps to natural speed whatever slow_animations_go_to_idle says: TakeHit
     /// (5) and TakeHitForward..Right (0x92..0x95 in 0.5.5 and 0xa5..0xa8 in 1.0.0), 0x141e66400.</summary>
     public static bool AlwaysClamped(int animationRow) => animationRow == 5 ||
-        (Poe2Build.Is100 ? animationRow >= Poe2Build.Animation(0xa5) && animationRow <= Poe2Build.Animation(0xa8) : animationRow is >= 0x92 and <= 0x95);
+        animationRow >= 0xa6 && animationRow <= 0xa9;
 
     /// <summary>
     /// When a clip event plays, in seconds after the clip starts, for a clip of <paramref name="lengthMs"/> requested to
@@ -253,6 +253,65 @@ public static class Poe2AnimationClock
         double from = p.Direction == "Left" ? Wrap(bearing - (centre - half)) : Wrap(centre + half - bearing);
         double progress = from / (2 * half);
         return progress <= 1 ? progress : null;
+    }
+
+    // The cell a Circle or Cone turns round (from the actor's cell), the angle of its centre line, half its arc and, of a cone, its range from there.
+    private static ((int X, int Y) At, double Line, double Half, double Range, (double X, double Y) Back) Fan(Poe2AnimationClips.Pattern p, (double X, double Y) facing, Reach reach)
+    {
+        double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), line = p.Rotation + baseAngle, scale = reach.ActorScale, half = p.Angle / 2, range = MeleeRange(p.Length, reach);
+        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, line);
+        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
+        double ax = (ox + lx) * CellsPerUnit, ay = (oy + ly) * CellsPerUnit;
+        if (p.Shape == "Circle") return (((int)Math.Truncate(ax), (int)Math.Truncate(ay)), line, half, range, (0, 0));
+        double bx = 0, by = 0;
+        if (p.Width > 0)
+        {
+            double side = range * Math.Sin(half), m = Math.Min(p.Width * CellsPerUnit, side - 1), back = range / (1 - m / side) - range;
+            (bx, by) = Rotate(0, -back, line + Math.PI);
+            (half, range) = (WideConeHalf(range, half, back), range + back);
+        }
+        return (((int)Math.Floor(ax + bx + 0.5), (int)Math.Floor(ay + by + 0.5)), line, half, Math.Floor(range + 0.5), (bx, by));
+    }
+
+    /// <summary>The cell a Circle or Cone pattern turns round, from the actor's.</summary>
+    public static (int X, int Y) Centre(Poe2AnimationClips.Pattern p, (double X, double Y) facing, Reach reach) => Fan(p, facing, reach).At;
+
+    /// <summary>The line of a pattern as whole cells, ten of them long (1.0.1, 0x141d6cce8: (0, -10) turned by it, each floor(x + 0.5)).</summary>
+    public static (int X, int Y) Line(Poe2AnimationClips.Pattern p, (double X, double Y) facing)
+    {
+        var (x, y) = Rotate(0, -10, p.Rotation + Math.PI - Math.Atan2(facing.X, facing.Y));
+        return ((int)Math.Floor(x + 0.5), (int)Math.Floor(y + 0.5));
+    }
+
+    /// <summary>
+    /// Whether a body stands in what a pattern has swept from its start up to <paramref name="progress"/> (cells from the actor's cell), as the push of the struck
+    /// asks it (1.0.1): its cell's bearing within the arc so far and its distance within the range and its size (circle 0x141d6ce40, along an ellipse with an
+    /// x_axis_scale; cone 0x141d6bbe0); of a cone pushed forward also how far along its line it is, less its size, against the range times the progress; a
+    /// rectangle (0x141d7f2f0) as the hit asks it.
+    /// </summary>
+    public static bool Covers(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target, Reach reach, int size, double progress)
+    {
+        if (Unported(p) is not null || progress <= 0) return false;
+        if (p.Shape == "Rectangle") return RectangleProgress(p, facing, target, MeleeRange(p.Length, reach), reach.ActorScale, size) <= progress;
+        if (p is { Shape: "Circle", Direction: "Forward" })
+            return RingProgress(p, facing, target, MeleeRange(p.Length, reach), p.Width / UnitsPerCell * reach.ActorScale, reach.ActorScale, size) <= progress;
+        var (at, line, half, range, back) = Fan(p, facing, reach);
+        double dx = target.X - at.X, dy = target.Y - at.Y, off = Math.PI - Math.Atan2(dx, dy) - line, most = Math.Truncate(range);
+        if (p.Shape == "Circle" && p.XScale != 1)
+        {
+            double x = Math.Truncate(most * p.XScale), sin = Math.Sin(off - Math.PI / 2), cos = Math.Cos(off - Math.PI / 2);
+            most = x * most / Math.Sqrt(x * sin * (x * sin) + most * cos * (most * cos));
+        }
+        if (dx * dx + dy * dy > (most + size) * (most + size)) return false;
+        if (p.Shape == "Cone" && p.Width > 0 && BehindWideCone(target.X - at.X + back.X, target.Y - at.Y + back.Y, back.X, back.Y)) return false;
+        if (dx == 0 && dy == 0) return true;
+        if (p.Direction == "Forward")
+        {
+            if (Math.Abs(Math.IEEERemainder(off, Math.Tau)) > half) return false;
+            double along = Math.Abs(dx * Math.Sin(line) - dy * Math.Cos(line));
+            return Math.Max(0, along - size) / range <= progress;
+        }
+        return Wrap(p.Direction == "Left" ? off + half : half - off) <= 2 * half * progress;
     }
 
     /// <summary>
@@ -438,6 +497,16 @@ public static class Poe2AnimationClock
                 return p1 > p0 ? t0 + (progress - p0) / (p1 - p0) * (t1 - t0) : t1;
         }
         return null;
+    }
+
+    /// <summary>The other way round: how far the sweep is at a clip fraction.</summary>
+    public static double ProgressAt(IReadOnlyList<double[]> keys, double fraction)
+    {
+        if (keys.Count == 0 || fraction < keys[0][0]) return 0;
+        for (int k = keys.Count - 1; k >= 0; k--)
+            if (fraction >= keys[k][0])
+                return k == keys.Count - 1 ? keys[k][1] : keys[k][1] + (fraction - keys[k][0]) / (keys[k + 1][0] - keys[k][0]) * (keys[k + 1][1] - keys[k][1]);
+        return 0;
     }
 }
 

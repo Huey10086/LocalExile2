@@ -18,9 +18,9 @@ public sealed partial class InstanceSessionPoe2
     private const string PinInsteadOfStun = "support_pin_buildup_pin_instead_of_stun";
 
     // What the pin of a skill's supports does beside holding: Breaking Pin's armour break, Sitting Duck, Pin II.
-    private sealed record Pinning(double Until, int ArmourBreak, int PhysicalTaken, int CriticalChance);
+    internal sealed record Pinning(double Until, int ArmourBreak, int PhysicalTaken, int CriticalChance);
 
-    private readonly Dictionary<int, Bar> _pinBars = [];
+    internal readonly Dictionary<int, Bar> _pinBars = [];
     private readonly Dictionary<int, Pinning> _pinned = [];
 
     /// <summary>Whether the i-th monster is pinned at <paramref name="now"/>.</summary>
@@ -29,12 +29,14 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The i-th monster's pin build-up as a share of its threshold.</summary>
     public double MonsterPinShare(int i) { lock (_lock) return _pinBars.TryGetValue(i, out var bar) ? bar.Value / PinThreshold(i) : 0; }
 
-    private Pinning? PinOf(int i, double now) => _pinned.GetValueOrDefault(i) is { } p && now < p.Until ? p : null;
+    internal Pinning? PinOf(int i, double now) => _pinned.GetValueOrDefault(i) is { } p && now < p.Until ? p : null;
 
-    private double PinThreshold(int i) => StunBar ? MonsterBarThreshold(i) : Math.Max(1, (int)_monsters[i].Object.Life);
+    internal double PinThreshold(int i) => StunBar ? MonsterBarThreshold(i) : Math.Max(1, (int)_monsters[i].Object.Life);
 
     // The physical share of the hit being given, when its parts are known (as _stunHitMelee); else by its elements, each alike.
     private double? _hitPhysicalShare;
+    // The cold part (InstanceSessionPoe2.Stun.cs), told and null as the physical one.
+    private double? _hitColdShare;
 
     // The pin build-up of a hit of the player's skill on the i-th monster. `stunMore`: what the hit's stun is multiplied by (its
     // physical and melee parts, the player's and the supports' modifiers), which counts with the Pin support alone (0x1427e90b5).
@@ -69,8 +71,14 @@ public sealed partial class InstanceSessionPoe2
         ThresholdModifiersOf(i).Add(PinThresholdModifier, PinModifierSeconds, now);
         double seconds = Poe2AilmentConstants.PinSeconds * Longer("pin_duration_+%") * (1 + S("support_pin_pin_duration_+%_final") / 100.0)
             * (1 + S("support_pinned_pin_duration_+%_final") / 100.0);      // 0x5b46: each its own factor
-        _pinned[i] = new(now + seconds, S("pinned_enemies_take_X_armour_break_when_hit"), S("pinned_enemies_have_physical_damage_taken_+%"),
-            S("pinned_enemies_have_enemy_critical_strike_chance_+%_against_self"));
+        return PinNow(i, skillId, seconds, new Pinning(0, S("pinned_enemies_take_X_armour_break_when_hit"), S("pinned_enemies_have_physical_damage_taken_+%"),
+            S("pinned_enemies_have_enemy_critical_strike_chance_+%_against_self")), now);
+    }
+
+    // The pin itself, once the bar is full.
+    internal IEnumerable<byte[]> PinNow(int i, uint skillId, double seconds, Pinning pin, double now)
+    {
+        _pinned[i] = pin with { Until = now + seconds };
         if (MonsterPacified(i, now)) return [.. Pin(i, seconds, skillId, now), .. HoldCurses(i, seconds, now), .. ApplyBuff(MonsterId(i), "pacify", seconds, now, skillId), .. CombatFrenzyCharge(now), .. ScreamAtPinned(i, now), .. OnImmobilised(i, now), .. SkillsOnImmobilising(i, now)];
         return [.. Pin(i, seconds, skillId, now), .. HoldCurses(i, seconds, now), .. CombatFrenzyCharge(now), .. ScreamAtPinned(i, now), .. OnImmobilised(i, now), .. SkillsOnImmobilising(i, now)];
     }
@@ -108,6 +116,13 @@ public sealed partial class InstanceSessionPoe2
     // Breaking Pin: "Pinned inflicted by Supported Skills also causes Hits against enemies to Break {0} Armour": whoever hits it.
     private IEnumerable<byte[]> BreakPinned(int i, Pinning? before, double now) =>
         before is { ArmourBreak: > 0 and var armour } && MonsterAlive(i) ? BreakArmour(_lastHitSkill.GetValueOrDefault(i), i, armour, now) : [];
+
+    // A skill consumes the pin: it is over at once, and the monster may walk again.
+    private IEnumerable<byte[]> ConsumePin(int i)
+    {
+        if (_pinned.Remove(i) && i < _monsterStates.Length) _monsterStates[i].Walk.HeldUntil = double.NegativeInfinity;
+        return RemoveBuff(MonsterId(i), "pinned");
+    }
 
     private void ForgetPin(int i)
     {

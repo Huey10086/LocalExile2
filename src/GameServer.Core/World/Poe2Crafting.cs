@@ -104,19 +104,21 @@ public static partial class Poe2Crafting
         /// <summary>The unique items' table, for a Divine Orb on a unique (its mods' ranges); null: <see cref="Poe2Uniques.Current"/>.</summary>
         public Poe2Uniques? Uniques { get; init; }
 
-        /// <summary>A flux turns every matching resistance (0.5.5) instead of a random one (1.0): the selected client
-        /// profile's rule (<see cref="Flux"/>).</summary>
-        public bool FluxTurnsAll { get; init; } = !Protocol.Poe2Build.Is100;
-
         /// <summary>The socket a click names (the client's put message), for a rune, soul core or idol. Null: the use
         /// names none, and <see cref="Socket"/> picks it.</summary>
         public int? ClickedSocket { get; init; }
+
+        /// <summary>The character's level: a Masterwork Rune makes no augment above it.</summary>
+        public int CharacterLevel { get; init; } = int.MaxValue;
 
         /// <summary>The target is worn, or a jewel in the passive tree: the client refuses some currencies there.</summary>
         public bool Worn { get; init; }
 
         /// <summary>The other worn items of a worn target: their augments count towards a limit.</summary>
         public IReadOnlyList<Item> OtherWorn { get; init; } = [];
+
+        /// <summary>The type hashes of the runes on a Martial Artist's body, for a worn target: they count towards a limit too.</summary>
+        public IReadOnlyList<uint> Tattoos { get; init; } = [];
 
         /// <summary>A gem at a level it has as an item, and the levels its table has: for a corrupted gem.</summary>
         public Func<Item, (int Level, int Maximum)?>? GemLevel { get; init; }
@@ -482,7 +484,7 @@ public static partial class Poe2Crafting
         if (c.Has(OmenCorruption)) omens.Add(OmenCorruption); else outcomes.Add(0);
         var enchant = item.Mods.Any(m => m.Section == ModSection.Enchant) ? null : RollCorruption(item, type, c);
         if (enchant is not null) outcomes.Add(1);
-        if (!Poe2Items.IsBejewelled(type, item) && item.Components.Contains("Sockets")
+        if (!Poe2Items.IsBejewelled(type, item) && !SocketsClosed(item, type) && item.Components.Contains("Sockets")
             && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
             outcomes.Add(2);
         // Only when the Divine Orb would change something: without the rules a unique's modifiers have no ranges.
@@ -578,7 +580,7 @@ public static partial class Poe2Crafting
 
     /// <summary>The client's own limit of an item (0x142910e60): the base's and "+1 to maximum Sockets" (Runic Shortsword), never more than
     /// the item's cells (0x1429109c0).</summary>
-    public static int MaximumSockets(Item item, Poe2Items.ItemType type, Context c) => Poe2Items.IsBejewelled(type, item) ? 0
+    public static int MaximumSockets(Item item, Poe2Items.ItemType type, Context c) => Poe2Items.IsBejewelled(type, item) ? 0 : SocketsClosed(item, type) ? item.Sockets.Count
         : Math.Min(MaximumSockets(type) + Poe2ItemProperties.Stats(item, type, c.Mods, c.Uniques ?? Poe2Uniques.Current)
             .Where(s => s.Id == "local_item_max_sockets_+").Sum(s => s.Value), type.Width * type.Height);
 
@@ -607,6 +609,7 @@ public static partial class Poe2Crafting
     /// SoulCoreStats.</summary>
     public static Item? Socket(Poe2CraftingData.SoulCore core, string coreId, Item item, Poe2Items.ItemType type, Context c)
     {
+        if (coreId == MasterworkRune) return UpgradeAugment(item, type, c);
         if (item.Rarity == ItemRarity.Unique && !core.Unique || (item.Corrupted || item.Sanctified) && !core.Corrupted) return null;
         string? asClass = Poe2ItemProperties.AugmentClass(item, type, c.Mods, c.Uniques ?? Poe2Uniques.Current);
         if (!core.Stats.Any(s => Fits(s, item, type, asClass))) return null;
@@ -617,8 +620,66 @@ public static partial class Poe2Crafting
         if (core.Type != "Rune" && Own(item, type, c, "local_can_only_socket_runes") != 0) return null;   // 0x14213ef2d: row 0
         if (c.TypeOf?.Invoke(coreId) is not { } coreType) return null;
         if (LimitReached(core, coreType.Hash, item, c) || !AugmentAllowed(core, item, type, c)) return null;
-        return FillAugmentSocket(item, type, coreType, core.Jewellery,
-            old => c.Data.SoulCores.Any(k => k.Bound && c.TypeOf(k.Id)?.Hash == old.TypeHash), c.ClickedSocket);
+        bool Bound(Item old) => c.Data.SoulCores.Any(k => k.Bound && c.TypeOf(k.Id)?.Hash == old.TypeHash);
+        if (coreId == JewelSocketRune) return MakeJewelSocket(item, type, coreType, Bound, c);
+        var filled = FillAugmentSocket(item, type, coreType, core.Jewellery, Bound, c.ClickedSocket);
+        return filled is not null && Array.IndexOf(ConvertingRunes, coreId) is >= 0 and var element ? Convert(filled, element, type, c) : filled;
+    }
+
+    /// <summary>Cadigan's Epiphany.</summary>
+    public const string JewelSocketRune = "Metadata/Items/SoulCores/RuneWarpingCreateJewelSocket";
+
+    // Passion, Breath, Ire and Betrayal of Aldur, in the order of Poe2CraftingData.Conversions.
+    static readonly string[] ConvertingRunes = [.. new[] { "Fire", "Cold", "Lightning", "Chaos" }.Select(e => "Metadata/Items/SoulCores/RuneConvert" + e)];
+
+    // "Transforms all Fire and Lightning modifiers to equivalent Cold modifiers": every explicit one, not fractured, that the client's table has
+    // an equivalent for (0x142b706d0 with 0x142b6ff60, build 27643583). Refused: an item that is not Magic or Rare, one without such a modifier
+    // (ItemErrorRuneConvertNoModToConvert), a mirrored one. Two that become the same stay two: the client does not ask for
+    // the family here, as it does for a Flux. Inferred: the new modifier's values are rolled anew, as a Flux's here.
+    static Item? Convert(Item item, int element, Poe2Items.ItemType type, Context c)
+    {
+        if (item.Mirrored || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return null;
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToList();
+        bool any = false;
+        for (int i = 0; i < mods.Count; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)) continue;
+            ushort hash = c.Data.Conversions.Where(r => !r.Resistance).Select(r => r.Mods)
+                .FirstOrDefault(m => Enumerable.Range(0, 3).Any(e => e != element && m[e] == mods[i].Hash))?[element] ?? 0;
+            if (hash == 0 || c.Mods.ByHash(hash) is not { } made) continue;
+            mods[i] = Poe2ModTable.Rolled(made, c.Random) with { Flags = mods[i].Flags };
+            any = true;
+        }
+        return any ? item with { Mods = mods, RequiredLevel = Poe2Currency.RequiredLevel(type.DropLevel, c.Mods, mods) } : null;
+    }
+
+    // "Destroys all Augment Sockets on the item to create a Jewel Socket" (0x142b70a60): not with a socket-bound augment in it, nor on an item
+    // that cannot have two sockets. Inferred: the rune itself keeps one socket and the jewel socket is behind it. It is
+    // socket-bound, the check asks for two sockets, and the client gives an item with the rune in a socket no more of them (0x142926160).
+    static Item? MakeJewelSocket(Item item, Poe2Items.ItemType type, Poe2Items.ItemType rune, Func<Item, bool> bound, Context c)
+    {
+        if (item.Mirrored || !item.Identified || c.ClickedSocket is { } at && (uint)at >= (uint)item.Sockets.Count || item.Sockets.Count == 0
+            || type.Width * type.Height < 2 || item.Sockets.Any(s => s.Unresolved is not null || s.Gem is { } old && bound(old))) return null;
+        return item with { Sockets = [new ItemSocket(AugmentSocketColour, Poe2Items.Create(rune)), new ItemSocket(Poe2Items.JewelSocketColour)] };
+    }
+
+    // An item with a jewel socket of its own rune gets no more sockets (0x142926160, 0x142926260).
+    static bool SocketsClosed(Item item, Poe2Items.ItemType type) => !Poe2Items.IsBejewelled(type) && item.Sockets.Any(s => s.Colour == Poe2Items.JewelSocketColour);
+
+    /// <summary>The Masterwork Rune.</summary>
+    public const string MasterworkRune = "Metadata/Items/SoulCores/RuneUpgrade";
+
+    // A Masterwork Rune makes the next tier of the augment in the socket (0x142b6f900, build 27643583, from the click 0x1405164ea). Refused:
+    // an empty socket (SocketErrorNoAugmentToUpgrade), an augment without a next tier (SocketErrorCannotUpgradeAugment), a next tier
+    // above the character's level (SocketErrorAugmentUpgradeIsTooHighLevel). Ours: the next tier must be one the item takes.
+    static Item? UpgradeAugment(Item item, Poe2Items.ItemType type, Context c)
+    {
+        var filled = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Gem is not null).ToList();
+        int at = c.ClickedSocket ?? (filled.Count == 1 ? filled[0] : -1);
+        if (!filled.Contains(at) || c.Data.SoulCores.FirstOrDefault(k => c.TypeOf?.Invoke(k.Id)?.Hash == item.Sockets[at].Gem!.TypeHash)?.Higher is not { } higher
+            || c.Data.SoulCoreOf(higher) is not { } next || next.Level > c.CharacterLevel) return null;
+        return Socket(next, higher, item, type, c with { ClickedSocket = at });
     }
 
     // The item's own stat, as its mods and its unique's give it.
@@ -634,16 +695,16 @@ public static partial class Poe2Crafting
         if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
             || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();
-        int free = at ?? sockets.FindIndex(s => s.IsEmpty);
+        int free = at ?? sockets.FindIndex(s => s.IsEmpty && s.Colour != Poe2Items.JewelSocketColour);
         if (at is not null)
         {
-            if ((uint)free >= (uint)sockets.Count || sockets[free].Unresolved is not null) return null;
+            if ((uint)free >= (uint)sockets.Count || sockets[free].Unresolved is not null || sockets[free].Colour == Poe2Items.JewelSocketColour) return null;
             if (sockets[free].Gem is { } old && (bound is null || bound(old) || old.TypeHash == coreType.Hash)) return null;
         }
         else if (free < 0)
         {
             if (bound is null) return null;                      // item-types.json does not say which are bound
-            var filled = Enumerable.Range(0, sockets.Count).Where(i => sockets[i].Gem is { } old && !bound(old)).ToList();
+            var filled = Enumerable.Range(0, sockets.Count).Where(i => sockets[i].Gem is { } old && sockets[i].Colour != Poe2Items.JewelSocketColour && !bound(old)).ToList();
             if (filled.Count != 1) return null;
             free = filled[0];
         }

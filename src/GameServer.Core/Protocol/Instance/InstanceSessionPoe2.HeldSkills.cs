@@ -49,20 +49,47 @@ public sealed partial class InstanceSessionPoe2
     // The messages of a hold, before the other uses: null when the message is not one of them.
     private IReadOnlyList<byte[]>? HandleHeld(ReadOnlySpan<byte> message, double now)
     {
-        if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use) return HeldContinuation(use, now);
+        if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
+        {
+            if (!InstanceHeldPoe2.IsContinuation(use)) _letGoEarly = null;     // pressed again: it is held
+            return HeldContinuation(use, now);
+        }
         if (InstanceHeldPoe2.ReadAimObject(message) is { } onObject) return ReAimHeldAtObject(onObject.SkillId, onObject.ObjectId, now);
         if (InstanceHeldPoe2.ReadAimAbsolute(message) is { } absolute)
         {
             var from = Walk.Cell(now);
             return ReAimHeld(absolute.SkillId, (absolute.X - from.X, absolute.Y - from.Y), now);
         }
-        if (ReadReleaseSkill(message) is uint letGo) ReleaseQueuedUse(letGo);
+        if (ReadReleaseSkill(message) is uint letGo) ReleaseQueuedUse(letGo, now);
         if (ReadReleaseSkill(message) is uint key && (_held?.SkillId == key || _heldCast?.SkillId == key || InStance(now) && _stance!.From == key))
         {
+            if (LetGoTooEarly(key, now)) return [];
             _held = null;
             return ReleaseRegistered(now);
         }
         return null;
+    }
+
+    /// <summary>Whether a channelled spell let go before its base_minimum_channel_time_ms goes on until then (Incinerate 600 ms, Flameblast
+    /// 490, Bonestorm 300): env <c>Game_POE2_SHORTEST_SPELL_CHANNEL</c>, on unless "0".</summary>
+    public static bool ShortestSpellChannel { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SHORTEST_SPELL_CHANNEL") != "0";
+
+    private uint? _letGoEarly;
+
+    // The key of a channelled spell is up before its shortest time is over: the spell is let go when it is, unless the key is down again.
+    private bool LetGoTooEarly(uint key, double now)
+    {
+        if (!ShortestSpellChannel || _spellChannel is not { } channel || channel.SkillId != key || _held?.SkillId != key) return false;
+        double least = channel.Cast.Start + ShortestChannel(key);
+        if (now >= least - 1e-6) return false;
+        _letGoEarly = key;
+        Schedule(least, t =>
+        {
+            if (_letGoEarly != key || _held?.SkillId != key) return [];
+            (_letGoEarly, _held) = (null, null);
+            return ReleaseRegistered(t);
+        });
+        return true;
     }
 
     // Whether the last press was a click on an object. Only the next press ends it: a button let go is re-sent no more, and
@@ -121,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
         _held = held with { Target = monster is not null ? use.TargetId : null, Aim = aim };
         if (_heldCast is { } cast && cast.SkillId == use.SkillId)
             _heldCast = cast with { Aim = aim, From = from, Now = now, Target = _held.Target, Monster = monster };
-        return SteerRampage(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), now) ?? SteerCharge(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), monster, now) ?? [];
+        return SteerRampage(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), now) ?? SteerChariot(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), now) ?? SteerCharge(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), monster, now) ?? [];
     }
 
     // The next cast of a held curse or mark, null for another skill: the client sends one use for the whole hold and no further press (live
@@ -240,8 +267,8 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>Stats keys (Stats.datc64 row + 1) the client's "may this action go on while walking" test reads
     /// (action vtable +0x50 = 0x14197b260): can_perform_skill_while_moving and not cannot_perform_skills_while_moving.</summary>
-    public static uint CanPerformSkillWhileMovingKey => Poe2Build.Is100 ? Poe2Build.Stat(0x4615u) : 0x473fu;
-    public static uint CannotPerformSkillsWhileMovingKey => Poe2Build.Is100 ? Poe2Build.Stat(0x4a1eu) : 0x4b3du;
+    public static uint CanPerformSkillWhileMovingKey => 0x4616u;
+    public static uint CannotPerformSkillsWhileMovingKey => 0x4a1fu;
 
     // The direction the player's action in progress faces (its 0x1c8 aim minus its from-cell), while it plays.
     private (int X, int Y) _actionFacing { get => _facedLast; set => (_facedLast, _walkedSince) = (value, null); }
@@ -264,8 +291,7 @@ public sealed partial class InstanceSessionPoe2
         var stats = skill.RecordStats;
         static bool Banned((uint Key, int Value) stat) => stat.Key == CannotPerformSkillsWhileMovingKey && stat.Value != 0;
         if (stats?.Any(Banned) == true || _player.Stats?.Any(Banned) == true) return false;
-        if (stats?.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0) == true) return true;
-        if (!Poe2Build.Is100) return false;
+        if (WalksCharging(skillId) || stats?.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0) == true) return true;
         if (GemOf(skillId) is { } gem) return gem.Gem.Effect.Is("UsableWhileMoving");
         return skillId == Poe2StartingSkills.WeaponAttackId && MainHand?.Attack is { Projectile: true };
     }
@@ -293,6 +319,7 @@ public sealed partial class InstanceSessionPoe2
             for (int i = 0; i < 4 && ok; i++) ok = InstanceMovementPoe2.TryReadCompactInt(m, ref at, out v[i]);
             if (!ok || at + 4 > m.Length) continue;
             uint skillId = AmmoOfShot(PlainSkill(BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at))));
+            if (IsInstant(skillId)) continue;       // no action on the client (InstanceSessionPoe2.ActionQueue.cs)
             if (_fuelBurn is { } burn && burn.SkillId != skillId) CutFuelChannel(now);   // InstanceSessionPoe2.Fuel.cs
             NoteHeavyStunWindow(skillId, now);   // the action's heavy stun window (InstanceSessionPoe2.Stun.cs)
             // The client's current action now (PlayerProjectileHit; the engine's echoes note it as they go out).
@@ -305,8 +332,31 @@ public sealed partial class InstanceSessionPoe2
             if (ClientWalksDuring(skillId) || _attackFreeAt <= now) continue;
             _actionFacing = (v[2] - v[0], v[3] - v[1]);
             _heldAtStart = Walk.Walking && _clickPath is null ? Walk.Direction : default;
-            Walk.PauseUntil(_attackFreeAt);
+            Walk.PauseUntil(_actionPause = _attackFreeAt);
+            if (_ownWay.Until < _attackFreeAt) _ownWay.Until = double.NegativeInfinity;     // the last action's
         }
+    }
+
+    /// <summary>Whether a direction held through an action walks on when that action is over (env <c>Game_POE2_HELD_WALK_GOES_ON</c>, on unless "0"): also
+    /// when a channel is let go before its longest end, and behind a leap, a dash or a charge. The client keeps the direction and tries it again in
+    /// each frame without an action (0x141e516f8).</summary>
+    public static bool HeldWalkGoesOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_WALK_GOES_ON") != "0";
+
+    // Until when the last action that stands holds the walk, as it was when it began.
+    private double _actionPause = double.NegativeInfinity;
+
+    // That action ends earlier than it could have.
+    private void FreeHeldWalk(double now)
+    {
+        if (!HeldWalkGoesOn || Walk.PausedUntil != _actionPause || _attackFreeAt >= _actionPause) return;
+        Walk.PauseUntil(Math.Max(_attackFreeAt, WalkHeldUntil));
+    }
+
+    // Where the player's own action has carried or teleported him: a direction held through it goes on from there (through 0x1dd too, seen live at the stairs).
+    private void SetDown((int X, int Y) cell, double now)
+    {
+        if (HeldWalkGoesOn && _clickPath is null) Walk.SetCell(cell.X, cell.Y, now);
+        else Walk.Place(cell.X, cell.Y, now);
     }
 
     // A direction move while the player's action plays: whether the client keeps the action (0x141e5e000 on the 0x64
@@ -321,7 +371,10 @@ public sealed partial class InstanceSessionPoe2
         // A mobile attack has no walk pause. A turn or stop must still preserve its pending hit and repeat clock.
         (_playerAction is { } active && active.Start <= now && (now < active.End || _paceOpen) && ClientWalksDuring(active.SkillId))
         || now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Way.Walks && now < a.Way.Arrive)
-        && (WithTheAction(dx, dy) >= 0 || PlayerActionLocked(now) || now < _moveCancelsFrom);
+        && (WithTheAction(dx, dy) >= (WalkRecords && Walk.ByRecords ? -NearRightAngle : 0) || PlayerActionLocked(now) || now < _moveCancelsFrom);
+
+    // The client compares directions its echoes have bent, by up to 15 degrees: this near to a right angle its records decide (HasLeftTheAction).
+    private const double NearRightAngle = 0.26;
 
     // How far a direction goes with the player's action in progress: the cosine against what the client compares it with.
     private double WithTheAction(double dx, double dy)

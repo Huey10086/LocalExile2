@@ -77,7 +77,7 @@ public sealed partial class InstanceSessionPoe2
         }
         int walk = near && _playerLife > 0 ? BagStat("movement_speed_+%_against_bloodlusting_enemies") : 0, speed = near && _playerLife > 0 ? BagStat("skill_speed_+%_against_bloodlusting_enemies") : 0;
         sent.AddRange(walk == 0 && speed == 0 ? GiveSpiritStats(WeaknessGives, now)
-            : GiveSpiritStats(WeaknessGives, now, ("base_movement_velocity_+%", 173, walk), ("skill_speed_+%", Poe2Build.Stat(19624), speed)));
+            : GiveSpiritStats(WeaknessGives, now, ("base_movement_velocity_+%", 173, walk), ("skill_speed_+%", 19626u, speed)));
         return sent;
     }
 }

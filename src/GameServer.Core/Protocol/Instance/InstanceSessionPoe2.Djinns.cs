@@ -444,16 +444,16 @@ public sealed partial class InstanceSessionPoe2
         _oasisFrom = now;
         var sent = new List<byte[]>();
         if (enters) sent.AddRange(ApplyBuff(PlayerId, OasisBuff, double.PositiveInfinity, now, values: [life, mana, charges]));
-        sent.AddRange(GiveSpiritStats(OasisBuff, now, ("damage_taken_goes_to_life_over_4_seconds_%", Poe2Build.Stat(0x2272), life), ("damage_taken_goes_to_mana_%", Poe2Build.Stat(0x42a), mana)));
+        sent.AddRange(GiveSpiritStats(OasisBuff, now, ("damage_taken_goes_to_life_over_4_seconds_%", 0x2273u, life), ("damage_taken_goes_to_mana_%", 0x42bu, mana)));
         sent.AddRange(AddFlaskCharges((kind, _) => kind is Poe2FlaskRules.Kind.Life or Poe2FlaskRules.Kind.Mana ? charges / 60.0 * passed : 0));
         return sent;
     }
 
     // ---- Ruzhan ----
 
-    private sealed record Bomb(int Monster, double Until, Minion By, MinionCommand Skill);
+    internal sealed record Bomb(int Monster, double Until, Minion By, MinionCommand Skill);
 
-    private readonly List<Bomb> _bombs = [];
+    internal readonly List<Bomb> _bombs = [];
 
     /// <summary>The monsters that carry Ruzhan's brand, one entry each brand.</summary>
     public IReadOnlyList<int> Branded { get { lock (_lock) return [.. _bombs.Select(b => b.Monster)]; } }

@@ -6,9 +6,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// wave 51) within their aggro range and attack in reach; their hits take the player's life, and at 0 the player dies.</summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>The 0x1c8 flags of the server's monster actions (PoE1's 0x0408). A chase is not one: PoE1's Move action
-    /// (0x1c8 with skill 0x2909) left PoE2's monsters standing (live 2026-11-04). They chase with direction moves (0x64, as
-    /// the player walks): the client walks them with its walk animation (live 2026-11-29); MoveTo (0x1e0) only glides.</summary>
+    /// <summary>The 0x1c8 flags of the server's monster actions (PoE1's 0x0408). A swing's order has others
+    /// (<see cref="AttackOrderFlags"/>, <see cref="ChaseByOrder"/>). The Move action's skill is <see cref="MoveSkillId"/>; with PoE1's 0x2909
+    /// PoE2's monsters stood (live 2026-11-04). Bosses walk by direction moves (0x64); MoveTo (0x1e0) only glides.</summary>
     public const ushort MonsterActionFlags = 0x0408;
 
     /// <summary>How often a monster decides (seconds), and the cells its target must move before it re-orders a chase.</summary>
@@ -25,6 +25,8 @@ public sealed partial class InstanceSessionPoe2
         public required MonsterWalk Walk;
         public bool Aggro;
         public double NextDecision, FreeAt;
+        // It does nothing in a client's frame that begins before (InstanceSessionPoe2.ClientFrames.cs).
+        public double FrameFrom = double.NegativeInfinity;
         // Under the ground meanwhile: its body is in nobody's way (BossMovePoe2.Submerges).
         public (double From, double Until) NoBody = (double.PositiveInfinity, double.NegativeInfinity);
         public bool HasBody(double t) => t < NoBody.From || t >= NoBody.Until;
@@ -65,6 +67,7 @@ public sealed partial class InstanceSessionPoe2
         public double SwingSpeed = 1;
         // The sweeps of a swing timed by its damage patterns, and how far they have been followed (FollowSweep).
         public SweptSwing? Sweep;
+        public (ushort Sequence, double Angle)? Faced;      // the way its action's clip has turned its body (FollowSwing, FollowAim)
         public SweepFollower? Follower;
         // The action sequence of the swing or throw in progress (its 0x1c8's; its melee hit 0x1cd carries it).
         public ushort SwingSequence = NoActionSequence;
@@ -86,6 +89,16 @@ public sealed partial class InstanceSessionPoe2
         // The curse it is casting, until the cast's contact (KitCurse, InstanceSessionPoe2.PlayerDebuffs.cs); a stun or a
         // freeze drops it with the swing.
         public World.MonsterCurse? Curse;
+        // Its last attack order: number, time, whom it names (InstanceSessionPoe2.ChaseOrders.cs).
+        public ushort Order;
+        public (int X, int Y)? OrderCell;
+        public int? LifeSeen;                          // (GivesUp: when it was hurt last)
+        public double HurtAt = double.NegativeInfinity;
+        public double OrderAt = double.NegativeInfinity, LedUntil = double.NegativeInfinity, StandsSince = double.NaN, FarSince = double.NaN;
+        public uint? OrderFoe;
+        public MonsterMove? OrderMove;      // the kit's move it is ordered to; null: its plain swing
+        public long OrderRound;
+        public bool OrderWaits;     // it was given during a stun and begins after it
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -111,6 +124,7 @@ public sealed partial class InstanceSessionPoe2
                 $"move {id} {order.Dx},{order.Dy} at {order.X},{order.Y} pos {px:0.##},{py:0.##} to {walk.To.X},{walk.To.Y} speed {walk.Speed:0.##} in {Math.Max(0, walk.Arrive - now):0.###}"));
         }
         if (!order.IsStop && MonsterIndex(id) is int turned) TurnsTo(turned, order.Dx, order.Dy);
+        if (walk.ByOrder) return MoveOrder(id, walk, order);
         return InstanceMovementPoe2.DirectionMoveEcho(id, order.Dx, order.Dy, order.X, order.Y);
     }
 
@@ -118,14 +132,18 @@ public sealed partial class InstanceSessionPoe2
     // monsters out of the narrow ways they walk through).
     private static double BodyRadius(Poe2Monsters.Variety? v) => Math.Min(2, (v?.ObjectSize ?? 0) / 2.0);
 
-    /// <summary>Seconds after the player enters the area before the monsters act (the client is still loading).</summary>
+    /// <summary>Seconds after the player enters the area before the monsters act, without <see cref="WaitForClient"/> (the client is still loading).</summary>
     public const double ArrivalSeconds = 2;
 
-    /// <summary>Wait for 1.0's end-of-loading message before monsters act.</summary>
+    /// <summary>The monsters rest until the player's first step or use in the area. Officially she is protected so long (recorded twice, 27 Dec, 1.0.1:
+    /// in_grace_period and cannot_be_damaged, gone as she set off 1.65 and 0.80 s after her arrival).</summary>
     public bool WaitForClient { get; set; }
 
+    // Sent once, in the frame in which the client takes its loading screen's state off and shows the area (1.0.1: 0x1411ea420).
     private const ushort LoadedId = 0x221;
+    // For one who only stands there. How long the official protection lasts then is not recorded.
     private const double ArrivalGraceSeconds = 3;
+    private bool _firstAct;
     private double _clientReadyAt = double.PositiveInfinity, _enteredAt = double.NaN;
 
     private void NoteClientReady(double now)
@@ -133,9 +151,16 @@ public sealed partial class InstanceSessionPoe2
         if (double.IsPositiveInfinity(_clientReadyAt)) _clientReadyAt = now;
     }
 
+    private void NoteFirstAct(ReadOnlySpan<byte> message)
+    {
+        if (!_firstAct) _firstAct = InstanceMovementPoe2.ReadDirectionMove(message, out _) is { IsStop: false } || InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null;
+    }
+
+    private double ArrivalRest => WaitForClient ? 0 : ArrivalSeconds;      // (HoldMonsters holds them)
+
     private bool HoldMonsters(double now)
     {
-        if (!WaitForClient) return false;
+        if (!WaitForClient || (_firstAct |= Walk.Walking)) return false;
         if (double.IsNaN(_enteredAt)) _enteredAt = now;
         // A missing notification must not freeze the encounter indefinitely.
         if (now - _enteredAt > 90) NoteClientReady(now);
@@ -303,7 +328,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void ArriveMonsters(double now)
     {
-        for (int i = 0; i < _monsterStates.Length; i++) _monsterStates[i].NextDecision = now + ArrivalSeconds + Stagger(i);
+        for (int i = 0; i < _monsterStates.Length; i++) _monsterStates[i].NextDecision = now + ArrivalRest + Stagger(i);
         ArriveBosses();
         ArriveEmerge();     // after the bosses: they keep their own intro (InstanceSessionPoe2.Emerge.cs)
     }
@@ -320,7 +345,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The same in fractional cells (a projectile's line is checked against it).</summary>
     public (double X, double Y) MonsterPosition(int i, double now) => _monsterStates[i].Walk.Position(now);
 
-    private static double Distance((int X, int Y) a, (int X, int Y) b) =>
+    internal static double Distance((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
     /// <summary>A hit on the monster wakes it up (whatever its aggro range) and turns it on the hitter (the player, or the
@@ -337,13 +362,20 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in EmergeTick(player, now)) yield return m;
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_monsterLife[i] <= 0 || WaitingToEmerge(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
+            if (_monsterLife[i] <= 0 || IsAway(i) || WaitingToEmerge(i) || _onBalconies.Contains(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
             // A monster with a kit throws its projectiles through it (InstanceSessionPoe2.MonsterSkills.cs, wave 96).
             var kit = KitOf(i);
             var (attack, ranged) = (kit?.SuppressBasicSwing == true ? null : monster.Attack, kit is null ? monster.Ranged : null);
-            if (attack is null && ranged is null && kit is null) continue;
+            if (attack is null && ranged is null && kit is null)
+            {
+                // One that never attacks (a practice target) is carried by its heavy stun as any other: seen in the client, 8 cells.
+                if (_monsterStates[i].ClipMove is { Stun: true }) StepClipMove(i, now);
+                continue;
+            }
             var s = _monsterStates[i];
+            s.Walk.ByOrder = ChaseByOrder && !_daemons.Contains(i) && (BossLegsByOrder || !_bosses.ContainsKey(i) || BossWalksByOrder(i));
             RetimeSwing(i, now);
+            if (FrameBegins() < s.FrameFrom) BossBusy(i, now + 1e-6);
             if (StepClipMove(i, now) is { } turned) yield return turned;
             // Frozen (InstanceSessionPoe2.SpellAilments.cs): it stands until it thaws.
             if (IsMonsterFrozen(i, now) || IsTimeStopped(i, now))
@@ -373,7 +405,8 @@ public sealed partial class InstanceSessionPoe2
                     var struck = ShareOf(attack, StrikeOf(s) * (kit?.SwingMultiplier ?? 1));
                     if (_standing.Count > 0) foreach (var m in SwingReachesCrystals(i, struck, s.SwingFrom, s.SwingTarget is uint at0 && FindMinion(at0) is { } swungAt ? MinionCell(swungAt, now) : player, now)) yield return m;
                     if (_shieldWall.Count > 0) foreach (var m in SwingReachesWall(i, struck, s.SwingFrom, s.SwingTarget is uint at1 && FindMinion(at1) is { } swungTo ? MinionCell(swungTo, now) : player, now)) yield return m;
-                    foreach (var m in s.SwingTarget is uint minion ? MonsterHitMinion(i, struck, minion, now) : MonsterHit(i, struck, player, now, hitAt))
+                    foreach (var m in OfSweep(i, s is { Clock: not null, Sweep: { } swept } ? swept with { From = s.SwingFrom } : null,
+                            s.Follower?.Last ?? -1, s.Clock?.Rate ?? 1, () => s.SwingTarget is uint minion ? MonsterHitMinion(i, struck with { Sequence = s.SwingSequence }, minion, now) : MonsterHit(i, struck, player, now, hitAt)))
                         yield return m;
                     NextStrike(i, s, now);
                 }
@@ -384,9 +417,27 @@ public sealed partial class InstanceSessionPoe2
                 yield return SendWalk(MonsterId(i), s.Walk, arrived, now);
                 foreach (var m in ResyncIfDrifted(i, now)) yield return m;
             }
+            foreach (var m in StartsToRun(i, s, now)) yield return m;
+            if (s.Walk.HoldsOrder)
+            {
+                if (_playerLife <= 0) { if (s.Walk.Stop(now) is { } peace) yield return SendWalk(MonsterId(i), s.Walk, peace, now); }
+                else if (_bosses.ContainsKey(i)) { if (BossOrderDecides(i, player, now)) s.NextDecision = now; }
+                else if (FollowOrder(i, s, player, now, out bool decides) is { } again) yield return again;
+                else if (decides) s.NextDecision = now;
+            }
             if (now < s.NextDecision || _playerLife <= 0) continue;
             s.NextDecision = DecisionAfter(i, now);
             if (PlaceAfterClipMove(i, now) is { } placed) yield return placed;
+            if (_capturedSouls.TryGetValue(i, out int master))
+            {
+                foreach (var m in SoulDecides(i, master, now)) yield return m;
+                continue;
+            }
+            if (RunsBurning(i) is { } bursts)
+            {
+                foreach (var m in PigDecides(i, bursts, player, now)) yield return m;
+                continue;
+            }
             // Nobody it knows of (InstanceSessionPoe2.Stealth.cs).
             if (_stealthUntil is not null && (_bosses.ContainsKey(i) || _minions.Count == 0)) continue;
             // A boss decides by its script (InstanceSessionPoe2.Bosses.cs, wave 75).
@@ -410,6 +461,13 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var m in Wander(i, s, at, toPlayer, now)) yield return m;
                 continue;
             }
+            if (GivesUp(i, s, variety, d, now))
+            {
+                foreach (var m in ComesUp(i, now)) yield return m;
+                foreach (var m in StopsRunning(i, now)) yield return m;
+                if (s.Walk.Stop(now) is { } leaves) yield return SendWalk(MonsterId(i), s.Walk, leaves, now);
+                continue;
+            }
             if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
             s.Aggro = true;
             foreach (var m in WanderEnds(i, now)) yield return m;
@@ -424,9 +482,11 @@ public sealed partial class InstanceSessionPoe2
                 if (acted) continue;
             }
             if (attack is not null && !monster.NoSwing && (s.Barred is not null
-                || MonsterSwingInRange(i, at, foe, s.Target, now) && (s.Target is not null || InReachToo(i, at, foe, MonsterReach(i), now))))
+                || MonsterSwingInRange(i, at, foe, s.Target, now) && (s.Target is not null || s.Walk.ByOrder || InReachToo(i, at, foe, MonsterReach(i), now))))
             {
-                if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                bool ordered = s.Walk.HoldsOrder && s.OrderMove is null && s.OrderFoe == s.Target && s.Barred is null;
+                foreach (var m in StopsRunning(i, now)) yield return m;
+                if (StandsToAct(i, s, now) is { } stop) yield return stop;
                 foreach (var m in ResyncIfDrifted(i, now)) yield return m;
                 (s.SwingFrom, s.Throw) = (at, false);
                 s.SwingTarget = s.Target;
@@ -434,7 +494,7 @@ public sealed partial class InstanceSessionPoe2
                 // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
                 double slow = MonsterActionSpeed(i, now);
                 s.SwingSpeed = MonsterAttackSpeed(i, variety.AttackEffect);
-                s.SwingSequence = NextActionSequence(MonsterId(i));
+                s.SwingSequence = ordered ? s.Order : s.Walk.ByOrder ? NextOrderNumber(MonsterId(i)) : NextActionSequence(MonsterId(i));
                 s.Trace = measure?.Emit("monster_action", now, MonsterId(i), s.Target ?? PlayerId,
                     new { sequence = s.SwingSequence }, attack.SkillId, action: true);
                 s.HitQueued = false;
@@ -452,6 +512,7 @@ public sealed partial class InstanceSessionPoe2
                     s.FreeAt = s.NextDecision = s.Clock.Deadline(clocked.Duration);
                     s.HitQueued = s.Barred is null && QueuesHit(i, clocked.Queueable, s.Target);
                     (s.Sweep, s.Follower) = (clocked.Sweep, clocked.Sweep is { } swept ? new(swept.Sweeps.Count) : null);
+                    FollowSwing(i, clocked.Sweep, slow * s.SwingSpeed, at, foe, s.Target, now);
                 }
                 else
                 {
@@ -467,8 +528,13 @@ public sealed partial class InstanceSessionPoe2
                     t => MonsterActionSpeed(i, t) * s.SwingSpeed, now);
                 TurnsTo(i, foe.X - at.X, foe.Y - at.Y);
                 foreach (var m in LosesRocks(i)) yield return m;
-                yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
-                    attack.SkillId, MonsterActionFlags, s.Barred?.Id ?? s.Target ?? PlayerId, s.SwingSequence);
+                if (!ordered)
+                {
+                    byte[] told = InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
+                        attack.SkillId, s.Walk.ByOrder ? AttackOrderFlags : MonsterActionFlags, s.Barred?.Id ?? s.Target ?? PlayerId, s.SwingSequence, s.Walk.ByOrder ? OrderLast : (byte)0);
+                    yield return s.Walk.ByOrder ? Decided(MonsterId(i), told) : told;
+                }
+                if (s.Walk.ByOrder) yield return OrderBegins(MonsterId(i), !ordered || now - s.OrderAt < HalfAFrame);
                 if (s.Target is null) foreach (var m in AlertMinions(i, now)) yield return m;
                 continue;
             }
@@ -476,13 +542,13 @@ public sealed partial class InstanceSessionPoe2
             // ranged monster keeps its distance; only a player in melee reach gets its melee).
             if (ranged is not null && toPlayer <= ranged.Reach && ShotLineClear(at, player))
             {
-                if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                if (StandsToAct(i, s, now) is { } stop) yield return stop;
                 foreach (var m in ResyncIfDrifted(i, now)) yield return m;
                 (s.SwingFrom, s.AimAt, s.Throw, s.HitQueued) = (at, player, true, false);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
                 s.SwingSpeed = MonsterAttackSpeed(i, variety.Ranged?.Effect ?? -1);
-                s.SwingSequence = NextActionSequence(MonsterId(i));
+                s.SwingSequence = TellsAsRecorded(s) ? NextOrderNumber(MonsterId(i)) : NextActionSequence(MonsterId(i));
                 s.Trace = measure?.Emit("monster_action", now, MonsterId(i), PlayerId,
                     new { sequence = s.SwingSequence }, ranged.SkillId, action: true);
                 string? throwKey = TakeChainPart(i, AnimationKeyOf(monster, variety.Ranged?.Effect ?? -1), now);
@@ -513,6 +579,11 @@ public sealed partial class InstanceSessionPoe2
                 s.ThrowAim = FollowMonsterAim(i, throwKey, ranged.AttackMs / 1000.0, slowThrow * (s.Clock is null ? 1 : s.SwingSpeed), at, player, null, s.SwingSequence,
                     [.. s.ThrowContacts.Select(c => now + (s.Clock is null ? c : c / (slowThrow * s.SwingSpeed))), s.Hit!.Value], now);
                 TurnsTo(i, player.X - at.X, player.Y - at.Y);
+                if (TellsAsRecorded(s) && (s.ThrowAim is not null || !BendsWhenNamed(i, throwKey, ranged.AttackMs / 1000.0, s.SwingSequence)))
+                {
+                    foreach (var m in ToldAsRecorded(i, at, player, ranged.SkillId, PlayerId, s.SwingSequence)) yield return m;
+                    continue;
+                }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, player.X, player.Y,
                     ranged.SkillId, MonsterActionFlags, RangedTargetsPlayer || s.ThrowAim is not null ? PlayerId : null, s.SwingSequence);
                 continue;
@@ -522,6 +593,11 @@ public sealed partial class InstanceSessionPoe2
             // is moved round the player off the other monsters' (the server's AI; the client does not keep them apart). A
             // ranged monster out of range walks only into it (ShotApproach of its range); in range with the line blocked, on
             // towards the player.
+            if (ChasesByOrder(i, s, kit, now))
+            {
+                if (OrderDue(i, s, foe, now)) yield return OrderAttack(i, s, foe, now);
+                continue;
+            }
             bool intoRange = ranged is not null && toPlayer > ranged.Reach;
             double stopAt = intoRange ? ranged!.Reach * ShotApproach : attack is not null ? MonsterReach(i, s.Target) - 1
                 : kit?.Moves.FirstOrDefault(m => m.EndsIt) is { } explosion ? Math.Max(1, explosion.MaxCells - 1) : 1;
@@ -558,6 +634,9 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in LeaveWaits(now)) yield return m;
     }
 
+    /// <summary>Whether the time of an action counts as none of a chase that brings a monster nowhere (env <c>Game_POE2_WAITS_AFTER_CHASE</c>, on unless "0").</summary>
+    public bool WaitsOnlyAfterAChase { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WAITS_AFTER_CHASE") != "0";
+
     // Whether the i-th monster stands and waits behind others: its chase brought it nowhere for a while (from one cell the client's search
     // finds a way round the others, from the next one none and leads it back), and whoever is round it still stands as then. Ours: the
     // official server's AI is not in the client.
@@ -580,7 +659,9 @@ public sealed partial class InstanceSessionPoe2
             if (Round() == then) return true;
             (s.Behind, s.Chasing) = (null, (at, now));
         }
-        if (s.Chasing.Since <= 0 || Distance(at, s.Chasing.Cell) >= Cells || now - s.Chasing.Since > BehindSeconds + 2 * DecisionSeconds + 2 * Cells / s.Walk.Speed)
+        // (What it did in between was no chase: one that struck from about the same place was taken for one that comes no nearer, and stood ten cells
+        // from her without a step or a blow until something moved.)
+        if (s.Chasing.Since <= 0 || WaitsOnlyAfterAChase && s.FreeAt > s.Chasing.Since || Distance(at, s.Chasing.Cell) >= Cells || now - s.Chasing.Since > BehindSeconds + 2 * DecisionSeconds + 2 * Cells / s.Walk.Speed)
         {
             s.Chasing = (at, now);
             return false;
@@ -644,7 +725,28 @@ public sealed partial class InstanceSessionPoe2
     // revive, then the teleport), and the monsters calm down and heal, the killed ones back in their places (Tips row 2:
     // "Dying in an area will send you back to your most recent checkpoint, respawning all enemies"; ClientStrings 7312).
     // The same for a living player, from the Escape menu ("Area progress will be reset", row 7573): its actions end.
-    private IReadOnlyList<byte[]> Resurrect(double now)
+    // After a death the area is loaded again (ReloadsAfterDeath).
+    private IReadOnlyList<byte[]> Resurrect(double now) =>
+        ReloadsAfterDeath && _playerLife <= 0 && LeavingTo is null && _area is not null && PortalInstance != 0 && MapRun is null
+            ? ReloadAtCheckpoint(now) : ResurrectInPlace(now);
+
+    /// <summary>Resurrect at Checkpoint after a death loads the area again: a change area (0x2f1) to the same area and seed, and the
+    /// player arrives by the current checkpoint. Recorded on the official server, 28 Dec, 1.0.1 (one death; no hidden death screen, life
+    /// or teleport came before it). A map keeps the respawn in place: none was recorded. <c>Game_POE2_DEATH_RELOADS=0</c>: in place, as
+    /// until then.</summary>
+    public static bool ReloadsAfterDeath { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_DEATH_RELOADS") != "0";
+
+    // What the respawn in place does to the area (the enemies back, the fights at their start) is what the next entry into this
+    // instance finds; its messages are for a client that stays.
+    private IReadOnlyList<byte[]> ReloadAtCheckpoint(double now)
+    {
+        ResurrectInPlace(now);
+        if (Poe2InstanceFlags.Enabled) foreach (var _ in ClearQuestFlags([.. Poe2InstanceFlags.LostByDeath])) { }   // the next entry sends them
+        (LeavingBy, LeavingTo, LeavingAtWaypoint, LeavingByPortal) = (null, _area!.Hash, false, new PortalTravel(PortalInstance, RespawnCell()));
+        return [InstanceProtocolPoe2.ChangeArea(_area.Hash)];
+    }
+
+    private IReadOnlyList<byte[]> ResurrectInPlace(double now)
     {
         bool died = _playerLife <= 0;
         _minionsLeftBehind = !died;   // a death unsummons them (MinionTick)
@@ -668,10 +770,11 @@ public sealed partial class InstanceSessionPoe2
         LiftPlayerStun(now);
 
         _monsterShots.Clear();
-        // A few seconds of peace, as on entering an area: the pack that killed the player is still round the checkpoint.
-        if (WaitForClient) _clientReadyAt = now + 1;
+        // Peace as on entering an area: the pack that killed the player is still round the checkpoint.
+        if (WaitForClient) (_clientReadyAt, _firstAct) = (now + 1, false);
         // The bosses' fights start again (back to their spawn, the bar hidden: InstanceSessionPoe2.Bosses.cs).
         sent.AddRange(ResetBosses(now));
+        sent.AddRange(ClearQuestFlags(ExitsOff));
         sent.AddRange(PutBackSummons(now));
         for (int i = 0; i < _monsters.Count; i++)
         {
@@ -679,7 +782,7 @@ public sealed partial class InstanceSessionPoe2
             var s = _monsterStates[i];
             (s.Aggro, s.Hit, s.FreeAt, s.Throw, s.Target, s.SwingTarget, s.Grudge, s.Clock, s.MovesIn, s.Curse) = (false, null, now, false, null, null, null, null, null, null);
             if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
-            s.NextDecision = now + ArrivalSeconds + Stagger(i);
+            s.NextDecision = now + ArrivalRest + Stagger(i);
             if (Respawns(i)) { sent.AddRange(RespawnMonster(i, now)); continue; }
             sent.AddRange(PutBackLiving(i, now));
             int full = (int)_monsters[i].Object.Life;
@@ -715,6 +818,7 @@ public sealed partial class InstanceSessionPoe2
         ObjectiveRespawned(i);
         _usedCorpses.Remove(i);
         _contagiousCorpses.Remove(i);
+        if (_monsters[i].RevivalBand is not null) _noRewards.Remove(i);
         _monsterLife[i] = (int)_monsters[i].Object.Life;
         _monsterStates[i].Walk.Place((_monsters[i].Object.GridX, _monsters[i].Object.GridY), now);
         if (i < _emerge.Length) AwaitEmerge(i);
@@ -759,11 +863,14 @@ public sealed partial class InstanceSessionPoe2
         _inPresence.Remove(i);
         _leftPresenceAt.Remove(i);
         _shieldLost.Remove(i);
+        _ignitedFor.Remove(i);
         _shieldTook.Remove(i);
         _easyTargets.Remove(i);
         ForgetRegeneration(i);
         _monsterEvasion.Remove(i);
         _kitStates.Remove(i);
+        _hidden.Remove(i);
+        _running.Remove(i);
         _lastHitSkill.Remove(i);
         if (i < _emerge.Length) (_emerge[i], _aggroStepped[i]) = (EmergePhase.None, false);
     }
@@ -804,6 +911,7 @@ public sealed partial class InstanceSessionPoe2
         _joltsShown.Remove(i);
         _stormfire.Remove(i);
         _heavyStunShown.Remove(MonsterId(i));
+        _primedForViper.Remove(i);
         if (i < _monsterPoise.Length) _monsterPoise[i] = new();
     }
 
@@ -817,6 +925,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in RemoveBuff(id, ArmourBreakBuff)) yield return m;
         if (_heavyStunShown.ContainsKey(id)) yield return InstanceCombatPoe2.StatsUpdate(id, [(StunPoe2.IsHeavyStunnedKey, 0)]);
         if (_electrocutedUntil.ContainsKey(i)) yield return InstanceCombatPoe2.StatsUpdate(id, [(IsElectrocutedKey, 0)]);
+        if (_primedForViper.Contains(i)) yield return InstanceCombatPoe2.StatsUpdate(id, [(PrimedForVipersBiteKey, 0)]);
         ForgetFightEffects(i);
     }
 
@@ -854,7 +963,7 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0) return [];
         double reach = MonsterReach(i) + DodgeSlack;
         bool inside = Distance(from, player) <= reach;
-        var sent = !inside ? [] : MeleeHitOnPlayer(i, from, player, DamagePlayer(Weakened(i, attack, now), now, i, strikeAt: strikeAt),
+        var sent = !inside ? [] : MeleeHitOnPlayer(i, from, player, DamagePlayer(Weakened(i, attack, now) with { Sequence = _monsterStates[i].SwingSequence }, now, i, strikeAt: strikeAt),
             queued: _monsterStates[i].HitQueued, strikeAt: strikeAt);
         if (MonsterTrace is not null)
         {
@@ -872,7 +981,7 @@ public sealed partial class InstanceSessionPoe2
     // The action hit before the damage, when the hit landed (not evaded or blocked: DamagePlayer then sends nothing).
     // Queued (MonsterHitSync), the client holds it for the swing's own contact frame, and the damage's messages wait for
     // the server's strike (`strikeAt`, DeferredDamage).
-    private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage,
+    internal IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage,
         bool queued = false, double? strikeAt = null)
     {
         var sent = DamageCarryingStun(damage);
@@ -1067,7 +1176,7 @@ public sealed partial class InstanceSessionPoe2
     /// counter 0x14142b780), so its hit names that clone.</remarks>
     private byte[] MonsterProjectileHit(int monster, ushort sequence, byte angle, byte clone = InstanceSkillsPoe2.FirstDetachedClone) =>
         ProjectileHitAction && sequence != NoActionSequence
-            ? InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence, clone)
+            ? HitPlacesPoe2.Placed(InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence, clone), sequence, MonsterId(monster), clone)
             : InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
 
     private readonly List<MonsterShot> _monsterShots = [];
@@ -1150,7 +1259,7 @@ public sealed partial class InstanceSessionPoe2
                 var p = Walk.Cell(at);
                 byte facing = InstanceSkillsPoe2.HitAngle(p.X - flight.Start.X, p.Y - flight.Start.Y);
                 var hit = HitOnPlayer(MonsterProjectileHit(shot.Monster, shot.Sequence, facing, flight.CloneIndex),
-                    DamagePlayer(Weakened(shot.Monster, Flown(shot.Monster, shot.Attack, Distance(p, flight.Start)), now), now, shot.Monster));
+                    DamagePlayer(Weakened(shot.Monster, Flown(shot.Monster, shot.Attack, Distance(p, flight.Start)), now) with { Sequence = shot.Sequence }, now, shot.Monster));
                 TraceShot(shot, flight.Start, shot.CollisionRadius, now, inside: true);
                 foreach (var m in hit.Concat(RetaliateToAnyHit(shot.Monster, now))) yield return m;
                 if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
@@ -1183,7 +1292,7 @@ public sealed partial class InstanceSessionPoe2
             }
             byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
             var blow = HitOnPlayer(MonsterProjectileHit(shot.Monster, shot.Sequence, angle),
-                DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster));
+                DamagePlayer(Weakened(shot.Monster, shot.Attack, now) with { Sequence = shot.Sequence }, now, shot.Monster));
             TraceShot(shot, (shot.X, shot.Y), projectile.Width, now, inside: true);
             foreach (var m in blow.Concat(RetaliateToAnyHit(shot.Monster, now))) yield return m;
             if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
@@ -1205,12 +1314,12 @@ public sealed partial class InstanceSessionPoe2
     // death screen at 0. With the i-th monster as the attacker (`monster`), the hit has its types and ailments
     // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS). `avoidable` false: a kit's area or death blast,
     // which this server lets neither evasion nor block stop.
-    private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1, bool avoidable = true,
+    internal IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1, bool avoidable = true,
         double? strikeAt = null)
     {
         LastDefence = DefenceOutcome.None;
         if (InScene(now) || CannotBeDamaged) yield break;   // a scene, a Divine Shrine: no roll, no stun, no ailment
-        if (_pacified.ContainsKey(monster)) yield break;
+        if (_pacified.ContainsKey(monster) || OutOfStolenReach(monster, now)) yield break;
         if (TrialRoutesOn && TrialChallengesOn && (SekhemasChoosing || SekhemasImmune(now))) yield break;
         if (RollAvoids(attack, monster, avoidable, Math.Max(now, strikeAt ?? now))) { LastDefence = DefenceOutcome.Rolled; yield break; }
         if (attack.ColdDot is { } cold)
@@ -1243,7 +1352,7 @@ public sealed partial class InstanceSessionPoe2
         bool active = avoidable && ActivelyBlocks(monster, attack, now), parried = active && Parrying;
         bool refuted = avoidable && !active && Refutes(monster, now);
         // A blast keeps its source for the mitigation but does not roll melee avoidance.
-        LastDefence = active || refuted ? DefenceOutcome.Blocked : CombatRules && avoidable && !attack.AreaImpact ? AvoidHit(monster, now, attack.Projectile is not null) : DefenceOutcome.Hit;
+        LastDefence = active || refuted ? DefenceOutcome.Blocked : CombatRules && avoidable && !attack.AreaImpact ? AvoidHit(monster, now, attack.Projectile is not null, SpellOfMonster(monster, attack), attack.Sequence) : DefenceOutcome.Hit;
         if (refuted && _refutation is { } refutes) foreach (var m in ParryMonster(monster, now, refutes.SkillId, refutes.Parried)) yield return m;
         if (parried) StrikeBackFromParry(monster, near: attack.Projectile is null, now);
         if (parried && Poe2PassiveStats.Has(PassiveStatBag(), "companions_gain_onslaught_when_you_parry"))
@@ -1264,8 +1373,10 @@ public sealed partial class InstanceSessionPoe2
         int stopped = LastDefence == DefenceOutcome.Blocked ? PlayerHitTaken(monster, attack, rolled, now) : 0;
         if (LastDefence == DefenceOutcome.Blocked) foreach (var m in Blocked(monster, stopped, now)) yield return m;
         if (active) foreach (var m in AfterActiveBlock(now)) yield return m;
+        _lastHitBy = monster;
         if (LastDefence == DefenceOutcome.Blocked && blockedTaken <= 0)
         {
+            NotePush(monster, attack, Math.Max(now, strikeAt ?? now));
             if (!(active && !bubble && EvadesBuildup(monster, now)))
                 foreach (var m in StunPlayer(monster, stopped, attack, now, light)) yield return m;
             yield break;
@@ -1372,7 +1483,7 @@ public sealed partial class InstanceSessionPoe2
             // client's cannot_be_stunned (0x142778880) asks for the shield only with a stat of its own
             // (occultist_immune_to_stun_while_has_energy_shield). GUESSED: at the whole chance (Path of Building halves it).
             foreach (var m in StunPlayer(monster, Math.Max(damage, stopped), attack, now, light)) yield return m;
-            foreach (var m in AilmentsOnPlayer(now, monster)) yield return m;
+            foreach (var m in AilmentsFrom(monster, now)) yield return m;
             yield break;
         }
         int before = _playerLife;
@@ -1388,7 +1499,7 @@ public sealed partial class InstanceSessionPoe2
             // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN), its types inflict their ailments.
             if (bubble) foreach (var m in BubbleLosesWard(pools - PlayerPools, now)) yield return m;
             foreach (var m in StunPlayer(monster, Math.Max(damage, stopped), attack, now, light)) yield return m;
-            foreach (var m in AilmentsOnPlayer(now, monster)) yield return m;
+            foreach (var m in AilmentsFrom(monster, now)) yield return m;
             yield break;
         }
         _attack = null;

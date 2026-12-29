@@ -9,7 +9,8 @@ namespace GameServer.TestSupport;
 /// first, either a test class or one method of it (Namespace.Class or Namespace.Class.Method; "split" names every method that has a line of
 /// its own). Each program takes the next piece nobody has taken, runs it, and comes back for another, so all of them end at about the same
 /// time. A piece is taken by making a file of its number, which only one program can do. Lines may still be added while the programs run,
-/// until there is a file "end"; a file "broken" says that no more will come, and the programs die, so that nobody takes what ran for the whole.
+/// until there is a file "end". A program that finds no new piece takes single cases of the theories that others have begun, each by a file
+/// too ("case.piece.name's hash"), so a long theory ends as soon as all programs together are through it. A file "broken" says that no more will come, and the programs die, so that nobody takes what ran for the whole.
 /// In a program one test runs at a time: each has the process's shared state for itself, whatever its collection.
 /// Tests no line names are taken by nobody; whoever wrote the list counts what ran against the list of all tests.
 /// Without the variable xUnit runs as ever.
@@ -40,12 +41,29 @@ public sealed class QueuedRun(IMessageSink sink) : XunitTestFramework(sink)
             var work = TestCases.GroupBy(c => split.Contains(Method(c)) ? Method(c) : c.TestMethod.TestClass.Class.Name).ToDictionary(g => g.Key, g => g.ToList());
             var sum = new RunSummary();
             var waited = System.Diagnostics.Stopwatch.StartNew();
+            var begun = new List<int>();            // the pieces that are the cases of one method, and may have some left
+            async Task<bool> OneCase(int unit, string name)
+            {
+                foreach (var one in work[name].GroupBy(c => c.UniqueID))
+                    if (Take("case", $"{unit}.{Hash(one.Key)}"))
+                    {
+                        sum.Aggregate(await RunTestCollectionAsync(bus, one.First().TestMethod.TestClass.TestCollection, one, cancel));
+                        return true;
+                    }
+                return false;
+            }
             for (int next = 0; !cancel.IsCancellationRequested;)
             {
                 bool ended = File.Exists(Path.Combine(folder, "end"));      // looked for before the lines are read: none comes after it
                 string[] units = Units();
                 if (next == units.Length)
                 {
+                    if (begun.Count > 0)
+                    {
+                        if (!await OneCase(begun[0], units[begun[0]])) begun.RemoveAt(0);
+                        waited.Restart();
+                        continue;
+                    }
                     if (ended) break;
                     if (File.Exists(Path.Combine(folder, "broken")) || waited.Elapsed > TimeSpan.FromMinutes(10))
                         Environment.FailFast("The queue of tests was cut off: this is no whole run.");
@@ -53,9 +71,15 @@ public sealed class QueuedRun(IMessageSink sink) : XunitTestFramework(sink)
                     continue;
                 }
                 for (; next < units.Length && !cancel.IsCancellationRequested; next++)
-                    if (work.TryGetValue(units[next], out var mine) && Take(next))
-                        foreach (var collection in mine.GroupBy(c => c.TestMethod.TestClass.TestCollection, TestCollectionComparer.Instance))
+                {
+                    if (!work.TryGetValue(units[next], out var mine)) continue;
+                    bool shared = split.Contains(units[next]) && Divides(mine);
+                    if (shared) begun.Add(next);
+                    if (!Take("taken", $"{next}")) continue;
+                    if (shared) while (!cancel.IsCancellationRequested && await OneCase(next, units[next])) { }
+                    else foreach (var collection in mine.GroupBy(c => c.TestMethod.TestClass.TestCollection, TestCollectionComparer.Instance))
                             sum.Aggregate(await RunTestCollectionAsync(bus, collection.Key, collection, cancel));
+                }
                 waited.Restart();
             }
             return sum;
@@ -71,15 +95,22 @@ public sealed class QueuedRun(IMessageSink sink) : XunitTestFramework(sink)
 
         static string Method(IXunitTestCase c) => $"{c.TestMethod.TestClass.Class.Name}.{c.TestMethod.Method.Name}";
 
-        bool Take(int unit)
+        // What a class keeps for all its cases (a fixture) is made anew for each: only the parts of a long list are worth that.
+        static bool Divides(List<IXunitTestCase> cases) => cases.Count > 1 && (cases[0].TestMethod.Method.GetCustomAttributes(typeof(InPartsAttribute)).Any()
+            || !cases[0].TestMethod.TestClass.Class.Interfaces.Any(i => i.Name.Contains("IClassFixture", StringComparison.Ordinal)));
+
+        static string Hash(string id) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id)))[..32];
+
+        bool Take(string what, string which)
         {
+            string file = Path.Combine(folder, $"{what}.{which}");
             try
             {
-                using var mark = new FileStream(Path.Combine(folder, $"taken.{unit}"), FileMode.CreateNew);
+                using var mark = new FileStream(file, FileMode.CreateNew);
                 mark.Write(System.Text.Encoding.ASCII.GetBytes($"{Environment.ProcessId}\n"));
                 return true;
             }
-            catch (IOException) when (File.Exists(Path.Combine(folder, $"taken.{unit}"))) { return false; }
+            catch (IOException) when (File.Exists(file)) { return false; }
         }
     }
 }

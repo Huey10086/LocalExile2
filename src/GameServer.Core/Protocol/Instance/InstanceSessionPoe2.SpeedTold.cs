@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>virtual_action_speed_+%: what chill, Temporal Chains and Overencumbrance come to (0x142793040); of walks and actions.</summary>
-    public static uint ActionSpeedStat => Poe2Build.Stat(0xc1b);
+    public static uint ActionSpeedStat => 0xc1cu;
 
     /// <summary>Whether the client is told the speed its monsters, minions and the player have now (env <c>Game_POE2_SPEED_TOLD</c>, on unless "0").</summary>
     public bool SpeedTold { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPEED_TOLD") != "0";
@@ -42,7 +42,7 @@ public sealed partial class InstanceSessionPoe2
         : (CreatedMove(_monsters[i]) + AuraStat(i, "base_movement_velocity_+%") * 100, 0);
 
     private (int Move, int Action) MinionSpeedNow(Minion m, double now) => SpeedTold
-        ? SpeedStats((1 + CreatedMove(m.Monster) / 10000.0) * MinionMoveMore(m, now), 1 - MinionChill(m, now)) : (CreatedMove(m.Monster), 0);
+        ? SpeedStats((1 + CreatedMove(m.Monster) / 10000.0) * MinionMoveMore(m, now), 1 - ActionSlow(m, now)) : (CreatedMove(m.Monster), 0);
 
     // The i-th monster's speed, when it is no longer what the client was told.
     private IEnumerable<byte[]> TellMonsterSpeed(int i, double now)
@@ -66,7 +66,7 @@ public sealed partial class InstanceSessionPoe2
         if (now < _nextSpeeds || !InWorld) yield break;
         _nextSpeeds = now + SpeedToldSeconds;
         for (int i = 0; i < _monsters.Count; i++)
-            foreach (var m in TellMonsterSpeed(i, now)) yield return m;
+            if (!IsAway(i)) foreach (var m in TellMonsterSpeed(i, now)) yield return m;
         foreach (var m in _minions.Where(m => m.Life > 0))
         {
             int rest = CreatedMove(m.Monster);

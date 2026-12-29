@@ -48,7 +48,7 @@ public sealed partial class InstanceSessionPoe2
         (_objects[i].IsNpc && Poe2NpcTargets.Clickable(_objects[i]) != false
             || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
             || _objects[i].IsGuildStash && GuildStashUsable || IsBench(i) && BenchUnlocked(i)
-            || IsTrialDevice(i) || Poe2QuestObjects.IsUseObject(_objects[i].TypePath) || Poe2EssencePrisons.IsPrison(_objects[i].TypePath) || _objects[i].Shrine is { Used: false } || CanDetonate(i));
+            || IsTrialDevice(i) || RitualAltarReady(i) || Poe2QuestObjects.IsUseObject(_objects[i].TypePath) || Poe2EssencePrisons.IsPrison(_objects[i].TypePath) || _objects[i].Shrine is { Used: false } || CanDetonate(i));
 
     // The object's interaction_distance_override: the data's (15 where it says none), and for the Water Goddess on her altar at least the known one.
     private static int InteractionDistanceOf(ServerObjectPoe2 o) =>
@@ -123,6 +123,11 @@ public sealed partial class InstanceSessionPoe2
             yield return bench;   // wave 106
             // No client file says what "use" is: its window opening is our choice.
             if (_benchUi == InstanceBenchesPoe2.WellOfSoulsUi) foreach (var m in SetQuestFlags([Poe2Benches.WellUsed])) yield return m;
+            yield break;
+        }
+        if (Poe2RitualAltars.Is(used.TypePath))
+        {
+            foreach (var m in UseRitualAltar(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;
             yield break;
         }
         if (used.Shrine is not null)
@@ -245,9 +250,10 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!talk.Available(_questFlags, _area?.Id)) return [];
         _finishAfterTalk = null;
+        _lastTalk = option;
         if (EndgameWay(talk) is { } way) return [.. EndDialogue(), .. SetQuestFlags(talk.FinishFlags), .. TakeExit(way, now) ?? []];
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
-        // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
+        // An offer opens the reward window instead (TakenInWindow).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
         // Until the item is in the backpack (the window is open, or no room for a direct one) the start flags that would close
         // the option wait: A6BeastQuest's is the book's held flag, a loot cache's the offer's "taken" flag.
@@ -258,7 +264,8 @@ public sealed partial class InstanceSessionPoe2
         _acceptDelayed = quest ? DelaysOf(talk) : [];
         if (!quest)
         {
-            sent.AddRange(SetQuestFlags(waits ? talk.StartFlags.Except(talk.Excludes ?? []) : talk.StartFlags));
+            if (!TalkGoesOn || !waits || rewardWindow is null)   // the window's own are set when it ends (SeenFlags)
+                sent.AddRange(SetQuestFlags(waits ? talk.StartFlags.Except(talk.Excludes ?? []) : talk.StartFlags));
             DelayFlags(DelaysOf(talk), now);
         }
         if (rewardWindow is not null)
@@ -354,6 +361,7 @@ public sealed partial class InstanceSessionPoe2
     // otherwise the dialogue ends (object id 0).
     private IReadOnlyList<byte[]> CloseTalk(double now)
     {
+        if (TalkGoesOn && _talkingTo != 0 && _rewardOffer is not null) return LeaveRewardWindow();
         if (_talkingTo == 0 || !_inNpcTalk) return [.. EndDialogue()];
         var sent = new List<byte[]>();
         _inNpcTalk = false;
@@ -369,11 +377,31 @@ public sealed partial class InstanceSessionPoe2
         if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags(finish));
         _finishFlag = null;
         if (_directTalk) sent.AddRange(EndDialogue());
+        else if (TalkGoesOn) sent.AddRange(NextTalk(now));
         // The finishing speech's flag (Renly's "Devourer Slain": MudBurrowerQuestCompleted) opens the reward: offered at
         // once. The client's reward window hides the dialogue itself (0x14115da10) and keeps its NPC.
         else if (ServerObjectIndex(_talkingTo) is int i && UnseenReward(i) is { } reward) sent.AddRange(ChooseTalk((byte)reward.Index, now));
         else sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
         return sent;
+    }
+
+    /// <summary>What follows in an open dialogue, as recorded on the official server (28 Dec, 1.0.1): after a talk or a picked reward the
+    /// next reward or unheard talk starts by itself (Una's Introduction, then "Secrets in the Dark"; Renly's gem, then "The Devourer"),
+    /// a picked reward does not end the dialogue (5 of 5), and one left lists the options (1 of 1). <c>Game_POE2_TALK_GOES_ON=0</c>
+    /// lists the options after every talk and ends the dialogue with a pick.</summary>
+    public static bool TalkGoesOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_TALK_GOES_ON") != "0";
+
+    private byte? _lastTalk;   // not started by itself a second time
+
+    // The next reward or unheard talk of the NPC in dialogue, in the order a click on it takes them, else its options.
+    private IReadOnlyList<byte[]> NextTalk(double now)
+    {
+        _inNpcTalk = false;
+        if (ServerObjectIndex(_talkingTo) is not int i) return [InstanceNpcsPoe2.Talk(_talkingTo)];
+        byte? talk = DirectTalk(i);
+        if (talk == _lastTalk) talk = null;
+        if (UnseenReward(i) is { } reward && (byte)reward.Index != _lastTalk && RewardComesFirst(i, reward, talk)) return ChooseTalk((byte)reward.Index, now);
+        return talk is byte next ? ChooseTalk(next, now) : [InstanceNpcsPoe2.Talk(_talkingTo)];
     }
 
     // An option's triggerer.FinishNPCChat(): the dialogue ends (0xa3, object 0), its finish flags are set and the rest of

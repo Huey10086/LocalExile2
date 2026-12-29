@@ -73,17 +73,17 @@ public sealed partial class InstanceSessionPoe2
         SealTick(now);
         LowManaTick(now);
         return [.. RunningCostTick(now), .. FrenzyTick(now), .. FontTick(now), .. StolenTick(now), .. WindBladeTick(now), .. RodTick(now), .. MovedDistanceTick(now), .. VoltTick(now), .. JoltTick(now), .. SpreadIgniteTick(now), .. AlignmentTick(now), .. BloodRemnantTick(now), .. PerfectionTick(now), .. InfernalLegionTick(now), .. SupportBuffsTick(now), .. PersistentSupportsTick(now), .. MysticismTick(now), .. ScavengedPlatingTick(now),
-            .. AlchemistsBoonTick(now), .. ArcticArmourTick(now), .. WitheringPresenceTick(now), .. OverwhelmingPresenceTick(now), .. TimeOfNeedTick(now),
+            .. AlchemistsBoonTick(now), .. ArcticArmourTick(now), .. WitheringPresenceTick(now), .. OverwhelmingPresenceTick(now), .. TellThresholds(now), .. TimeOfNeedTick(now),
             .. BarkskinTick(now), .. ChargeRegulationTick(now), .. TrinityTick(now), .. ElementalConfluxTick(now),
             .. IronWardTick(now), .. PlagueBearerTick(now), .. ConvalescenceTick(now), .. EnergyIconsTick(now), .. HeraldOfBloodTick(now),
             .. ArchmageTick(now), .. AlignFateTick(now), .. GhostDanceTick(now), .. RageGemsTick(now), .. SoulEaterTick(now), .. SceptreAurasTick(now), .. NodeSpiritGemsTick(now), .. BloodBoilTick(now), .. OrdnanceTick(now), .. JaggedEdgeTick(now), .. ImbueTick(now), .. SeethingMetalTick(now), .. GrimFeastTick(), .. DarknessGemsTick(now), .. AlliesTick(now),
-            .. ShieldAfterPowerChargeTick(now), .. LeylinesTick(now), .. NeurotoxinTick(now), .. DjinnsTick(now), .. WildspeakerTick(now), .. ConsecratedTick(now), .. SoleraisSunsTick(now), .. GaleTick(now), .. PactTick(now), .. KhatalTick(now), .. MasterworkTick(now), .. ItemBuffsTick(now)];
+            .. ShieldAfterPowerChargeTick(now), .. LeylinesTick(now), .. NeurotoxinTick(now), .. DjinnsTick(now), .. WildspeakerTick(now), .. ConsecratedTick(now), .. SoleraisSunsTick(now), .. GaleTick(now), .. PactTick(now), .. KhatalTick(now), .. MasterworkTick(now), .. ItemBuffsTick(now), .. LocustTick(now), .. QualityGiftsTick(now)];
     }
 
     // ---- Attrition ----
 
     // A persistent skill's stats, supports included, while it is on.
-    private Dictionary<string, int>? StatsWhileOn(string effect) =>
+    internal Dictionary<string, int>? StatsWhileOn(string effect) =>
         PersistentOn(effect) && SocketedSkill(effect) is uint skill ? SkillStatBag(skill) : null;
 
     // The seconds each rare or unique monster has ever been in the presence, the skill on or not ("ever_in_presence").
@@ -120,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
         // Withering Disintegration, "Withered you inflict also increases Chaos Hit Damage Taken".
         double chaos = Keystone(Poe2PassiveStats.WitheringDisintegration) ? all * AlsoTaken(i, now, WitheredTaken(i, now)) : all;
         double fire = Keystone("wither_inflicted_also_does_fire_hits") ? AlsoTaken(i, now, WitheredTaken(i, now)) : 1;
-        return DamagePoe2.From(e => AffinityTypes.Contains(e) ? elemental * (e == DamageType.Fire ? fire : 1) * (calculated && Poe2Build.Is100 ? 1 : ConfluxMore(e)) : e == DamageType.Chaos ? chaos : all);
+        return DamagePoe2.From(e => AffinityTypes.Contains(e) ? elemental * (e == DamageType.Fire ? fire : 1) * (calculated ? 1 : ConfluxMore(e)) : e == DamageType.Chaos ? chaos : all);
     }
 
     // After a hit of the player's took the i-th monster from `before`: Attrition's Culling Strike.
@@ -159,9 +159,9 @@ public sealed partial class InstanceSessionPoe2
         if (now < _platingUntil && StatsWhileOn(ScavengedPlatingEffect) is { } stats)
         {
             int Stacked(string id) => _platingStacks * stats.GetValueOrDefault(id);
-            return GiveSpiritStats(ScavengedPlatingEffect, now, ("scavenged_plating_armour_+%_final", Poe2Build.Stat(0x4819), Stacked("scavenged_plating_armour_+%_final_per_stack")),
-                ("thorns_minimum_base_physical_damage", Poe2Build.Stat(0x4d24), Stacked("scavenged_plating_thorns_minimum_physical_damage")),
-                ("thorns_maximum_base_physical_damage", Poe2Build.Stat(0x4d25), Stacked("scavenged_plating_thorns_maximum_physical_damage")));
+            return GiveSpiritStats(ScavengedPlatingEffect, now, ("scavenged_plating_armour_+%_final", 0x481au, Stacked("scavenged_plating_armour_+%_final_per_stack")),
+                ("thorns_minimum_base_physical_damage", 0x4d26u, Stacked("scavenged_plating_thorns_minimum_physical_damage")),
+                ("thorns_maximum_base_physical_damage", 0x4d27u, Stacked("scavenged_plating_thorns_maximum_physical_damage")));
         }
         _platingStacks = 0;
         return [.. RemoveBuff(PlayerId, ScavengedPlatingBuff), .. GiveSpiritStats(ScavengedPlatingEffect, now)];
@@ -171,8 +171,8 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> AlchemistsBoonTick(double now) => StatsWhileOn(AlchemistsBoonEffect) is { } stats
         ? GiveSpiritStats(AlchemistsBoonEffect, now,
-            ("generate_x_charges_for_any_flask_per_minute", Poe2Build.Stat(0x4adc), stats.GetValueOrDefault("skill_alchemists_boon_generate_x_charges_for_any_flask_per_minute")),
-            (FlaskShareStat, Poe2Build.Stat(0x4cd9), stats.GetValueOrDefault(FlaskShareStat)))
+            ("generate_x_charges_for_any_flask_per_minute", 0x4addu, stats.GetValueOrDefault("skill_alchemists_boon_generate_x_charges_for_any_flask_per_minute")),
+            (FlaskShareStat, 0x4cdbu, stats.GetValueOrDefault(FlaskShareStat)))
         : GiveSpiritStats(AlchemistsBoonEffect, now);
 
     private const string FlaskShareStat = "recovery_from_flasks_applies_to_allies_in_presence_%";
@@ -231,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // After the i-th monster's melee attack on the player: what strikes back.
-    private IEnumerable<byte[]> StrikeBack(int i, double now) => Retaliate(i, now).Concat(ArcticArmourBurst(i, now));
+    internal IEnumerable<byte[]> StrikeBack(int i, double now) => Retaliate(i, now).Concat(ArcticArmourBurst(i, now));
 
     // ---- Withered and Withering Presence ----
 
@@ -250,7 +250,7 @@ public sealed partial class InstanceSessionPoe2
         MonsterWithered(i, now) * WitheredPercent * (1 + PassiveStatBag().GetValueOrDefault("withered_magnitude_+%") / 100.0);
 
     // One more on the i-th monster; at the most of them the one that ends first makes room.
-    private IEnumerable<byte[]> Wither(int i, double seconds, uint skillId, double now)
+    internal IEnumerable<byte[]> Wither(int i, double seconds, uint skillId, double now)
     {
         if (_hitBy is null && WornFlag("wither_never_expires")) seconds = EndlessSeconds;   // "Withered you inflict has infinite Duration"
         if (!_withered.TryGetValue(i, out var ends)) _withered[i] = ends = [];
@@ -300,6 +300,32 @@ public sealed partial class InstanceSessionPoe2
     private double OverwhelmingFactor(int i, string threshold, double now) =>
         StatsWhileOn("OverwhelmingPresencePlayer") is { } stats && Distance(MonsterCell(i, now), Walk.Look(now)) <= PresenceCells()
             ? 1 + stats.GetValueOrDefault($"skill_overwhelming_pressure_aura_enemy_{threshold}_threshold_+%_final") * (1 + stats.GetValueOrDefault("aura_effect_+%") / 100.0) / 100.0 : 1;
+
+    // stun_threshold_ and ailment_threshold_+%_final_from_overwhelming_presence: the client reckons a monster's stun, freeze and electrocute bars with
+    // them (virtual_stun_threshold_+%_final 0x1427f50b0, virtual_ailment_threshold_+%_final 0x142657ee0), and the buff has no values to carry them.
+    private static readonly uint StunThresholdOverwhelmed = 0x71c6u, AilmentThresholdOverwhelmed = 0x71c7u;
+    private readonly Dictionary<uint, (int Stun, int Ailment)> _thresholdsTold = [];
+
+    private IEnumerable<byte[]> TellThresholds(double now)
+    {
+        Dictionary<uint, (int Stun, int Ailment)> reached = [];
+        if (_playerLife > 0 && StatsWhileOn("OverwhelmingPresencePlayer") is not null)
+            foreach (int i in EnemiesInPresence(now))
+                reached[MonsterId(i)] = (Percent(i, "stun"), Percent(i, "ailment"));
+        foreach (uint id in _thresholdsTold.Keys.Except(reached.Keys).ToList())
+        {
+            _thresholdsTold.Remove(id);
+            yield return InstanceCombatPoe2.StatsUpdate(id, [(StunThresholdOverwhelmed, 0), (AilmentThresholdOverwhelmed, 0)]);
+        }
+        foreach (var (id, has) in reached)
+        {
+            if (_thresholdsTold.TryGetValue(id, out var had) && had == has) continue;
+            _thresholdsTold[id] = has;
+            yield return InstanceCombatPoe2.StatsUpdate(id, [(StunThresholdOverwhelmed, has.Stun), (AilmentThresholdOverwhelmed, has.Ailment)]);
+        }
+
+        int Percent(int i, string threshold) => (int)Math.Round((OverwhelmingFactor(i, threshold, now) - 1) * 100);
+    }
 
     // Its buff on the enemies in reach as on the player: one row for both, a debuff by its category (2) and by its text, "Less Stun and
     // Ailment Threshold". That they show it is inferred from these; the factor above is what counts.
@@ -381,7 +407,7 @@ public sealed partial class InstanceSessionPoe2
         _barkShown = armour;
         return armour <= 0 ? [.. RemoveBuff(PlayerId, BarkskinBuff), .. GiveSpiritStats(BarkskinEffect, now)]
             : [.. ApplyBuff(PlayerId, BarkskinBuff, _bark.Max(b => b.Until) - now, now, SocketedSkill(BarkskinEffect) ?? 0, values: [armour], real: true),
-                .. GiveSpiritStats(BarkskinEffect, now, (BarkskinArmourStat, Poe2Build.Stat(0x5f9b), armour))];
+                .. GiveSpiritStats(BarkskinEffect, now, (BarkskinArmourStat, 0x5f9eu, armour))];
     }
 
     private const string BarkskinBuff = "barkskin_buildup", BarkskinArmourStat = "barkskin_base_armour_+";
@@ -408,9 +434,9 @@ public sealed partial class InstanceSessionPoe2
         }
         var given = new List<(string, uint, int)>();
         void With(ChargeTypePoe2 type, string id, uint key, string from) { if (_charges.Count(type, now) > 0) given.Add((id, key, stats.GetValueOrDefault(from))); }
-        With(ChargeTypePoe2.Frenzy, "skill_speed_+%", Poe2Build.Stat(19624), "charge_mastery_skill_speed_+%_with_frenzy_charges");
+        With(ChargeTypePoe2.Frenzy, "skill_speed_+%", 19626u, "charge_mastery_skill_speed_+%_with_frenzy_charges");
         With(ChargeTypePoe2.Power, "critical_strike_chance_+%", 544, "charge_mastery_crit_chance_+%_with_power_charges");
-        With(ChargeTypePoe2.Endurance, DefencesWithEndurance, Poe2Build.Stat(0x4dd6), "charge_mastery_" + DefencesWithEndurance);
+        With(ChargeTypePoe2.Endurance, DefencesWithEndurance, 0x4dd8u, "charge_mastery_" + DefencesWithEndurance);
         return [.. sent, .. GiveSpiritStats(ChargeRegulationEffect, now, [.. given])];
     }
 
@@ -418,10 +444,10 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The most Affinity of a type, and how much of any type counts once.</summary>
     public const int MaximumAffinity = 100, AffinityStep = 30;
-    private const string TrinityEffect = "TrinityPlayer";
-    private static readonly DamageType[] AffinityTypes = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];
-    private readonly double[] _affinity = new double[3];
-    private readonly double[] _affinityGained = new double[3];   // when each type last came
+    internal const string TrinityEffect = "TrinityPlayer";
+    internal static readonly DamageType[] AffinityTypes = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];
+    internal readonly double[] _affinity = new double[3];
+    internal readonly double[] _affinityGained = new double[3];   // when each type last came
     private double _affinityAt;
     private int _affinityShown;
 
@@ -446,7 +472,7 @@ public sealed partial class InstanceSessionPoe2
             _affinity[k] = Math.Clamp(_affinity[k] + (AffinityTypes[k] == highest ? stats.GetValueOrDefault("trinity_resonance_to_grant") : -stats.GetValueOrDefault("trinity_loss_per_hit")), 0, MaximumAffinity);
     }
 
-    private IEnumerable<byte[]> TrinityTick(double now)
+    internal IEnumerable<byte[]> TrinityTick(double now)
     {
         double passed = now - _affinityAt;
         _affinityAt = now;
@@ -462,9 +488,9 @@ public sealed partial class InstanceSessionPoe2
         bool fast = TotalAffinity >= SpeedAffinity;
         if (AffinitySteps == _affinityShown && fast == _affinitySpeed) return [];
         (_affinityShown, _affinitySpeed) = (AffinitySteps, fast);
-        return GiveSpiritStats(TrinityEffect, now, ("fire_resonance", Poe2Build.Stat(0x2f5f), (int)_affinity[0]), ("cold_resonance", Poe2Build.Stat(0x2f60), (int)_affinity[1]),
-            ("lightning_resonance", Poe2Build.Stat(0x2f61), (int)_affinity[2]), ("elemental_damage_+%_final_per_50_resonance", Poe2Build.Stat(0x51bf), stats.GetValueOrDefault("trinity_damage_+%_final_to_grant_per_50_resonance")),
-            ("skill_speed_+%", Poe2Build.Stat(19624), fast ? stats.GetValueOrDefault("trinity_skill_speed_+%_while_all_resonance_is_at_least_250_to_grant") : 0));
+        return GiveSpiritStats(TrinityEffect, now, ("fire_resonance", 0x2f60u, (int)_affinity[0]), ("cold_resonance", 0x2f61u, (int)_affinity[1]),
+            ("lightning_resonance", 0x2f62u, (int)_affinity[2]), ("elemental_damage_+%_final_per_50_resonance", 0x51c1u, stats.GetValueOrDefault("trinity_damage_+%_final_to_grant_per_50_resonance")),
+            ("skill_speed_+%", 19626u, fast ? stats.GetValueOrDefault("trinity_skill_speed_+%_while_all_resonance_is_at_least_250_to_grant") : 0));
     }
 
     private double TrinityMore => StatsWhileOn(TrinityEffect) is { } stats
@@ -476,8 +502,8 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> ArchmageTick(double now) => StatsWhileOn(ArchmageEffect) is { } stats
         ? GiveSpiritStats(ArchmageEffect, now,
-            (ArchmageGain, Poe2Build.Stat(0x4ce9), _maximumMana / 100 * stats.GetValueOrDefault("archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana")),
-            (Poe2PassiveStats.SpellCostAdded, Poe2Build.Stat(0x4cf6), (int)(_maximumMana * stats.GetValueOrDefault("archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost") / 10000f + 0.5f)))
+            (ArchmageGain, 0x4cebu, _maximumMana / 100 * stats.GetValueOrDefault("archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana")),
+            (Poe2PassiveStats.SpellCostAdded, 0x4cf8u, (int)(_maximumMana * stats.GetValueOrDefault("archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost") / 10000f + 0.5f)))
         : GiveSpiritStats(ArchmageEffect, now);
 
     private const string ArchmageGain = "non_skill_base_all_damage_%_to_gain_as_lightning_with_non_channelling_spells";
@@ -560,9 +586,9 @@ public sealed partial class InstanceSessionPoe2
         double seconds = Math.Max(0.1, stats.GetValueOrDefault("base_skill_effect_duration") / 1000.0 * GemModifiers(skill).DurationMultiplier);
         seconds = BuffSeconds(ConfluxBuff(next), seconds);
         (_conflux, _confluxUntil) = (next, now + seconds);
-        uint key = next switch { DamageType.Fire => Poe2Build.Stat(0x4c37), DamageType.Lightning => Poe2Build.Stat(0x4c38), _ => Poe2Build.Stat(0x4c39) };
+        uint key = next switch { DamageType.Fire => 0x4c39u, DamageType.Lightning => 0x4c3au, _ => 0x4c3bu };
         return [.. sent, .. ApplyBuff(PlayerId, ConfluxBuff(next), seconds, now, skill, real: true), .. GiveSpiritStats(ElementalConfluxEffect, now,
-            ("skill_elemental_conflux_has_reservation", Poe2Build.Stat(0x4c3b), 1), ($"skill_elemental_conflux_{next.ToString().ToLowerInvariant()}_damage_+%_final", key, ConfluxPercent(stats)))];
+            ("skill_elemental_conflux_has_reservation", 0x4c3du, 1), ($"skill_elemental_conflux_{next.ToString().ToLowerInvariant()}_damage_+%_final", key, ConfluxPercent(stats)))];
     }
 
     private static int ConfluxPercent(Dictionary<string, int> stats) => stats.GetValueOrDefault("skill_elemental_conflux_active_element_damage_+%_final");
@@ -574,9 +600,9 @@ public sealed partial class InstanceSessionPoe2
 
     private const string IronWardEffect = "IronWardPlayer";
     private const string IronWardBuff = "warding_steel_buff", IronWardGain = "warding_steel_gains_%_of_damage_from_mitigated_physical_damage";
-    private double _ironWard;
+    internal double _ironWard;
     private (int Percent, int Most)? _ironWardShown;
-    private int IronWardMost => MostStored(IronWardEffect, "warding_steel_maximum_stored_mitigated_physical_damage");
+    internal int IronWardMost => MostStored(IronWardEffect, "warding_steel_maximum_stored_mitigated_physical_damage");
 
     /// <summary>The damage Iron Ward has stored.</summary>
     public int IronWardStored { get { lock (_lock) return (int)_ironWard; } }
@@ -589,7 +615,7 @@ public sealed partial class InstanceSessionPoe2
             _ironWard + prevented * stats.GetValueOrDefault("warding_steel_gains_%_of_damage_from_mitigated_physical_damage") / 100.0);
     }
 
-    private IEnumerable<byte[]> IronWardTick(double now)
+    internal IEnumerable<byte[]> IronWardTick(double now)
     {
         if (_ironWard > 0 && (_playerLife <= 0 || StatsWhileOn(IronWardEffect) is null)) _ironWard = 0;
         return ShowStore(IronWardBuff, ref _ironWardShown, _ironWard, IronWardMost, now, StatsWhileOn(IronWardEffect)?.GetValueOrDefault(IronWardGain) ?? 0);
@@ -641,7 +667,7 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (!MonsterAlive(i) || Distance(MonsterCell(i, now), from) > radius) continue;
-            var rolled = SpellSupported(mods, [(Poe2DamageType.Physical, PassiveDamage(cast, (int)Math.Round(stored, MidpointRounding.AwayFromZero), i))], i, cast.SkillId);
+            var rolled = SpellSupported(mods, [(Poe2DamageType.Physical, PassiveDamage(cast, (int)Math.Round(stored, MidpointRounding.AwayFromZero), i))], i, cast.SkillId, area: flags.Contains("is_area_damage"));
             var spirit = SpiritHitMore(i, now);
             var parts = DamagePoe2.From(t => rolled.Where(r => TypeOf(r.Type) == t).Sum(r => r.Amount * spirit[t]));
             GainAffinity(parts, now);
@@ -649,8 +675,10 @@ public sealed partial class InstanceSessionPoe2
             if (CombatRules) parts = MitigateAttack(i, cast.SkillId, new AttackRoll((int)Math.Round(parts.Total), 0, null), parts, now);
             rolled = [.. DamagePoe2.Types.Where(t => parts[t] >= 0.5).Select(t => (SpellType(t), (int)Math.Round(parts[t], MidpointRounding.AwayFromZero)))];
             _hitStunIncrease = stun;
-            try { sent.AddRange(WithChaosShare(parts.Chaos, parts.Total, () => HitMonster(cast, i, WholeHit(parts.Total), now, flags: NovaHitFlags(rolled.Select(r => r.Item1)), calculated: true, byType: true), parts.Physical)); }
+            int before = _monsterLife[i];
+            try { sent.AddRange(WithChaosShare(parts.Chaos, parts.Total, () => WithParts(parts, () => HitMonster(cast, i, WholeHit(parts.Total), now, flags: NovaHitFlags(rolled.Select(r => r.Item1)), calculated: true, byType: true)), parts.Physical, parts.Cold)); }
             finally { _hitStunIncrease = 0; }
+            TraceKindHit(i, gem.Effect.Id, from, rolled, before, now);
             if (!MonsterAlive(i)) continue;
             sent.AddRange(ApplyHitAilments(cast.SkillId, id => stats.GetValueOrDefault(id), flags.Contains, mods, i, dealt, now, attack: false));
         }
@@ -665,9 +693,9 @@ public sealed partial class InstanceSessionPoe2
     private const string PlagueBearerEffect = "PlagueBearerPlayer";
     // The store, and the effect of the full one (its Id: at_max_damage).
     private const string PlagueBuff = "plague_bearer_buff", PlagueFullBuff = "plague_bearer_at_max_damage";
-    private double _plague;
+    internal double _plague;
     private (int Percent, int Most)? _plagueShown;
-    private int PlagueMost => MostStored(PlagueBearerEffect, "plague_bearer_maximum_stored_poison_damage");
+    internal int PlagueMost => MostStored(PlagueBearerEffect, "plague_bearer_maximum_stored_poison_damage");
 
     /// <summary>The damage Plague Bearer has stored.</summary>
     public int PlagueStored { get { lock (_lock) return (int)_plague; } }
@@ -683,7 +711,7 @@ public sealed partial class InstanceSessionPoe2
             _plague + damage * stats.GetValueOrDefault("plague_bearer_gains_%_of_damage_from_inflicted_poisons") / 100.0);
     }
 
-    private IEnumerable<byte[]> PlagueBearerTick(double now)
+    internal IEnumerable<byte[]> PlagueBearerTick(double now)
     {
         if (_plague > 0 && (_playerLife <= 0 || StatsWhileOn(PlagueBearerEffect) is null)) _plague = 0;
         int most = PlagueMost;

@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
         public bool Branch { get; init; }
     }
 
-    private sealed class Blade(AttackUse use, (int X, int Y) cell, double until)
+    internal sealed class Blade(AttackUse use, (int X, int Y) cell, double until)
     {
         public AttackUse Use => use;
         public (int X, int Y) Cell => cell;
@@ -97,7 +97,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private readonly List<Fissure> _fissures = [];
-    private readonly List<Blade> _blades = [];
+    internal readonly List<Blade> _blades = [];
 
     /// <summary>The buried blades, oldest first.</summary>
     public IReadOnlyList<(int X, int Y)> BuriedBlades { get { lock (_lock) return [.. _blades.Select(b => b.Cell)]; } }
@@ -178,6 +178,7 @@ public sealed partial class InstanceSessionPoe2
             if (f.Row || f.Branch && f.Use.Has(0, "branched_blade_pillar_fissures_do_not_create_blades")) continue;
             sent.AddRange(TriggerBlade(f.Use.SkillId, f.Use.Gem.Effect.Id, f.End, now));
             sent.AddRange(PoolRoundBlade(f.Use, f.End, now));
+            sent.AddRange(SandRoundBlade(f.Use, f.End, now));
         }
         var player = _blades.Count > 0 ? Walk.Cell(now) : default;
         foreach (var b in _blades.ToList())
@@ -225,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Type = BuriedBladesPoe2.Object + "ABC"[_random.Next(3)],
         };
-        if (SkillObjectPoe2.Enabled && Poe2Build.Is100)
+        if (SkillObjectPoe2.Enabled)
         {
             (blade.Object, var create) = SpawnObject(blade.Type, new SkillObjectPoe2(blade.Type, cell.X, cell.Y).Blob(), now);
             sent.Add(create);
@@ -241,20 +242,28 @@ public sealed partial class InstanceSessionPoe2
         return b.Object != 0 ? [RemoveWorldObject(b.Object)] : [];
     }
 
-    // An area hit of the player's: one that is a source of chaining lightning charges the blades in it.
-    private IEnumerable<byte[]> ChargeBlades(AttackUse use, int set, (int X, int Y) centre, double radius, double now)
+    /// <summary>Whether a swing at an enemy charges the blades it sweeps over (<c>Game_POE2_SWING_CHARGES=0</c>: only those at the hit's centre).</summary>
+    public static bool SwingCharges { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SWING_CHARGES") != "0";
+
+    // An area hit of the player's, or a swing: one that is a source of chaining lightning charges the blades in it.
+    private IEnumerable<byte[]> ChargeBlades(AttackUse use, int set, (int X, int Y) centre, double radius, Func<(int X, int Y), bool>? swept, double now)
     {
         if (_blades.Count == 0 || !use.Has(set, LightningFlag) && !(now < _awe.Until && use.Gem.Effect.Is("Attack"))) return [];
         var sent = new List<byte[]>();
-        foreach (var b in _blades.Where(b => b.Use != use && Distance(b.Cell, centre) <= radius + BladeSize))
+        foreach (var b in _blades.Where(b => b.Use != use && (Distance(b.Cell, centre) <= radius + BladeSize || swept?.Invoke(b.Cell) == true))) sent.AddRange(ChargeBlade(b, now));
+        return sent;
+    }
+
+    // One of them holds the charge from now on; a charged one longer.
+    internal List<byte[]> ChargeBlade(Blade b, double now)
+    {
+        var sent = new List<byte[]>();
+        if (now >= b.ChargedUntil)
         {
-            if (now >= b.ChargedUntil)
-            {
-                b.NextBeams = now + BuriedBladesPoe2.FirstBeamEarliest + _random.NextDouble() * (BuriedBladesPoe2.FirstBeamLatest - BuriedBladesPoe2.FirstBeamEarliest);
-                sent.AddRange(ShowCharge(b, true));
-            }
-            b.ChargedUntil = now + b.Use.Value(0, "base_secondary_skill_effect_duration") / 1000.0 * b.Use.Modifiers.DurationMultiplier;
+            b.NextBeams = now + BuriedBladesPoe2.FirstBeamEarliest + _random.NextDouble() * (BuriedBladesPoe2.FirstBeamLatest - BuriedBladesPoe2.FirstBeamEarliest);
+            sent.AddRange(ShowCharge(b, true));
         }
+        b.ChargedUntil = now + b.Use.Value(0, "base_secondary_skill_effect_duration") / 1000.0 * b.Use.Modifiers.DurationMultiplier;
         return sent;
     }
 

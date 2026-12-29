@@ -28,8 +28,8 @@ public static class Poe2StartingSkills
 {
     public const uint PunchEffectsPerLevelRow = 40, PunchStatSetsPerLevelRow = 40;
     public const uint DefaultAttackEffectsPerLevelRow = 0, DefaultAttackStatSetsPerLevelRow = 0;
-    public static uint DodgeRollEffectsPerLevelRow => Poe2Build.Is100 ? 939u : 899u;
-    public static uint DodgeRollStatSetsPerLevelRow => Poe2Build.Is100 ? 1025u : 905u;
+    public static uint DodgeRollEffectsPerLevelRow => 939u;
+    public static uint DodgeRollStatSetsPerLevelRow => 1025u;
     public const uint PunchId = ActorSkillsPoe2.FirstSkillId, DodgeRollId = ActorSkillsPoe2.FirstSkillId + 1;
 
     /// <summary>The weapon's own basic attack (Mace Strike for a mace: the item type's <see cref="Poe2Items.BasicAttack"/>),
@@ -59,22 +59,22 @@ public static class Poe2StartingSkills
     /// cref="InstanceCombatPoe2.WeaponSetLists"/>), build 27491293.</summary>
     public static byte WeaponSetSource(byte set) => (byte)(WeaponSetOneSource | set);
 
-    public static uint MainHandMinimumPhysicalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x110u) : 0x10fu;
-    public static uint MainHandMaximumPhysicalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x111u) : 0x110u;
-    public static uint MainHandMinimumTotalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x290u) : 0x291u;
-    public static uint MainHandMaximumTotalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x291u) : 0x292u;
+    public static uint MainHandMinimumPhysicalDamage => 0x110u;
+    public static uint MainHandMaximumPhysicalDamage => 0x111u;
+    public static uint MainHandMinimumTotalDamage => 0x290u;
+    public static uint MainHandMaximumTotalDamage => 0x291u;
     public const uint MainHandBaseWeaponAttackDurationMs = 0x138;
 
     /// <summary>main_hand_total_base_attack_duration_ms (Stats row 8058 + 1): the base the client's attack action times
     /// its animation from (0x141a4e260 reads it for an attack, vt+0x740, of the main hand, action +0x395; 0 there makes
     /// the client log "missing attack d…" and ask for 1.0 s). The weapon's own time is what the server's attack uses.</summary>
-    public static uint MainHandTotalBaseAttackDurationMs => Poe2Build.Is100 ? Poe2Build.Stat(0x1f15u) : 0x1f7bu;
-    public static uint HundredTimesAttacksPerSecond => Poe2Build.Is100 ? Poe2Build.Stat(0x2b2u) : 0x2b3u;
-    public static uint HundredTimesDamagePerSecond => Poe2Build.Is100 ? Poe2Build.Stat(0x2b3u) : 0x2b4u;
-    public static uint DisplayHundredTimesDamagePerSkillUse => Poe2Build.Is100 ? Poe2Build.Stat(0x7afu) : 0x7c1u;
-    public static uint SkillUsesMainHand => Poe2Build.Is100 ? Poe2Build.Stat(0x1bbbu) : 0x1c0eu;
+    public static uint MainHandTotalBaseAttackDurationMs => 0x1f16u;
+    public static uint HundredTimesAttacksPerSecond => 0x2b2u;
+    public static uint HundredTimesDamagePerSecond => 0x2b3u;
+    public static uint DisplayHundredTimesDamagePerSkillUse => 0x7b0u;
+    public static uint SkillUsesMainHand => 0x1bbcu;
     public const uint MainHandBaseMaximumAttackDistance = 0x13c;
-    public static uint MainHandMaximumAttackDistance => Poe2Build.Is100 ? Poe2Build.Stat(0x4c1u) : 0x4cdu;
+    public static uint MainHandMaximumAttackDistance => 0x4c2u;
     public const uint MainHandWeaponType = 0x3;
 
     public const int UnarmedAttackMs = 606, UnarmedAttackDistance = 8, UnarmedMinimumDamage = 2;
@@ -116,7 +116,7 @@ public static class Poe2StartingSkills
     public static IReadOnlyList<(uint Key, int Value)> OffHandStats(Poe2Items.ItemType? offHand) =>
         offHand?.Weapon is { } o
             ? [(Poe2AttackTime.OffHandBaseWeaponAttackDurationStat, o.AttackMs), (Poe2AttackTime.OffHandTotalBaseAttackDurationStat, o.AttackMs),
-                (Poe2AttackTime.OffHandMaximumAttackDistanceStat, o.Range), .. Poe2Build.Is100 ? OffHandDamage(o) : []]
+                (Poe2AttackTime.OffHandMaximumAttackDistanceStat, o.Range), .. OffHandDamage(o)]
             : [];
 
     private static IEnumerable<(uint Key, int Value)> OffHandDamage(Poe2Items.WeaponValues o)
@@ -130,8 +130,8 @@ public static class Poe2StartingSkills
     /// <summary>The off hand's stat keys (<see cref="OffHandStats"/>): an equipment change sends each, 0 when gone.</summary>
     public static readonly uint[] OffHandKeys =
         [Poe2AttackTime.OffHandBaseWeaponAttackDurationStat, Poe2AttackTime.OffHandTotalBaseAttackDurationStat, Poe2AttackTime.OffHandMaximumAttackDistanceStat,
-            .. Poe2Build.Is100 ? InstanceGemsPoe2.DamageKeys.Values.Append((MainHandMinimumTotalDamage, MainHandMaximumTotalDamage))
-                .SelectMany(k => new[] { k.Item1 + InstanceGemsPoe2.OffHandDamageKey, k.Item2 + InstanceGemsPoe2.OffHandDamageKey }) : []];
+            .. InstanceGemsPoe2.DamageKeys.Values.Append((MainHandMinimumTotalDamage, MainHandMaximumTotalDamage))
+                .SelectMany(k => new[] { k.Item1 + InstanceGemsPoe2.OffHandDamageKey, k.Item2 + InstanceGemsPoe2.OffHandDamageKey })];
 
     /// <summary>An attack's final stats as a main hand's: damage, attack time (ms) and reach (cells). Monsters' attacks
     /// carry them too.</summary>
@@ -169,15 +169,14 @@ public static class Poe2StartingSkills
     /// <summary>The attack (Punch unarmed, Default Attack with a weapon) with the main hand's values, the dodge roll, and
     /// with a weapon its own basic attack (<see cref="WeaponAttackId"/>), for the player's Actor.</summary>
     public static IReadOnlyList<GrantedSkillPoe2> For(Poe2Classes.Row row, Poe2Items.ItemType? weapon = null, Poe2Items.ItemType? offHand = null,
-        Poe2Gems? gems = null, byte weaponSet = 0, int? offHandClass = null) =>
+        Poe2Gems? gems = null, byte weaponSet = 0, int? offHandClass = null, int form = 0, int characterLevel = 1) =>
     [
         weapon?.Weapon is null
-            ? new(PunchId, PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow, MainHandStats(row, weapon, offHand),
-                SkillStats: WeaponAttackStats(gems, PunchEffectsPerLevelRow, WeaponActionStats))
+            ? PunchRecord(gems, characterLevel, MainHandStats(row, weapon, offHand))
             : new(PunchId, DefaultAttackEffectsPerLevelRow, DefaultAttackStatSetsPerLevelRow, MainHandStats(row, weapon, offHand),
-                SkillStats: Poe2Build.Is100 && WeaponActionStats && gems is not null && weapon.Attack is not { Projectile: true } ? [(StepStat, DefaultAttackStep)] : null),
+                SkillStats: WeaponActionStats && gems is not null && weapon.Attack is not { Projectile: true } ? [(StepStat, DefaultAttackStep)] : null),
         new(DodgeRollId, DodgeRollEffectsPerLevelRow, DodgeRollStatSetsPerLevelRow, InstanceSessionPoe2.DodgeRollRecordStats),
-        .. weapon is { Weapon: not null } && AttackRows(weapon, offHandClass ?? offHand?.Wieldable ?? 0, gems) is { } attack
+        .. weapon is { Weapon: not null } && AttackRows(weapon, offHandClass ?? offHand?.Wieldable ?? 0, gems, form) is { } first && AtCharacterLevel(gems, first, characterLevel) is { } attack
             ? new[] { WithFurtherSets(gems, new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow,
                 WithOwnReach(gems, attack, MainHandStats(row, weapon, offHand)), WeaponSetSource(weaponSet),
                 AdditionalStatSetRows: ExtraStatSets(gems, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow),
@@ -186,9 +185,27 @@ public static class Poe2StartingSkills
         .. Granted(weapon, gems, weaponSet) is { } granted ? new[] { granted } : [],
     ];
 
+    /// <summary>Whether the hands' own attacks (Bow Shot, Mace Strike, Punch) grow with the character (env <c>Game_POE2_PLAIN_ATTACK_LEVELS</c>, on unless "0").
+    /// Recorded on the official server, 28 Dec, 1.0.1: levels 1, 2, 3, 4, 5 from character level 1, 3, 6, 10, 14, in all 321 states: the gems' requiredLevels.</summary>
+    public static bool PlainAttackLevels { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAIN_ATTACK_LEVELS") != "0";
+
+    /// <summary>The level such an attack has at a character level: the highest whose required level it has reached; the first without that table.</summary>
+    internal static Poe2Gems.Level PlainLevel(Poe2Gems.Gem gem, int characterLevel) => PlainAttackLevels && gem.RequiredLevels.Count > 0
+        ? gem.Levels.LastOrDefault(l => gem.RequiredLevels.Any(r => r.GemLevel == l.GemLevel && r.Character <= characterLevel)) ?? gem.Levels[0] : gem.Levels[0];
+
+    private static Poe2Items.BasicAttack AtCharacterLevel(Poe2Gems? gems, Poe2Items.BasicAttack attack, int characterLevel) =>
+        characterLevel > 1 && PlainAttackLevels && GemOfRow(gems, attack.EffectsPerLevelRow) is { Gem: var gem } && PlainLevel(gem, characterLevel) is { StatSetRows: [var set, ..] } level
+            ? attack with { EffectsPerLevelRow = level.EffectsPerLevelRow, StatSetsPerLevelRow = set } : attack;
+
+    private static GrantedSkillPoe2 PunchRecord(Poe2Gems? gems, int characterLevel, IReadOnlyList<(uint Key, int Value)> hand)
+    {
+        var punch = AtCharacterLevel(gems, new(PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow), characterLevel);
+        return new(PunchId, punch.EffectsPerLevelRow, punch.StatSetsPerLevelRow, hand, SkillStats: WeaponAttackStats(gems, punch.EffectsPerLevelRow, WeaponActionStats));
+    }
+
     /// <summary>melee_conditional_step_distance, and Default Attack's own (GrantedEffectStatSets row 0, as Punch's and the weapons'). Default Attack is
     /// in no gem table; with a bow it is a shot, which steps nowhere (its record leaves it out: ours).</summary>
-    internal static readonly uint StepStat = Poe2Build.Stat(Poe2ActionStatReads100.Keys["melee_conditional_step_distance"]);
+    internal static readonly uint StepStat = Poe2ActionStatReads100.Keys["melee_conditional_step_distance"];
     private const int DefaultAttackStep = 10;
 
     /// <summary>Whether the records of the hands' attacks (the weapon's own, Default Attack and Punch) have what their action reads, as a gem's has: above
@@ -203,13 +220,19 @@ public static class Poe2StartingSkills
 
     // The attack's own melee_range_+ (a spear's without anything in the off hand: 4). Not on Default Attack, whose hand every gem's is.
     private static IReadOnlyList<(uint Key, int Value)> WithOwnReach(Poe2Gems? gems, Poe2Items.BasicAttack attack, IReadOnlyList<(uint Key, int Value)> hand) =>
-        gems?.Gems.FirstOrDefault(g => g.Levels is [var first, ..] && first.EffectsPerLevelRow == attack.EffectsPerLevelRow) is { } gem
-            ? InstanceGemsPoe2.WithMeleeRange(gem, gem.Levels[0].GemLevel, new(hand, 0))?.Stats ?? hand : hand;
+        GemOfRow(gems, attack.EffectsPerLevelRow) is var (gem, level)
+            ? InstanceGemsPoe2.WithMeleeRange(gem, level.GemLevel, new(hand, 0))?.Stats ?? hand : hand;
 
     // The weapon's own attack by both hands (Poe2Gems.WeaponAttack: two maces have another one than a single mace), at level 1;
-    // a bow's and a crossbow's, and any without the table, by the item alone.
-    private static Poe2Items.BasicAttack? AttackRows(Poe2Items.ItemType weapon, int offHandClass, Poe2Gems? gems) =>
-        weapon is { Attack: { Projectile: false } own, Wieldable: int main } && gems?.WeaponAttack(main, offHandClass)?.Levels is [{ StatSetRows: [var set, ..] } level, ..]
+    // a bow's and a crossbow's, and any without the table, by the item alone. A talisman, which has none in the item table, gives the
+    // attack of the form chosen for it, and a trap tool, which has none there either, the client's for its class (CharacterMeleeSkills:
+    // Shrapnel Trap; every trap tool has the implicit TrapImplicitDisplayShrapnelTrap1).
+    private static Poe2Items.BasicAttack? AttackRows(Poe2Items.ItemType weapon, int offHandClass, Poe2Gems? gems, int form) =>
+        weapon.Wieldable == Poe2Items.TalismanWieldable
+            ? gems?.FormAttack(form)?.Levels is [{ StatSetRows: [var first, ..] } animal, ..] ? new(animal.EffectsPerLevelRow, first) : weapon.Attack
+        : weapon is { Attack: null, Wieldable: int tool } ? gems?.WeaponAttack(tool, offHandClass)?.Levels is [{ StatSetRows: [var throws, ..] } trap, ..]
+            ? new(trap.EffectsPerLevelRow, throws) : null
+        : weapon is { Attack: { Projectile: false } own, Wieldable: int main } && gems?.WeaponAttack(main, offHandClass)?.Levels is [{ StatSetRows: [var set, ..] } level, ..]
             ? own with { EffectsPerLevelRow = level.EffectsPerLevelRow, StatSetsPerLevelRow = set } : weapon.Attack;
 
     /// <summary>
@@ -261,13 +284,13 @@ public static class Poe2StartingSkills
 
     // The cooldown of the skill granted with this GEPL row, as its gem's.
     private static SkillCooldownPoe2 CooldownOf(Poe2Gems? gems, uint effectsPerLevelRow) =>
-        Poe2Build.Is100 && InstanceGemsPoe2.CooldownsOnSkillBar && GemOfRow(gems, effectsPerLevelRow) is var (gem, level)
+        InstanceGemsPoe2.CooldownsOnSkillBar && GemOfRow(gems, effectsPerLevelRow) is var (gem, level)
             ? SkillCooldownPoe2.Of(level.Combat, null, 0, SkillCooldownPoe2.SkillStats(gem, level.GemLevel)) : SkillCooldownPoe2.None;
 
     // What the client's action of the skill reads beside those, as a gem's record has it: its times, its limits, the count of what it empowers.
     private static IReadOnlyList<(uint Key, int Value)>? WithActionStats(Poe2Gems? gems, uint effectsPerLevelRow, IReadOnlyList<(uint Key, int Value)>? stats)
     {
-        if (!Poe2Build.Is100 || GemOfRow(gems, effectsPerLevelRow) is not var (gem, level)) return stats;
+        if (GemOfRow(gems, effectsPerLevelRow) is not var (gem, level)) return stats;
         var own = SkillCooldownPoe2.SkillStats(gem, level.GemLevel);
         var has = (stats ?? []).Select(s => s.Key).ToHashSet();
         List<(uint Key, int Value)> all = [.. stats ?? [], .. Poe2SkillRecordStats.ActionStats(gem.Effect, own, name => own.GetValueOrDefault(name), 1, 1).Where(s => has.Add(s.Key))];

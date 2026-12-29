@@ -38,7 +38,12 @@ public sealed partial class InstanceSessionPoe2
 
     // What removes or consumes an ignite does the same to the Flammability of its target, and who is immune to ignite gets none: the
     // official patch notes of 0.3.0 (web; no later change found). The client's texts say nothing of it.
-    private void EndFlammability(int i) => SpellAilmentOf(i).Flammability.Clear();
+    private void EndFlammability(int i)
+    {
+        var on = SpellAilmentOf(i).Flammability;
+        on.Clear();
+        if (FlammabilityShown) Schedule(observationTime, t => ShowFlammability(MonsterId(i), on, t));
+    }
 
     private bool ConsumedLately(int i, string buff, double now) => _consumedUntil.TryGetValue((i, buff), out double until) && now < until;
 
@@ -82,7 +87,7 @@ public sealed partial class InstanceSessionPoe2
     // takes 100 % at most.
     private int Greater(int percent, string stat, int supports = 0) =>
         Math.Clamp((int)Math.Round(percent * (1 + ((Poe2PassiveStats.Enabled ? PassiveStatBag().GetValueOrDefault(stat) : 0) + supports) / 100.0), MidpointRounding.AwayFromZero), 0, 100);
-    private double Longer(string stat) => !Poe2PassiveStats.Enabled ? 1 : Math.Max(0, 1 + PassiveStatBag().GetValueOrDefault(stat) / 100.0);
+    internal double Longer(string stat) => !Poe2PassiveStats.Enabled ? 1 : Math.Max(0, 1 + PassiveStatBag().GetValueOrDefault(stat) / 100.0);
 
     // combined_aura_magnitude_+% (0x142797000): every magnitude an aura gives, a banner's with the banners' own increase in the
     // same sum, to the nearest whole number (0x142797000 and the magnitudes that ask it, run).
@@ -114,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private readonly Dictionary<int, (int Attack, int Spell)> _parriedMore = [];
-    private static readonly (int Attack, int Spell) PlainParried = (ParriedAttackPercent, 0);
+    internal static readonly (int Attack, int Spell) PlainParried = (ParriedAttackPercent, 0);
 
     // What a Parried monster takes more of a spell's hit.
     private double ParriedSpellMore(int i, double now) => HitDebuffs && MonsterParried(i, now) ? 1 + _parriedMore.GetValueOrDefault(i, PlainParried).Spell / 100.0 : 1;
@@ -161,6 +166,7 @@ public sealed partial class InstanceSessionPoe2
         if (culls && MonsterTargetable(i, now)) foreach (var m in Cull(i, now)) yield return m;
         if (culls && _monsterLife[i] <= 0)
         {
+            foreach (var m in SupportsOnCull(use.Modifiers, i, now)) yield return m;      // also when the blow itself took the rest
             CullOn(use, set, i, now);
             // Killing Palm's quality (a support's: AfterSupportedHit).
             if (use.Value(set, "recover_%_maximum_mana_on_cull") is > 0 and var share)
@@ -178,7 +184,7 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] <= 0 && use.Boosted)
             foreach (var m in GrantOnslaught(S(PassiveStatBag(), "boosted_skills_grant_onslaught_on_killing_blow_for_x_ms") / 1000.0, now)) yield return m;
         if (use.Perfect && DebuffRolled(use.Modifiers.Stat("chance_to_gain_endurance_charge_on_perfect_timing_hit_%")))   // Perfected Endurance
-            foreach (var m in GainChargesNow(ChargeTypePoe2.Endurance, 1, now)) yield return m;
+            foreach (var m in GainSkillCharges(use.SkillId, ChargeTypePoe2.Endurance, 1, now)) yield return m;
         foreach (var m in AfterAmbushStrike(use, i, now)) yield return m;
         if (found.Blood > 0) foreach (var m in HuntBlood(use, i, found.Blood, now)) yield return m;
         foreach (var m in AfterRend(use, set, i, now)) yield return m;
@@ -187,6 +193,7 @@ public sealed partial class InstanceSessionPoe2
         uint skill = use.SkillId;
         if (DebuffRolled(HitStat(use, set, "attacks_chance_to_blind_on_hit_%") + HitStat(use, set, "global_chance_to_blind_on_hit_%")))
             foreach (var m in BlindMonster(i, now, skill).Concat(BlindBack(i, now))) yield return m;
+        foreach (var m in WeakenToCriticals(i, HitStat(use, set, "apply_X_stacks_of_critical_weakness_on_hit"), skill, now)) yield return m;     // the dash of Shadow Assault's Shade
         // "Boosted Skills have a {0}% chance to Intimidate on hit": for the keyword's 4 seconds.
         if (use.AnyBoost && DebuffRolled(S(CombatStatsLocked(now), "boosted_skills_%_chance_to_intimidate_on_hit")))
             foreach (var m in IntimidateMonster(i, IntimidateSeconds, now, boosted: true)) yield return m;
@@ -195,7 +202,9 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in DazeMonster(i, now, skill)) yield return m;
         // "Engage applies Parried on Hit while in Off-hand" (Greentusk).
         if (use.Has(set, "base_skill_applies_parry") && !use.Has(set, "base_cannot_apply_parried") && use.Modifiers.Stat("base_cannot_apply_parried") == 0
-            || set == 0 && use.Gem.Effect.Id == "EngagePlayer" && OffHandLocal(Greentusk) != 0)
+            || set == 0 && use.Gem.Effect.Id == "EngagePlayer" && OffHandLocal(Greentusk) != 0
+            // Raise Shield's own input stat of it (ActiveSkills shield_block: it becomes base_skill_applies_parry).
+            || set == 0 && use.Gem.Effect.Id == RaiseShieldEffect && S(CombatStatsLocked(now), "raise_shield_skill_inflicts_parry") != 0)
         {
             bool lately = ConsumedLately(i, ParriedBuff, now);
             foreach (var m in ParryMonster(i, now, skill, ParrySeconds(now)).Concat(WeakenToCriticals(i, S(CombatStatsLocked(now), "apply_X_stacks_of_critical_weakness_on_parry"), skill, now))) yield return m;
@@ -223,6 +232,7 @@ public sealed partial class InstanceSessionPoe2
         int own = use.Own(0, "consume_parry_debuff_on_hit_to_gain_X_frenzy_charges") ?? 0, charges = own + use.Modifiers.Stat("consume_parry_debuff_on_hit_to_gain_X_frenzy_charges");   // Frenzied Riposte
         bool consumes = own > 0 || use.OwnFlag(0, "consume_parried_on_hit");
         if (set != 0 || charges <= 0 && !consumes) return [];
+        EarnStance(use, blood: true);
         var sent = new List<byte[]>();
         // Greentusk: "Hits do not remove the Parried Debuff while in your Main Hand", "All Hits count as Consuming" it: where the weapon
         // is counts, not which hand strikes.
@@ -232,7 +242,7 @@ public sealed partial class InstanceSessionPoe2
             _consumedUntil[(i, ParriedBuff)] = now + ConsumeImmunitySeconds;
             GainAdvantage(use.SkillId, use.Modifiers, now);
         }
-        if (charges > 0) sent.AddRange(GainChargesNow(ChargeTypePoe2.Frenzy, charges, now));
+        if (charges > 0) sent.AddRange(GainSkillCharges(use.SkillId, ChargeTypePoe2.Frenzy, charges, now));
         if (use.Count < 2 || !consumes) return sent;
         var cell = MonsterCell(i, now);
         double radius = SetRadius(use, 1);
@@ -240,8 +250,8 @@ public sealed partial class InstanceSessionPoe2
         // Disengage's quality: a chance of one more shockwave, a quarter of a second later (0x141e939f7).
         if (DebuffRolled(use.Value(0, "disengage_%_chance_for_additional_shockwave"))) Schedule(now + 0.25, t => AttackArea(use, 1, cell, radius, t));
         if (use.Gem.Is("CreatesGroundEffect"))
-            sent.AddRange(AddGround(new("ChilledGround", 0, cell, radius, use.Value(1, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
-                Hostile: false, Dot: [], Key: $"parried:{use.SkillId}"), now));
+            sent.AddRange(AddGround(new("ChilledGround", 0, cell, radius, use.Value(1, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers),
+                Hostile: false, Dot: [], Key: $"parried:{use.SkillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0) }, now));
         return sent;
     }
 
@@ -264,6 +274,22 @@ public sealed partial class InstanceSessionPoe2
     {
         double gap = Math.Max(1, use.Weapon.Range + use.Value(0, "melee_dash_placement_added_range")), far = Distance(from, monster);
         return far <= gap ? from : AttacksPoe2.MoveEnd(from, (monster.X - from.X, monster.Y - from.Y), far - gap, _walkable);
+    }
+
+    private const string MoreByDistance = "base_additional_damage_from_distance_+%_final";
+
+    // "Deals up to {0}% more Damage, based on the distance travelled" (Rake, Tasalio's Charge). The client's dash measures the way from its start on
+    // (0x141f303c0 makes the counter 0x142289bc0 when the stat is there) and works out no damage from it. Inferred: that it grows evenly, as Shield
+    // Charge's here, and is whole at the skill's base_melee_dash_range.
+    private static SkillHit WithDistance(SkillHit hit, (int X, int Y) player)
+    {
+        if (hit.Use is not { DashedFrom: { } from } use || use.Value(0, "base_melee_dash_range") is not (> 0 and var range)) return hit;
+        double more = 1 + use.Value(0, MoreByDistance) / 100.0 * Math.Min(1, Distance(from, player) / range);
+        return more == 1 ? hit : hit with
+        {
+            Minimum = (int)Math.Round(hit.Minimum * more), Maximum = (int)Math.Round(hit.Maximum * more),
+            Use = Weaker(use, more) with { More = use.More * more, DashedFrom = null },
+        };
     }
 
     // How far round the aimed cell a dash whose target is dead looks for another (0x14132e5c0).
@@ -299,7 +325,7 @@ public sealed partial class InstanceSessionPoe2
         if (set != 0 || use.Culls is not { } chain || chain.At == now || chain.Done >= use.Value(0, CullDashes)) return;
         var from = Walk.Cell(now);
         int range = DashRange(use.Gem);
-        int next = Enumerable.Range(0, _monsters.Count).Where(i => i != culled && MonsterAlive(i) && InCullRange(i) && Distance(from, MonsterCell(i, now)) <= range)
+        int next = Enumerable.Range(0, _monsters.Count).Where(i => i != culled && !_swingMeets.Contains(i) && MonsterAlive(i) && InCullRange(i) && Distance(from, MonsterCell(i, now)) <= range)
             .OrderBy(i => Distance(from, MonsterCell(i, now))).DefaultIfEmpty(-1).First();
         // "Other Cullable targets in range": a bell of Hollow Focus is one, the nearer goes first.
         var bell = _standing.Where(o => o.Spectral && Distance(from, o.Cell) <= range).MinBy(o => Distance(from, o.Cell));
@@ -309,7 +335,7 @@ public sealed partial class InstanceSessionPoe2
         var (min, max) = use.Damage(0);
         var cell = bell?.Cell ?? MonsterCell(next, now);
         double at = now + Math.Max(0.05, use.Seconds);
-        _skillHits.Add(new(at, cell, bell is null ? next : null, StrikeRadius + AreaSlack, true, min, max, 0, DashEnd(from, cell, use), range, Use: use, Set: 0));
+        _skillHits.Add(new(at, cell, bell is null ? next : null, StrikeRadius + StrikeSlack, true, min, max, 0, DashEnd(from, cell, use), range, Use: use, Set: 0));
         _attackFreeAt = Math.Max(_attackFreeAt, at);
     }
 
@@ -325,28 +351,34 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Parry ----
 
-    private int _afterParry;   // percent, for the next projectile attack
+    // Percent, for the next projectile attack and the next melee attack.
+    private int _afterParry, _meleeAfterParry;
 
     private int TakeAfterParry(Poe2Gems.Gem gem)
     {
-        if (_afterParry == 0 || !gem.Effect.Is("Attack") || !gem.Effect.Is("Projectile")) return 0;
-        int increase = _afterParry;
-        _afterParry = 0;
+        if (!gem.Effect.Is("Attack")) return 0;
+        int increase = 0;
+        if (gem.Effect.Is("Projectile")) (increase, _afterParry) = (_afterParry, 0);
+        if (gem.Effect.Is("Melee")) (increase, _meleeAfterParry) = (increase + _meleeAfterParry, 0);
         return increase;
     }
 
     // is_active_blocking: the raised shield, not a parry (ours).
-    private bool ActiveBlocking => _block is not null && !Parrying;
+    internal bool ActiveBlocking => _block is not null && !Parrying;
 
-    private bool Parrying => _block is { Effect: { } effect } && effect.Id.StartsWith("Parry", StringComparison.Ordinal);
+    internal bool Parrying => _block is { Effect: { } effect } && effect.Id.StartsWith("Parry", StringComparison.Ordinal);
 
     // "Block and retaliate against an enemy Hit, leaving them off balance and inflicting the Parried Debuff": the blow back at a
-    // monster that struck from near. A shot is only blocked: the client's dash at a shooter is not ported.
+    // monster that struck from near, and at all others in its sweep: it is an area ("a quick sweep"), the damage pattern of the clip the client ends
+    // the channel with (PerfectParryEnd), as wide as the skill's area makes it, at that clip's contact. It goes towards the one parried, who is struck
+    // wherever he stands (both inferred). A shot is only blocked: the client dashes at an enemy only from Ready Stance (is_readied without
+    // parry_cant_dash, build 27643583 0x141efec60, 0x141efebb0), and that is not ported.
     private void StrikeBackFromParry(int monster, bool near, double now)
     {
         LastParry = now;
         // "Successfully Parrying a Melee Hit grants {0}% increased damage to your next Projectile Attack": till it is used.
         if (near) _afterParry = S(CombatStatsLocked(now), "parry_successfully_parrying_melee_attack_gives_damage_+%_to_your_next_ranged_attack");
+        else _meleeAfterParry = S(CombatStatsLocked(now), "parry_successfully_parrying_projectile_gives_damage_+%_to_your_next_melee_attack");
         // "Infinite Parry Range" (0x1427f3240): the blow back reaches a shooter too.
         near |= Poe2PassiveStats.Enabled && S(PassiveStatBag(), "infinite_active_block_distance") != 0;
         if (!near || BlockingGem is not { } gem || gem.At(BlockingSkillLevel)?.Combat is not { } combat) return;
@@ -359,6 +391,19 @@ public sealed partial class InstanceSessionPoe2
         var use = WithPlayerDamage(new AttackUse(Poe2StartingSkills.BlockingSkillId, gem, combat, weapon, BlockingModifiers(), false), now, hand);
         var (min, max) = use.Damage(0);
         int stun = combat.Hits is [var hit, ..] && !StunIsFreeze(use.FlagsOf(0), now) ? hit.Stun : 0;
-        Schedule(now, t => MonsterAlive(monster) ? HitMonster(monster, min, max, stun, Walk.Cell(t), melee: true, t, use, 0) : []);
+        double seconds = combat.AttackTimeMs / 1000.0;
+        string clip = gem.Effect.Id + "|end";
+        int range = weapon.Range + use.Value(0, "melee_strike_bonus_attack_distance");
+        double area = use.Modifiers.RadiusMultiplierPlus(S(CombatStatsLocked(now), "parry_area_of_effect_+%"));
+        Schedule(now + PlayerContact(clip, use.SkillId, seconds, 0), t =>
+        {
+            var (from, foe) = (Walk.Cell(t), MonsterCell(monster, t));
+            // The clip has two patterns, a quarter circle and a strip ahead: whom one struck the other leaves out (the set of the action's +0x760, 0x141efe930).
+            var (patterns, gap) = PlayerClips.Swing(ClassRow.ObjectType, clip, MainHand?.Stance, OffHand?.Stance, seconds);
+            if (patterns is null) Poe2AnimationClips.NoteGap($"player {ClassRow.ObjectType} {clip} swing", gap!);
+            PlayerSwing? swing = patterns is null || foe == from ? null : new(patterns, range, (foe.X - from.X, foe.Y - from.Y), area);
+            return Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && (i == monster || swing is not null && Swings(swing, from, i, t))).ToList()
+                .SelectMany(i => HitMonster(i, min, max, stun, from, melee: true, t, use, 0)).ToList();
+        });
     }
 }

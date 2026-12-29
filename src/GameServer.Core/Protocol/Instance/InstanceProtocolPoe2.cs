@@ -161,7 +161,7 @@ public static class InstanceProtocolPoe2
     /// reason's text (0x1411d3150): the message's own, else the BackendErrors row of code - 1 (0x1411ce070). Only this code,
     /// the one after the table's last (738 rows in 1.0, 742 in 1.0.1: 0x140148513), has no text, and then nothing is shown. A connection that just closes gets code 0xf,
     /// "An unexpected disconnection occurred." (0x142509557). 0.5.5 compares with 0x2d2 (0x14101d6aa).</summary>
-    public static ushort NoDisconnectReason => Poe2Build.Is101 ? (ushort)0x2e7 : Poe2Build.Is100 ? (ushort)0x2e3 : (ushort)0x2d2;
+    public static ushort NoDisconnectReason => (ushort)0x2e7;
 
     /// <summary>S→C <see cref="DisconnectId"/>: u8 route, u16 code (a BackendErrors row + 1), the text to show in its place.</summary>
     public static byte[] Disconnect(ushort code, string text = "") =>
@@ -191,7 +191,16 @@ public static class InstanceProtocolPoe2
     /// 0x2f4 every 33 ms draws the area and the player.
     /// </summary>
     /// <remarks>1.0.0 (wire 0x318, reader 0x142169f80) has a compact number after the id; Game_POE2_FRAME_VALUE sets it.</remarks>
-    public static byte[] FrameEnd() => Poe2Build.Is100 ? [FrameEndId >> 8, FrameEndId & 0xff, FrameValue] : [FrameEndId >> 8, FrameEndId & 0xff];
+    public static byte[] FrameEnd() => [FrameEndId >> 8, FrameEndId & 0xff, FrameValue];
+
+    /// <summary>The same with the frame's number, which on the official server grows by one with every frame of an area (28 Dec, 1.0.1, 194,971 frames). The
+    /// client keeps it for the frame it plays (0x14252e190, world +0x6d8) and some fifteen of its places ask whether it has grown since they last ran.</summary>
+    public static byte[] FrameEnd(uint number)
+    {
+        var w = new LoginWriter().U16(FrameEndId);
+        InstanceProtocol.CompactUInt(w, number);
+        return w.ToArray();
+    }
 
     private static readonly byte FrameValue = byte.TryParse(Environment.GetEnvironmentVariable("Game_POE2_FRAME_VALUE"), out byte v) ? v : (byte)1;
 
@@ -241,7 +250,11 @@ public static class InstanceProtocolPoe2
     /// <summary>Enter area with the personal stash's tabs in each entry's first list and the Merchant's tabs in its second
     /// (<see cref="InstanceStashPoe2.TradeTabs"/>): the entry's handler 0x1420fd140 copies the first list to the stash
     /// manager's kind-0 list (+0x3b10) and the second to its kind-2 list (+0x3b40), then runs 0x1420fb8c0 on the latter.</summary>
-    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, IReadOnlyList<InstanceStash.Tab> trade, params uint[] localPlayerIds)
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, IReadOnlyList<InstanceStash.Tab> trade, params uint[] localPlayerIds) =>
+        EnterArea(stash, trade, InstanceSessionPoe2.FirstTalismanForms, localPlayerIds);
+
+    /// <summary>The same with the form chosen for each weapon set's talisman.</summary>
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, IReadOnlyList<InstanceStash.Tab> trade, byte[] forms, params uint[] localPlayerIds)
     {
         var w = new LoginWriter().U16(EnterAreaId).U8(0);
         InstanceProtocol.CompactUInt(w, 0);
@@ -254,7 +267,7 @@ public static class InstanceProtocolPoe2
         }
         w.U8((byte)localPlayerIds.Length);
         for (int i = 0; i < localPlayerIds.Length; i++)
-            w.U32(localPlayerIds[i]).U8(checked((byte)i)).U8(1).U8(0).Bytes([0, 1, 2]).U16(0);
+            w.U32(localPlayerIds[i]).U8(checked((byte)i)).U8(1).U8(0).Bytes(forms).U16(0);
         return w.ToArray();
     }
 
@@ -268,11 +281,18 @@ public static class InstanceProtocolPoe2
     public const ushort RemoveObjectId = 0x2fa;
 
     /// <summary>S→C 0x2fa (world group, read 0x141f4b800: the object header only): PoE1's remove object 0x2bb.</summary>
-    public static byte[] RemoveObject(uint entityId) => new LoginWriter().U16(RemoveObjectId).U32(entityId).U32(0).U8(0).U16(0).ToArray();
+    /// <summary>Objects are made and removed after the client's frame has updated all others (cause 0xffffffff in the object header). Recorded on the official
+    /// server, 28 Dec 2026, 1.0.1: 4,415 of 4,415 creations and 15,930 of 15,930 removals. Off (Game_POE2_OBJECTS_AT_END=0): before the frame's first update (0).
+    /// What is said of a new object has to wait like it: InstanceSessionPoe2.NewObjects.cs.</summary>
+    public static bool ObjectsAtEnd { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_OBJECTS_AT_END") != "0";
+
+    private static uint ObjectCause => ObjectsAtEnd ? uint.MaxValue : 0;
+
+    public static byte[] RemoveObject(uint entityId) => new LoginWriter().U16(RemoveObjectId).U32(entityId).U32(ObjectCause).U8(0).U16(0).ToArray();
 
     public static byte[] CreateObject(uint entityId, uint objectType, ReadOnlySpan<byte> blob)
     {
-        var w = new LoginWriter().U16(CreateObjectId).U32(entityId).U32(0).U8(0).U16(0).U32(objectType);
+        var w = new LoginWriter().U16(CreateObjectId).U32(entityId).U32(ObjectCause).U8(0).U16(0).U32(objectType);
         InstanceProtocol.CompactUInt(w, (uint)blob.Length);
         return w.Bytes(blob).ToArray();
     }

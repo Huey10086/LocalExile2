@@ -109,8 +109,6 @@ public sealed partial class InstanceSessionPoe2
             if (onto >= 0) foreach (var (id, v) in TargetGains(onto, spell: true, now)) Add(id, v);
         }
         // Before 1.0; there it is the calculator's own, with using_mana_flask, whatever its text ("during any Flask Effect") says.
-        if (!Poe2Build.Is100 && _recoveries.Any(r => r is { Pool: InstanceCombatPoe2.ManaPool, Start: not null }))
-            Add("spell_damage_+%", t.GetValueOrDefault("spell_damage_+%_during_mana_flask_effect"));
         return _offences.Of(t);
     }
 

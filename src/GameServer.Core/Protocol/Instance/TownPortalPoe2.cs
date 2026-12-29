@@ -119,11 +119,10 @@ public sealed record PortalObjectPoe2(int GridX, int GridY, byte PortalType = Po
         w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0);       // Positioned (the PoE2 17 bytes)
         // BaseEvents and Functions: no data. StateMachine: the shared states, no timers, each a compact value and u8 0x02
         // (kept).
-        int[] states = Poe2Build.Is100 ? [PortalType, -1, 0, 1, Look, 0] : [1, PortalType, -1, 0];
-        if (Poe2Build.Is100) w.U8(0);    // Animated: the type's portal2.ao
+        int[] states = [PortalType, -1, 0, 1, Look, 0];
+        w.U8(0);    // Animated: the type's portal2.ao
         w.U8((byte)states.Length).U8(0);
         foreach (int v in states) w.CompactI(v).U8(0x02);
-        if (!Poe2Build.Is100) w.U8(0);   // Animated
         w.U8(PortalType);   // Portal
         w.U8((byte)(Transition & 0x7f));   // Transitionable
         w.U8(0x02);         // MinimapIcon: shown

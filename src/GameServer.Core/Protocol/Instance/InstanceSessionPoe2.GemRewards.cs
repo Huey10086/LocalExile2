@@ -12,23 +12,25 @@ public sealed partial class InstanceSessionPoe2
     /// the source and its rarity, the item, its count, rarity and item level.</summary>
     public Action<string>? DropLog { get; set; }
 
-    // The gem or other item a monster or a chest gives this character once: until it has picked one up, and not while one lies here.
-    // `with` comes beside it and has no flag of its own.
-    private (Item Item, string Flag)? GemReward(string source, int itemLevel, out Item? with)
+    // The gem and the other items a monster or a chest gives this character once: until it has picked one up, and not while one lies here.
+    // One without a flag comes beside the one before it.
+    private List<(Item Item, string? Flag)> GemRewards(string source, int itemLevel)
     {
-        with = null;
-        if (MapRun is null && Poe2GemRewards.Items.FirstOrDefault(r => r.Area == _area?.Id && r.Source.Equals(source, StringComparison.OrdinalIgnoreCase)) is { } other)
+        List<(Item, string?)> given = [];
+        if (MapRun is not null) return given;
+        foreach (var other in Poe2GemRewards.Items.Where(r => r.Area == _area?.Id && r.Source.Equals(source, StringComparison.OrdinalIgnoreCase)))
         {
-            if (TwinLives(other)) return null;
+            if (TwinLives(other) || other.Recorded && !Poe2GemRewards.Recorded) continue;
             if (_questFlags.Contains(other.Flag) || _gemRewards.ContainsValue(other.Flag)
-                || Poe2GemRewards.Roll(other, _itemTypes, _modTable, other.Item == Poe2GemRewards.DjinnBarya ? _area!.Level : itemLevel, _random) is not { } item) return null;
-            if (other.With is not null) with = Poe2GemRewards.Roll(other with { Item = other.With, OneOf = null, Classes = null }, _itemTypes, _modTable, itemLevel, _random);
-            return (item, other.Flag);
+                || Poe2GemRewards.Roll(other, _itemTypes, _modTable, other.OfArea || other.Item == Poe2GemRewards.DjinnBarya ? _area!.Level : itemLevel, _random) is not { } item) continue;
+            given.Add((item, other.Flag));
+            if (other.With is not null && Poe2GemRewards.Roll(other with { Item = other.With, OneOf = null, Classes = null }, _itemTypes, _modTable, itemLevel, _random) is { } with) given.Add((with, null));
         }
-        if (MapRun is not null || Poe2GemRewards.Of(_area?.Id, source) is not { } reward) return null;
-        if (_questFlags.Contains(reward.Flag) || _gemRewards.ContainsValue(reward.Flag)) return null;
-        return _gemTable.UncutFor(reward.Kind, reward.Tier) is { } uncut && _itemTypes.TryGetValue(uncut.Id, out var type)
-            ? (Poe2Items.Create(type), reward.Flag) : null;
+        if (Poe2GemRewards.Of(_area?.Id, source) is not { } reward) return given;
+        if (_questFlags.Contains(reward.Flag) || _gemRewards.ContainsValue(reward.Flag)) return given;
+        if (_gemTable.UncutFor(reward.Kind, reward.Tier) is { } uncut && _itemTypes.TryGetValue(uncut.Id, out var type))
+            given.Add((Poe2Items.Create(type), reward.Flag));
+        return given;
     }
 
     private bool TwinLives(Poe2GemRewards.ItemReward reward) =>

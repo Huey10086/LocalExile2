@@ -38,19 +38,16 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="RadiusCells">The radius in grid cells (1 to 255).</param>
 /// <param name="Seconds">The time left (seconds; infinity: until removed).</param>
 /// <param name="Model">The .ao Animated loads, or null.</param>
-/// <param name="Grows">How much the radius grows, in percent of it a second and at most (1.0 only).</param>
+/// <param name="Grows">How much the radius grows, in percent of it a second and at most.</param>
 public sealed record GroundEffectObjectPoe2(int GridX, int GridY, ushort EffectRow, double RadiusCells, float Seconds,
     string? Model = null, ushort Team = 0, (int PerSecond, int Most) Grows = default)
 {
     public const string TypePath = "Metadata/Effects/Spells/ground_effects/VisibleServerGroundEffect";
 
-    public static readonly string[] Components = Poe2Build.Is100
-        ? ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs", "Stats"]
-        : ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs"];
+    public static readonly string[] Components = ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs", "Stats"];
 
-    /// <summary>GroundEffect's flags: bit 0 the radius byte follows; the other is the one the constructor sets (0.5.5's
-    /// bit 6, 1.0's bit 8).</summary>
-    public const ushort RadiusFlag = 0x01, GrowthFlag = 0x10, DefaultFlag = 0x40, DefaultFlag100 = 0x100;
+    /// <summary>GroundEffect's flags: bit 0 the radius byte follows; the other is the one the constructor sets.</summary>
+    public const ushort RadiusFlag = 0x01, GrowthFlag = 0x10, DefaultFlag = 0x100;
 
     public byte RadiusByte => (byte)Math.Clamp((int)Math.Round(RadiusCells), 1, 255);
 
@@ -66,9 +63,8 @@ public sealed record GroundEffectObjectPoe2(int GridX, int GridY, ushort EffectR
     void WriteGroundEffect(BlobWriter w)
     {
         w.U16(EffectRow);
-        bool grows = Poe2Build.Is100 && Grows is { PerSecond: > 0, Most: > 0 };
-        if (Poe2Build.Is100) w.U16((ushort)(RadiusFlag | DefaultFlag100 | (grows ? GrowthFlag : 0))).F32(Seconds).F32(1);    // the time runs at its own rate
-        else w.U8(RadiusFlag | DefaultFlag).F32(Seconds);
+        bool grows = Grows is { PerSecond: > 0, Most: > 0 };
+        w.U16((ushort)(RadiusFlag | DefaultFlag | (grows ? GrowthFlag : 0))).F32(Seconds).F32(1);    // the time runs at its own rate
         w.U8(RadiusByte);
         if (grows) w.I32(Grows.PerSecond).I32(Grows.Most).F32(0);
         w.U8(0).F32(0);     // Animated is there: the animation and its start time

@@ -48,6 +48,8 @@ public sealed partial class InstanceSessionPoe2
         return EffectOf(off, offHand: true) is not null ? off : Poe2Equipment.MainRow(_weaponSet);
     }
 
+    private Item? BlockingItem => Equipment[BlockingRow()].Items.FirstOrDefault()?.Item;
+
     /// <summary>The gems of the skills that an item grants by its base or an implicit, not by a modifier, each at the level the item gives it.
     /// A blade that parries in the off hand only has Parry here too.</summary>
     internal IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> OwnSkillGems(Item item, Poe2Items.ItemType type)
@@ -132,7 +134,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Whether the action of a held channel was cut, so that its next repeat gets a new one.
     private bool HeldChannelCut(string key, uint skillId) =>
-        key == "CyclonePlayer" ? _spin is null : _block is null && RaisesBlock(key);
+        IsCyclone(key) ? _spin is null : _block is null && RaisesBlock(key);
 
     private static bool RaisesBlock(string key) => key == "RunicReprievePlayer" || Blocks.Implicits.Any(b => b.Effect == key);
 

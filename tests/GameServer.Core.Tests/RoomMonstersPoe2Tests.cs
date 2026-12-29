@@ -142,11 +142,11 @@ public class RoomMonstersPoe2Tests
         Assert.Null(s.ComesAfter);      // in the world from the start
     }
 
-    const string PigSpawner = Poe2RoomSpawners.ExplodingPigSpawner, ScarabSpawner = Poe2RoomSpawners.SmallScarabSpawner;
+    const string ScarabSpawner = Poe2RoomSpawners.SmallScarabSpawner;
 
-    // The client's TableMonsterSpawners, rows 114 and 23. Its data names no monster for the Tomb of the Consort's.
+    // The client's TableMonsterSpawners, row 23. Ogham Village's burning pigs are of Pigs, not of these. Its data names no monster for the Tomb of the Consort's.
     [Theory]
-    [InlineData(PigSpawner, Poe2RoomSpawners.ExplodingPig, 1)]
+    [InlineData(Poe2RoomSpawners.PigSpawner, null, 0)]
     [InlineData(ScarabSpawner, Poe2RoomSpawners.SmallScarab, 2)]
     [InlineData("Metadata/Terrain/Gallows/Act1/1_9/Objects/TombWallSpawner", null, 0)]
     [InlineData("Metadata/Terrain/Gallows/Act1/1_9/Objects/TombWallCoffin", null, 0)]
@@ -155,17 +155,14 @@ public class RoomMonstersPoe2Tests
         var made = Poe2RoomSpawners.In([new(spawner, null, null, 700, 400, 1.5f), new(spawner, null, null, 800, 400, 0), new(spawner, null, null, 900, 500, 0)]);
 
         Assert.Equal([.. new[] { (700, 400, 1.5f), (800, 400, 0f), (900, 500, 0f) }.SelectMany(c => Enumerable.Repeat(c, each))], made.Select(s => (s.Monster.X, s.Monster.Y, s.Monster.Rotation)));
-        Assert.All(made, s => Assert.Equal((variety, spawner == PigSpawner ? 70 : 30, true), (s.Monster.Type, s.RisesAt, s.ComesAfter is not null)));
+        Assert.All(made, s => Assert.Equal((variety, 30, true), (s.Monster.Type, s.RisesAt, s.ComesAfter is not null)));
     }
-
-    const uint PigWalk = 0x105;
 
     static Poe2Monster[] InSpawners(string spawner, params int[] at)
     {
         var made = Poe2RoomSpawners.In(at.Select(x => new Poe2Areas.PlacedObject(spawner, null, null, x, 200, 0)));
         return [.. Poe2RoomSpawners.Waiting(made, made.Select(s => new Poe2Monster(s.Monster.Type, 260, 3, new MonsterObjectPoe2(s.Monster.X, s.Monster.Y, 20, MonsterObjectPoe2.BaseComponents),
-            new Poe2Monsters.Variety(s.Monster.Type, 260, MonsterObjectPoe2.BaseComponents, null, AttackSpeed: 1000, MaximumAttackDistance: 4, MovementSpeed: 7, MaxAgroRange: 135), null, new Poe2Monsters.Attack(5, 5, 1000, 4, 21391, 26777))
-            { Kit = new MonsterKit(s.Monster.Type, false, null, false, false, 0, [], [], [], null, null) { WalksOut = (PigWalk, 800) } }))];
+            new Poe2Monsters.Variety(s.Monster.Type, 260, MonsterObjectPoe2.BaseComponents, null, AttackSpeed: 1000, MaximumAttackDistance: 4, MovementSpeed: 7, MaxAgroRange: 135), null, new Poe2Monsters.Attack(5, 5, 1000, 4, 21391, 26777))))];
     }
 
     static (InstanceSessionPoe2 Session, List<byte[]> Entered) EnterAt(int x, IReadOnlyList<Poe2Monster> monsters)
@@ -188,7 +185,6 @@ public class RoomMonstersPoe2Tests
 
     // She stands 25 cells from the first spawner and far from the two others.
     [Theory]
-    [InlineData(PigSpawner, 1)]
     [InlineData(ScarabSpawner, 2)]
     public void A_spawners_monster_is_not_in_the_world_until_she_is_near_and_comes_out_once(string spawner, int each)
     {
@@ -208,45 +204,31 @@ public class RoomMonstersPoe2Tests
         }
     }
 
-    // Recorded on the official server on 2026-12-28: one came at 69 cells, five spawners at 124 cells or more brought none.
-    [Theory]
-    [InlineData(69, true)]
-    [InlineData(124, false)]
-    public void A_boar_comes_from_as_far_as_the_recorded_one(int cells, bool comes)
-    {
-        var (session, _) = EnterAt(200, InSpawners(PigSpawner, 200 + cells));
-        Assert.Equal(comes ? 1 : 0, Times(Play(session, 0, 1), InstanceProtocolPoe2.CreateObjectId, 0).Count);
-    }
-
-    [Fact]
-    public void A_boar_walks_out_by_the_skill_its_row_names()
-    {
-        var (session, _) = EnterAt(200, InSpawners(PigSpawner, 225));
-        List<byte[]> first = [];
-        for (double t = 0; t < 2 && first.Count == 0; t += 0.05) first = [.. session.Tick(t)];
-
-        int created = first.FindIndex(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceProtocolPoe2.CreateObjectId);
-        int walks = first.FindIndex(m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(First, 225, 200, 225, 200, PigWalk, InstanceSessionPoe2.MonsterActionFlags, sequence: 0xffff)));
-        Assert.True(created >= 0 && walks > created, $"created {created}, walks out {walks}");
-    }
-
     // Row 23: 0.75 s, then 0.25 to 1.25 s more; by the Emerge of their own .ot.
     [Fact]
     public void A_spawners_two_scarabs_come_one_after_the_other()
     {
-        var (session, _) = EnterAt(200, InSpawners(ScarabSpawner, 225));
+        // (Their own sizes, monster-varieties-later.json: one without a body is in nobody's way.)
+        var (session, _) = EnterAt(200, [.. InSpawners(ScarabSpawner, 225).Select(m => m with { Variety = m.Variety! with { ObjectSize = 2, SecondarySize = 3 } })]);
         double near = 0;
-        var sent = Play(session, 0, 5);
+        // Both cells as the second comes: later a walk knows only the leg it is on.
+        List<(double T, byte[] M)> sent = [];
+        ((int X, int Y) First, (int X, int Y) Second)? cells = null;
+        for (double t = 0; t < 5; t += 0.05)
+        {
+            sent.AddRange(session.Tick(t).Select(m => (t, m)));
+            if (cells is null && session.HasEmerged(0) && session.HasEmerged(1)) cells = (session.MonsterCell(0, t), session.MonsterCell(1, t));
+        }
         var (one, two) = (Assert.Single(Times(sent, InstanceProtocolPoe2.CreateObjectId, 0)), Assert.Single(Times(sent, InstanceProtocolPoe2.CreateObjectId, 1)));
 
         Assert.InRange(one - near, 0.75, 0.75 + InstanceSessionPoe2.DecisionSeconds + 0.1);
         Assert.InRange(two - one, 0.2, 1.25 + InstanceSessionPoe2.DecisionSeconds + 0.1);
-        Assert.NotEqual(session.MonsterCell(0, one), session.MonsterCell(1, two));
+        Assert.NotNull(cells);
+        Assert.False(Poe2Bodies.Blocks(cells.Value.Second, 3, new(cells.Value.First.X, cells.Value.First.Y, 3)), $"{cells}");      // not inside the first
         Assert.Equal(2, sent.Count(x => x.M.AsSpan().IndexOf(Convert.FromHexString("20004101")) >= 0));
     }
 
     [Theory]
-    [InlineData(PigSpawner, 1)]
     [InlineData(ScarabSpawner, 2)]
     public void One_killed_stays_dead_on_the_next_entry_and_one_that_waited_waits_again(string spawner, int each)
     {
@@ -272,7 +254,7 @@ public class RoomMonstersPoe2Tests
     [Fact]
     public void Resurrect_puts_a_killed_one_back_into_its_spawner()
     {
-        var (session, _) = EnterAt(200, InSpawners(PigSpawner, 225));
+        var (session, _) = EnterAt(200, InSpawners(ScarabSpawner, 225));
         _ = Play(session, 0, 2);
         _ = session.DamageMonsterQuietly(0, 1000, 2).ToList();
         typeof(InstanceSessionPoe2).GetField("_playerLife", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(session, 0);
@@ -285,11 +267,6 @@ public class RoomMonstersPoe2Tests
     }
 
     [Fact]
-    public void A_boar_without_its_skill_is_left_out_and_a_level_without_spawners_has_none()
-    {
-        var boar = Poe2RoomSpawners.In([new(PigSpawner, null, null, 225, 200, 0)]);
-
-        Assert.Empty(Poe2RoomSpawners.Waiting(boar, [new Poe2Monster(Poe2RoomSpawners.ExplodingPig, 260, 3, new MonsterObjectPoe2(225, 200, 20, MonsterObjectPoe2.BaseComponents), null, null, null)]));
-        Assert.Empty(Poe2RoomSpawners.In([new(Cannibal, null, null, 2, 2, 0), new(PigSpawner + "2", null, null, 3, 3, 0)]));
-    }
+    public void A_level_without_spawners_has_none() =>
+        Assert.Empty(Poe2RoomSpawners.In([new(Cannibal, null, null, 2, 2, 0), new(ScarabSpawner + "2", null, null, 3, 3, 0)]));
 }

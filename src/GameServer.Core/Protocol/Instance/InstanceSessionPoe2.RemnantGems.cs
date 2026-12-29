@@ -20,6 +20,11 @@ public sealed partial class InstanceSessionPoe2
         return _manaOverflows ? _maximumMana * 3 / 2 : _maximumMana;
     }
 
+    // Its second quality: more of the player's own mana regeneration while it is on.
+    private IEnumerable<byte[]> ManaRemnantStats(double now) =>
+        _playerLife > 0 && StatsWhileOn(ManaRemnantsEffect)?.GetValueOrDefault("mana_remnants_global_mana_regeneration_rate_granted_+%") is > 0 and var rate
+            ? GiveSpiritStats(ManaRemnantsEffect, now, ("mana_regeneration_rate_+%", 0x7d, rate)) : GiveSpiritStats(ManaRemnantsEffect, now);
+
     private void LeaveManaRemnant(int i, double now)
     {
         if (StatsWhileOn(ManaRemnantsEffect) is not { } stats || SocketedSkill(ManaRemnantsEffect) is not uint skill) return;

@@ -37,7 +37,75 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>How long the run-out lasts and how far it goes, from the walking speed to a stop: 1.1 s and 23 to 25 cells on two
     /// recordings of the real 1.0.1 game (2026-12-25).</summary>
-    public const double SprintCoastSeconds = 1.1, SprintCoastCells = 23;
+    public static double SprintCoastSeconds => RunoutAsRecorded ? 31 * FrameMs / 1000.0 : 1.1;
+    public static double SprintCoastCells => RunoutAsRecorded ? 20 : 23;
+
+    /// <summary>The run-out as recorded (env <c>Game_POE2_RUNOUT_AS_RECORDED</c>; on unless "0"): 1.02 s and 20 cells, and a direction pressed in it is
+    /// echoed at once with the cell she is on (38 run-outs on the official server, 28 Dec, 1.0.1; the client's own in the lab, 32, are the same at
+    /// another walking speed). Before: the numbers above, and the echo only at its end.</summary>
+    public static bool RunoutAsRecorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RUNOUT_AS_RECORDED") != "0";
+
+    /// <summary>
+    /// The sprint told as the official server tells it (env <c>Game_POE2_SPRINT_TOLD_WHOLE</c>; on unless "0"). Recorded on the official
+    /// server, 28 Dec, 1.0.1, 64 sprints: with is_sprinting, in one frame, the buffs minimum_sprint_period, post_dodge_roll_sprint and
+    /// sprint_heavy_stunnable and the stats of <see cref="SprintFlags"/>, must_sprint and all_hits_stun_you among them; as the roll ends the
+    /// speed, and the first two buffs again, the least time now with 0.1 s to run; and <see cref="SprintLeastAfterRollTold"/> after the roll
+    /// must_sprint goes off. Before, must_sprint was never told and all_hits_stun_you came alone in the middle of the sprint.
+    /// </summary>
+    public static bool SprintToldWhole { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPRINT_TOLD_WHOLE") != "0";
+
+    /// <summary>How long after the roll's end must_sprint goes off: 5 frames (0.658 s after the sprint's start, which is 0.493 s before the
+    /// roll's end; medians of 69 and 66, recorded on the official server, 28 Dec, 1.0.1).</summary>
+    public const double SprintLeastAfterRollTold = 5 * FrameMs / 1000.0;
+
+    /// <summary>What <c>minimum_sprint_period</c> has to run when it is told again at the roll's end: Character.ot
+    /// dodge_roll_sprint_minimum_time_ms, and the recorded message's number.</summary>
+    private const double LeastSprintBuffSeconds = 0.1;
+
+    private const string LeastSprintBuff = "minimum_sprint_period", SprintBuff = "post_dodge_roll_sprint", SprintFallBuff = "sprint_heavy_stunnable";
+
+    /// <summary>Told as 1 from the sprint's start to its end beside is_sprinting and the turn limit: sprint_blend_time_override_ms,
+    /// virtual_skill_ignore_namelocking_dynamically, have_sprinted_recently, get_sprinting_benefits.</summary>
+    public static readonly uint[] SprintFlags = [0x563du, 0x5dabu, 0x6a1bu, 0x6ed5u];
+
+    /// <summary>virtual_effective_sprint_movement_speed_+%: told with the speed.</summary>
+    public static uint EffectiveSprintSpeedStat => 0x6ed7u;
+
+    private bool TellsSprintWhole => SprintToldWhole && RealSprint;
+    private bool _sprintToldWhole, _mustSprint;      // how the sprint under way was told, and whether the client has must_sprint
+    private double SprintLeastAfterRoll => _sprintToldWhole ? SprintLeastAfterRollTold : WasdSprintLeastAfterRoll;
+
+    // Recorded without a source, and in its place when it is there already.
+    private IEnumerable<byte[]> TellBuff(string buff, double now, double seconds = double.PositiveInfinity) =>
+        ApplyBuff(PlayerId, buff, seconds, now, inPlace: true, sourceless: true);
+
+    // The buffs of the sprint's start; the stats go with them.
+    private IEnumerable<byte[]> TellSprintBuffs(double now)
+    {
+        _sprintToldWhole = _mustSprint = TellsSprintWhole;
+        if (!_sprintToldWhole) return [];
+        _allHitsStunShown = SprintCanFell(now);
+        return [.. TellBuff(LeastSprintBuff, now), .. TellBuff(SprintBuff, now),
+            .. _allHitsStunShown ? TellBuff(SprintFallBuff, now) : []];
+    }
+
+    // At the roll's end: the same two buffs again, in their places. The least time ends with must_sprint, not at its own 0.1 s.
+    private IEnumerable<byte[]> TellSprintBuffsAgain(double now, double leastEnds)
+    {
+        if (!_sprintToldWhole) return [];
+        List<byte[]> sent = [.. TellBuff(SprintBuff, now)];
+        if (!_mustSprint) return sent;
+        sent.AddRange(TellBuff(LeastSprintBuff, now, LeastSprintBuffSeconds));
+        if (Buffs.Find(LeastSprintBuff) is { } def && _buffs.TryGetValue((PlayerId, def.Row), out var state)) state.Ends = leastEnds + 1;
+        return sent;
+    }
+
+    private IEnumerable<byte[]> EndMustSprint(double now)
+    {
+        if (!_mustSprint) return [];
+        _mustSprint = false;
+        return [.. HideBuff(PlayerId, LeastSprintBuff, now), .. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.MustSprintKey, 0)])];
+    }
 
     // Whether the client is told of the key and makes the sprint itself. A client that has named no input mode gets the stats alone.
     private bool RealSprint => MovesByDirection || ClicksToMove;
@@ -87,7 +155,7 @@ public sealed partial class InstanceSessionPoe2
         (_sprintRollBegan, _sprintRollSeconds) = (rolledAt, rollSeconds);
         (_sprintTurns, _sprintFast, _sprintHeldOn, _sprintLetGo) = (!RealSprint, !RealSprint, RealSprint, false);
         // A hit fells him once the least time is over.
-        if (RealSprint) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + WasdSprintLeastAfterRoll);
+        if (RealSprint) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + SprintLeastAfterRoll);
     }
 
     // The next step of the sprint's stats, and the end of its least time.
@@ -99,12 +167,14 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<byte[]> sent = [];
         if ((turns, fast) != (_sprintTurns, _sprintFast))
         {
+            bool faster = fast && !_sprintFast;
             (_sprintTurns, _sprintFast) = (turns, fast);
-            sent = [.. SheetUpdate(SprintStats(true))];
+            sent = [.. SheetUpdate(SprintStats(true)), .. faster ? TellSprintBuffsAgain(now, ends + SprintLeastAfterRoll) : []];
         }
-        if (_sprintHeldOn && now >= ends + WasdSprintLeastAfterRoll)
+        if (_sprintHeldOn && now >= ends + SprintLeastAfterRoll)
         {
             _sprintHeldOn = false;
+            sent = [.. sent, .. EndMustSprint(now)];
             if (_sprintLetGo) return [.. sent, .. ReleaseSprint(now)];
         }
         return sent;
@@ -164,8 +234,10 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? MoveDuringCoast(InstanceMovementPoe2.DirectionMove move, double now)
     {
         if (_coast is not { } c || now >= c.Start + SprintCoastSeconds) return null;
-        // The client's own cell corrects the estimate.
-        if (move.X != 0 || move.Y != 0)
+        // As recorded both sides count the run-out from the key and the client's cell changes nothing: in the lab (29 Dec) it ran out in 6 of 6 tries
+        // with another direction pressed at once, 0.96 s and 20 cells, while the guard below had the server turn off at once, up to 57 cells away.
+        // Without the recorded run-out the client's own cell corrects the estimate.
+        if (!RunoutAsRecorded && (move.X != 0 || move.Y != 0))
         {
             // Held back only when the client's cells show it running on since its last message: to wait without the run-out
             // locks the player in place (live 2026-12-25). That 0.4 of the way due is enough is ours.
@@ -183,8 +255,9 @@ public sealed partial class InstanceSessionPoe2
         var at = CoastCell(c, now);
         CoastTo(at, c.Start + SprintCoastSeconds, now);
         Walk.Turn(move.Dx, move.Dy, now);
-        _coastMove = move.IsStop ? null : move;
-        return move.IsStop ? [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, 0, 0, at.X, at.Y, move.Flag != 0)] : [];
+        _coastMove = move.IsStop || RunoutAsRecorded ? null : move;
+        return RunoutAsRecorded ? [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, at.X, at.Y, move.Flag != 0)]
+            : move.IsStop ? [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, 0, 0, at.X, at.Y, move.Flag != 0)] : [];
     }
 
     // The walk estimate along the run-out, first thing in each message and frame.

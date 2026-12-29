@@ -191,11 +191,11 @@ public static class Poe2Travel
     /// <summary>The scene the client enters an area in (S→C 0x1e's <see cref="Protocol.Instance.AreaInstancePoe2.MiniQuestState"/>):
     /// <see cref="RevealScene"/> in the caravan town while its side ramp is open, else 0. 0x1e goes out before the level is
     /// generated, so this takes the ramp's blockers from their types (<paramref name="types"/>, quest-objects.json) instead
-    /// of the placed objects; the town has one of each. 1.0 only: 0.5.5's field was not read.</summary>
+    /// of the placed objects; the town has one of each.</summary>
     public static byte EntryScene(Poe2Areas.Area? area, IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types,
         IReadOnlySet<string> flags)
     {
-        if (!Protocol.Poe2Build.Is100 || !Enabled || !Poe2QuestBlocking.Enabled || area is null || area.Id != Current?.Town) return 0;
+        if (!Enabled || !Poe2QuestBlocking.Enabled || area is null || area.Id != Current?.Town) return 0;
         var ramp = types.Values.Where(t => t is { ClientMade: true, Blocking: not null } && t.Id.StartsWith(TownObjects, StringComparison.OrdinalIgnoreCase))
             .Select(t => new Poe2QuestBlocking.Held(t.Id, 0, 0, t.Blocking!)).ToList();
         return SideRampOpen(ramp, flags) ? RevealScene : (byte)0;

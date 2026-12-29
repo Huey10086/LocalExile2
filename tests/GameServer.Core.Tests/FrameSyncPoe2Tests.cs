@@ -61,6 +61,25 @@ public sealed class FrameSyncPoe2Tests
         Assert.Empty(clock.Flush(0.04, []));
     }
 
+    // As the official server: no length told, one numbered end a beat, and what is sent between two beats belongs to the frame under way.
+    [Fact]
+    public void Whole_frames_are_numbered_and_never_split()
+    {
+        var clock = new Poe2FrameClock(10, whole: true, before: 15);
+        byte[] answer = [0x01, 0xc8, 0xaa];
+        Assert.Equal([InstanceProtocolPoe2.FrameEnd(16)], clock.End(10.0326));      // a timer that ran a little early
+        Assert.Equal([answer], clock.Flush(10.05, [answer]));
+        Assert.Empty(clock.Mark(10.05));
+        Assert.Equal(10.033, clock.WorldEnd, 9);
+        Assert.Equal([InstanceProtocolPoe2.FrameEnd(17)], clock.End(10.071));       // late: its place in time stays
+        Assert.Equal(10.066, clock.WorldEnd, 9);
+        Assert.Equal(10.099, clock.NextBeat(10.071), 9);
+        // A stall of three beats: their ends one behind the other.
+        Assert.Equal([InstanceProtocolPoe2.FrameEnd(18), InstanceProtocolPoe2.FrameEnd(19), InstanceProtocolPoe2.FrameEnd(20)], clock.End(10.17));
+        Assert.Equal(20u, clock.Number);
+        Assert.Equal("02F48080", Convert.ToHexString(InstanceProtocolPoe2.FrameEnd(128)));
+    }
+
     // An arrow's release sends nothing, but the client makes the arrow when it plays the frame with the clip's contact in it.
     [Fact]
     public void A_release_ends_the_frame_it_lies_in()
@@ -165,6 +184,7 @@ public sealed class FrameSyncPoe2Tests
         {
             PlayerClips = Poe2PlayerClips.Parse(Clips),
             QueuePlayerActions = true,
+            CostOverTime = false,       // its end is due at the release too: InputAnswersPoe2Tests
         };
         session.Handle(AreaGenerated, 0);
         var releases = new List<double>();

@@ -4,17 +4,12 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// The strikes whose next use is another one (Ice Strike, Tempest Flurry), and the attacks that consume a shock or the Power
-/// Charges. The clips of such a strike are a `then` chain (Poe2AnimationClips.ThenFirstPart): a use that follows the
-/// last one without another animation between them plays the next part, any other the first. The part's index names the stat
+/// Charges. The clips of such a strike are a `then` chain, whose next part is the client's (ClipPart). The part's index names the stat
 /// set (0x141c18430: the last part <c>statset_index_for_final_animation_combo_index</c>, before it the second's to the
 /// sixth's), whose <c>supplementary_stat_container_attack_speed_+%_final</c> slows it.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How late (seconds) a use may come after the last one's end and still be the next of its sequence (ours: the
-    /// way of a message; the client itself plays its idle in between when none is queued).</summary>
-    public const double ComboSlack = 0.15;
-
     private static readonly string[] ComboSetStats = ["", "second", "third", "fourth", "fifth", "sixth"];
 
     // The last use of a strike with a sequence: its skill, which part it was and when it ends.
@@ -24,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The part of its sequence the last such strike was (0 the first).</summary>
     public int ComboPart => _comboStrike?.Part ?? 0;
 
-    private (int Part, int Set, bool Again, bool Final)? NextComboStrike(AttackUse use, double swing, bool walked)
+    private (int Part, int Set, bool Again, bool Final)? NextComboStrike(AttackUse use, double swing, double now)
     {
         int? final = use.Own(0, "statset_index_for_final_animation_combo_index");
         // Shadow Assault names its last strike by its number alone.
@@ -32,11 +27,11 @@ public sealed partial class InstanceSessionPoe2
         if (_usedReadied && ReadiedSet(use.Gem.Effect) > 0) { _comboStrike = null; return null; }   // from Ready Stance: the final strike at once
         int parts = PlayerClips.Parts(ClassRow.ObjectType, use.Gem.Effect.Id, MainHand?.Stance, OffHand?.Stance);
         if (parts < 2) { _comboStrike = null; return null; }
-        var last = !walked && _comboStrike is { } had && had.Skill == use.SkillId && swing <= had.End + ComboSlack ? _comboStrike : null;
+        var last = _comboStrike is { } had && had.Skill == use.SkillId && swing < had.End + Poe2AnimationClips.ChainSeconds ? _comboStrike : null;
         // "Final Strikes can be performed twice in succession" (0x14221260f): the last part once more, before the first follows it.
         bool again = !_finalAgain && last is { } l && l.Part == parts - 1 && use.Modifiers.Stat(Poe2PassiveStats.FinalStrikeAgain) != 0;
         // The final one with Finality, too: Strikes skip to it.
-        int part = again || Finality(swing) || use.Ambushing && use.Has(0, SkipsWhenAmbushing) ? parts - 1 : last is { } before ? (before.Part + 1) % parts : 0;
+        int part = again || Finality(swing) || use.Ambushing && use.Has(0, SkipsWhenAmbushing) ? parts - 1 : ClipPart(use.Gem.Effect.Id, swing, now) ?? 0;
         int set = part == parts - 1 && final is int finale ? finale : part == 0 || part >= ComboSetStats.Length ? 0 : use.Own(0, $"statset_index_for_{ComboSetStats[part]}_animation_combo_index") ?? 0;
         return (part, set < use.Count ? set : 0, again, part == parts - 1);
     }
@@ -149,6 +144,9 @@ public sealed partial class InstanceSessionPoe2
         public List<FragmentFlight> Flights { get; } = flights;
         public List<(int X, int Y)> Cells => [.. Flights.Select(f => f.Cell)];
         public double Until { get; } = until;
+        public double Wider { get; init; } = 1;     // the factor of the nodes on its radius
+        public HashSet<int>? Struck { get; init; }  // whom one of those fired together has damaged, when they go off one by one
+        public HashSet<int>? StruckAgain { get; init; }     // the same of their second detonation
     }
 
     private readonly List<FragmentGroup> _fragments = [];
@@ -163,18 +161,7 @@ public sealed partial class InstanceSessionPoe2
     private void TriggerFragments(AttackUse by, (int X, int Y) centre, double now)
     {
         if (!HitDebuffs || by.Gem.Effect.Id != "EscapeShotPlayer" || _gemTable.Triggered("EscapeShotIceFragmentPlayer") is not { } gem
-            || GemOf(by.SkillId) is not { } own || gem.At(own.Level)?.Combat is not { } level) return;
-        var modifiers = by.Modifiers;
-        if (modifiers.Stat("skill_fragment_max_firing_distance_override") == 0 && SupportsOf(own.Slot).Any(x => x.Gem.Effect.Id == "SupportScatteredFragmentsPlayer"))
-        {
-            var child = SupportsPoe2.Modifiers(gem, SupportsOf(own.Slot), SkillPlayerStats());
-            modifiers = modifiers.Copy();
-            modifiers.ProjectileSpeedMore = child.ProjectileSpeedMore;
-            foreach (var (key, value) in child.Stats)
-                if (key.StartsWith("skill_fragment_", StringComparison.Ordinal) || key.StartsWith("support_scattered_fragments_", StringComparison.Ordinal)
-                    || key == "skill_fragments_use_normal_distribution") modifiers.Stats[key] = value;
-        }
-        var use = WithPlayerDamage(new AttackUse(by.SkillId, gem, InstanceGemsPoe2.Supported(level, modifiers), by.Weapon, modifiers, false) { Hand = by.Hand, Sequence = by.Sequence }, now);
+            || GemOf(by.SkillId) is not { } own || gem.At(own.Level)?.Combat is not { } level || TriggeredUse(by.SkillId, gem, now) is not { } use) return;     // with the supports that take it
         var stats = gem.Effect.Sets![0].Stats;
         int count = stats["base_number_of_projectiles"] + (level.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_number_of_projectiles") ?? 0);
         ScatterFragments(use, count, centre, now);
@@ -188,9 +175,9 @@ public sealed partial class InstanceSessionPoe2
         return (least, Math.Max(least, most));
     }
 
-    // Scattered Fragments. The stat set asks for normal spread, and gives a speed variation in addition to
-    // the projectile speed multiplier. The angular deviation (two deviations to a sector edge), use of the
-    // projectile clone roll and horizontal flight time are inferred. The original fuse still limits the wait.
+    // Where and when they come down that the client does not draw itself (InstanceSessionPoe2.FragmentPlaces.cs): how far is the client's
+    // rule (FragmentFlies). Only Scattered Fragments gives a speed variation, and only its fragments take time to land: that time and the
+    // variation's roll for each one are inferred. The fuse counts from the use.
     private IEnumerable<FragmentFlight> FragmentFlights(string effect, ushort sequence, int speedMore, SkillModifiers mods,
         (int X, int Y) centre, int count, int least, int most, Random random, double now, (double Facing, double Half)? cone = null)
     {
@@ -198,25 +185,35 @@ public sealed partial class InstanceSessionPoe2
         if (sequence == NoActionSequence) sequence = _clientSequence;
         double speed = variation != 0 && Poe2Spells.ProjectileSpeeds.TryGetValue(effect, out var units)
             ? units / UnitsPerCell * (1 + speedMore / 100.0) * SpeedFactor(mods) : 0;
-        var normal = mods.Stat("skill_fragments_use_normal_distribution") == 0 ? null
-            : new Poe2Projectiles.NormalDraw(new Poe2TinyMt(sequence, 0, 0, 0, PlayerId, 0, 1, 0), 0.5f, 0.25f);
         for (int k = 0; k < count; k++)
         {
-            double turn = normal is null ? random.NextDouble() : Math.Clamp(normal.Within(), 0, 1);
-            double angle = cone is { } c ? c.Facing + (turn * 2 - 1) * c.Half : (k + turn) * Math.Tau / count;
-            double far = least + random.NextDouble() * (most - least);
-            double seconds = speed > 0 ? far / (speed * SpeedVariation(variation, sequence, (byte)(k + 2), PlayerId)) : 0;
+            double angle = cone is { } c ? c.Facing + (random.NextDouble() * 2 - 1) * c.Half : (k + random.NextDouble()) * Math.Tau / count;
+            double far = FragmentFlies(mods, least, most, random);
+            double seconds = speed > 0 ? Math.Abs(far) / (speed * SpeedVariation(variation, sequence, (byte)(k + 2), PlayerId)) : 0;
             yield return new(((int)Math.Round(centre.X + far * Math.Cos(angle)), (int)Math.Round(centre.Y + far * Math.Sin(angle))), now + seconds);
         }
     }
 
     private void ScatterFragments(AttackUse use, int count, (int X, int Y) centre, double now)
     {
-        var (least, most) = FragmentRange(use.Modifiers, use.Value(0, "skill_fragment_min_firing_distance"), use.Value(0, "skill_fragment_max_firing_distance"));
-        var flights = FragmentFlights(use.Gem.Effect.Id, use.Sequence, use.Value(0, "active_skill_projectile_speed_+%_final"),
-            use.Modifiers, centre, count, least, most, DebuffRandom, now);
-        var group = new FragmentGroup(use, [.. flights], now + FuseMs(use.Modifiers, use.Value(0, "base_skill_detonation_time"),
-            Poe2PassiveStats.Enabled ? S(PassiveStatBag(), "fragment_skill_detonation_time_+%") : 0) / 1000.0);   // combined_skill_detonation_time_+% of a Fragment skill
+        count = FragmentsFired(use.Gem, count, now);
+        double fuse = FuseMs(use.Modifiers, use.Value(0, "base_skill_detonation_time"),
+            Poe2PassiveStats.Enabled ? S(PassiveStatBag(), "fragment_skill_detonation_time_+%") : 0) / 1000.0;   // combined_skill_detonation_time_+% of a Fragment skill
+        double wider = FragmentWider(use.Gem, use.Modifiers, fuse);
+        if (ShowFragments(use.SkillId, use.Gem, use.Modifiers, id => use.Value(0, id), centre, count, SetRadius(use, 0), now) is { } shown)
+        {
+            HashSet<int> first = [], second = [];
+            foreach (var (cell, late) in shown)
+            {
+                var one = new FragmentGroup(use, [new(cell, now)], now + fuse + late) { Wider = wider, Struck = first, StruckAgain = second };
+                _fragments.Add(one);
+                Schedule(one.Until, t => DetonateFragments(one, t));
+            }
+            return;
+        }
+        var flights = FragmentFlights(use.Gem.Effect.Id, use.Sequence, use.Value(0, "active_skill_projectile_speed_+%_final"), use.Modifiers, centre, count,
+            use.Value(0, "skill_fragment_min_firing_distance"), use.Value(0, "skill_fragment_max_firing_distance"), DebuffRandom, now);
+        var group = new FragmentGroup(use, [.. flights], now + fuse) { Wider = wider };
         _fragments.Add(group);
         Schedule(group.Until, t => DetonateFragments(group, t));
     }
@@ -250,16 +247,20 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var m in HitMonster(i, min, max, 0, cell, melee: false, now, use, 0)) yield return m;
     }
 
-    private IEnumerable<byte[]> DetonateFragments(FragmentGroup group, double now)
+    private IEnumerable<byte[]> DetonateFragments(FragmentGroup group, double now, bool second = false, bool pulled = false)
     {
-        if (!_fragments.Remove(group)) yield break;
-        double radius = SetRadius(group.Use, 0) + AreaSlack;
-        var cells = group.Cells;
+        if (!second)
+        {
+            if (!_fragments.Remove(group) && !pulled) yield break;
+            if (DetonateAgain(group.Use.Gem, group.Cells) is { Count: > 0 } again)
+                Schedule(now + SecondBlastSeconds, t => DetonateFragments(new(group.Use, [.. again.Select(c => new FragmentFlight(c, t))], t) { Wider = group.Wider, Struck = group.StruckAgain }, t, second: true));
+        }
+        double radius = SetRadius(group.Use, 0) * group.Wider + AreaSlack;
         var (min, max) = group.Use.Damage(0);
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (_monsterLife[i] <= 0) continue;
-            if (cells.Where(c => InArea(i, c, radius, now)).Select(c => ((int X, int Y)?)c).FirstOrDefault() is not { } from) continue;
+            if (group.Cells.Where(c => InArea(i, c, radius, now)).Select(c => ((int X, int Y)?)c).FirstOrDefault() is not { } from || group.Struck?.Add(i) == false) continue;
             foreach (var m in HitMonster(i, min, max, 0, from, melee: false, now, group.Use, 0)) yield return m;
         }
     }

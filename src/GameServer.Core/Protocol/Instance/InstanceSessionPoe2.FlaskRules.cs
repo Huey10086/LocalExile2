@@ -175,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    private static readonly (string Stat, PlayerAilmentPoe2 Ailment)[] CuredByManaFlask =
+    internal static readonly (string Stat, PlayerAilmentPoe2 Ailment)[] CuredByManaFlask =
         [("remove_ignite_on_mana_flask_use", PlayerAilmentPoe2.Ignite), ("remove_shock_on_mana_flask_use", PlayerAilmentPoe2.Shock), ("remove_chill_on_mana_flask_use", PlayerAilmentPoe2.Chill)],
         CuredByLifeFlask = [("remove_bleed_on_life_flask_use", PlayerAilmentPoe2.Bleed), ("remove_poison_on_life_flask_use", PlayerAilmentPoe2.Poison)];
 
@@ -194,13 +194,14 @@ public sealed partial class InstanceSessionPoe2
 
     // Adds `amountOf(kind, local)` charges to every flask and charm (fractions kept by cell): 0xde per item that gained a
     // whole charge.
-    private List<byte[]> AddFlaskCharges(Func<Poe2FlaskRules.Kind, Dictionary<string, int>, double> amountOf, int below = int.MaxValue)
+    private List<byte[]> AddFlaskCharges(Func<Poe2FlaskRules.Kind, Dictionary<string, int>, double> amountOf, int below = int.MaxValue, (int X, int Y)? only = null)
     {
         var sent = new List<byte[]>();
         foreach (var entry in _flasks.Items.ToList())
         {
             if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) continue;
             var cell = (entry.X, entry.Y);
+            if (only is { } one && cell != one) continue;
             var local = LocalFlaskStats(entry.Item, type);
             int max = Poe2FlaskRules.UseOf(flask, entry.Item.Quality, local, null).MaxCharges;
             if (entry.Item.Charges >= max) { _flaskChargeFraction.Remove(cell); continue; }
@@ -218,15 +219,25 @@ public sealed partial class InstanceSessionPoe2
 
     // A kill's charges for the flasks and charms: the monster's (Poe2FlaskRules) times the gain modifiers, and a flask's
     // own chance of one more.
-    private List<byte[]> FlaskChargesOnKill(MonsterRarity rarity, Dictionary<string, int> stats, Dictionary<string, int> killingSkill) =>
+    private List<byte[]> FlaskChargesOnKill(MonsterRarity rarity, Dictionary<string, int> stats, Dictionary<string, int> killingSkill, string? variety = null) =>
         AddFlaskCharges((kind, local) =>
-            (kind == Poe2FlaskRules.Kind.Charm ? Poe2FlaskRules.CharmChargesOnKill(rarity) : Poe2FlaskRules.FlaskChargesOnKill(rarity))
+            (kind == Poe2FlaskRules.Kind.Charm ? Poe2FlaskRules.CharmChargesOnKill(rarity) : Poe2FlaskRules.FlaskChargesOfKill(rarity, variety))
                 * Poe2FlaskRules.ChargeGainFactor(kind, local, stats, killingSkill)
             + (Roll(local.GetValueOrDefault("local_%_chance_to_gain_flask_charge_on_kill")) ? 1 : 0));
+
+    // For the lab's record only: "lab-flask <cell of the belt> <charges>" when a flask's or charm's charges have changed, whatever changed them.
+    private readonly Dictionary<int, int> _tracedCharges = [];
+    private void TraceFlaskCharges()
+    {
+        if (MonsterTrace is null) return;
+        foreach (var e in _flasks.Items)
+            if (_tracedCharges.GetValueOrDefault(e.X, -1) != e.Item.Charges) MonsterTrace($"lab-flask {e.X} {_tracedCharges[e.X] = e.Item.Charges}");
+    }
 
     // Each tick (from FlaskTick): the per-minute generation, the death and stun watch (ChargeSources.cs).
     private IEnumerable<byte[]> FlaskRulesTick(double now)
     {
+        TraceFlaskCharges();
         foreach (var m in ChargeSourcesTick(now)) yield return m;
         // Generation is worked out once a second (the stats are read then).
         if (double.IsNaN(_flaskGenerationFrom) || _pausedAt is not null || _playerLife <= 0) { _flaskGenerationFrom = now; yield break; }
@@ -240,10 +251,16 @@ public sealed partial class InstanceSessionPoe2
             if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is { Flask: { } f } t)
             {
                 stats ??= PlayerStatBag();
-                if (Poe2FlaskRules.ChargesPerMinute(Poe2FlaskRules.KindOf(f), LocalFlaskStats(entry.Item, t), stats) > 0 || S(stats, ChargesBelowTen) > 0) { any = true; break; }
+                if (Poe2FlaskRules.ChargesPerMinute(Poe2FlaskRules.KindOf(f), LocalFlaskStats(entry.Item, t), stats) > 0 || S(stats, ChargesBelowTen) > 0 || Poe2FlaskRules.AnyFlaskOne && S(stats, Poe2FlaskRules.AnyFlask) > 0) { any = true; break; }
             }
         if (!any) yield break;
         foreach (var m in ManaFlasksBelowTen(minutes, stats!)) yield return m;
+        if (Poe2FlaskRules.AnyFlaskOne && ChargeRandom.NextDouble() < S(stats!, Poe2FlaskRules.AnyFlask) * minutes)
+        {
+            var flasks = _flasks.Items.Where(e => _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is { Flask: { } f } && Poe2FlaskRules.KindOf(f) != Poe2FlaskRules.Kind.Charm).ToList();
+            if (flasks.Count > 0 && flasks[ChargeRandom.Next(flasks.Count)] is var drawn)
+                foreach (var m in AddFlaskCharges((kind, local) => Poe2FlaskRules.ChargeGainFactor(kind, local, stats), only: (drawn.X, drawn.Y))) yield return m;
+        }
         foreach (var m in AddFlaskCharges((kind, local) =>
             Poe2FlaskRules.ChargesPerMinute(kind, local, stats) * minutes * Poe2FlaskRules.ChargeGainFactor(kind, local, stats)))
             yield return m;
@@ -337,16 +354,16 @@ public sealed partial class InstanceSessionPoe2
     /// (wave 92, InstanceSessionPoe2.PlayerAilments.cs) takes it off and adds its messages to <paramref name="sent"/>.</summary>
     partial void CleansePlayerAilment(PlayerAilmentPoe2 ailment, double now, List<byte[]> sent);
 
-    private IEnumerable<byte[]> PlayerAilmentNow(PlayerAilmentPoe2 ailment, double now)
+    private IEnumerable<byte[]> PlayerAilmentNow(PlayerAilmentPoe2 ailment, double now, int? cause = null)
     {
         PreventAilment(ailment, now);
         MonsterTrace?.Invoke(FormattableString.Invariant($"lab-ailment {now:0.00} {ailment}"));
-        return TriggerCharms(Poe2FlaskRules.TriggerOf(ailment), now, null, ailment);
+        return TriggerCharms(Poe2FlaskRules.TriggerOf(ailment), now, null, ailment, cause: cause);
     }
 
     // Every charm in the flask bar whose trigger this is, with the charges and its effect not on, is used.
     private List<byte[]> TriggerCharms(Poe2FlaskRules.CharmTrigger trigger, double now, Dictionary<string, int>? stats,
-        PlayerAilmentPoe2? ailment = null, (int X, int Y)? only = null, bool gratis = false)
+        PlayerAilmentPoe2? ailment = null, (int X, int Y)? only = null, bool gratis = false, int? cause = null)
     {
         var sent = new List<byte[]>();
         if (!CharmTriggers || trigger == Poe2FlaskRules.CharmTrigger.None && only is null || _playerLife <= 0) return sent;
@@ -392,7 +409,11 @@ public sealed partial class InstanceSessionPoe2
                     if (ailment == immune) CleansePlayerAilment(immune, now, sent);
                 }
             }
-            if (!kept) sent.AddRange(PassOnCharges(use.PerUse, charm: true, stats));
+            if (!kept)
+            {
+                sent.AddRange(PassOnCharges(use.PerUse, charm: true, stats));
+                EnergyOfCharm(use.PerUse, cause ?? _charmCause, now);
+            }
             _charmUsedAt = now;
             sent.AddRange(CharmOnUse(local, stats, now));
             sent.AddRange(UniqueCharmUsed(local, stats, use.CharmSeconds, now));

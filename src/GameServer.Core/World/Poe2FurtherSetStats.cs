@@ -29,7 +29,7 @@ public static class Poe2FurtherSetStats
         && sets[set].Stats.Keys.Any(stat => sets[0].Stats.ContainsKey(stat) && !sets[set].Ignores.Contains(stat));
 
     /// <summary>The client's key of a stat a further set names; null for one of no set.</summary>
-    public static uint? KeyOf(string stat) => Poe2StatSetKeys100.ByName.TryGetValue(stat, out uint key) ? Protocol.Poe2Build.Stat(key) : null;
+    public static uint? KeyOf(string stat) => Poe2StatSetKeys100.ByName.TryGetValue(stat, out uint key) ? key : null;
 
     // The finals of one base stat, by that stat. The flags' calculators (0x1427900e0, 0x142790be0, 0x1427902b0, 0x1427b60b0,
     // 0x1427b6800) also read what only a player's own stats have. A buff's and a ground's duration (0x1427334b0, 0x142730610)
@@ -68,7 +68,7 @@ public static class Poe2FurtherSetStats
         IReadOnlyList<(uint Key, int Value)>? main, Func<string, int> supports, SkillModifiers modifiers,
         Func<IReadOnlyDictionary<string, int>, IReadOnlyCollection<string>, IReadOnlyList<(uint Key, int Value)>> projectiles)
     {
-        if (!Enabled || !Protocol.Poe2Build.Is100 || effect.Sets is not { Count: > 1 } sets) return null;
+        if (!Enabled || effect.Sets is not { Count: > 1 } sets) return null;
         var sent = new Dictionary<uint, int>();
         foreach (var (key, value) in main ?? []) sent[key] = value;
         var mainProjectiles = projectiles(effect.StatsOf(level, 0), effect.FlagsOf(0));

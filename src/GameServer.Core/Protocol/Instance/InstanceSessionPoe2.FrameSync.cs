@@ -30,10 +30,40 @@ public sealed partial class InstanceSessionPoe2
     /// <see cref="PreciseFramesDefault"/>.</summary>
     public static bool PlayerDueDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_DUE") != "0";
 
+    /// <summary>Whether what the client sends waits for the next beat and is answered there, directly before the frame's end, and the player's due work
+    /// runs there too (env <c>Game_POE2_ANSWERS_IN_BEAT</c>, on unless "0": each answer at once in a frame of its own, 1 ms long). Recorded on the official
+    /// server, 28 Dec, 1.0.1: 9,810 echoes of a start, a turn or a stop and 1,974 actions, all directly before a frame's end, and 30.1 frames a second.
+    /// The client walks one frame on after a stop: there 33 ms, in a frame of its own 1 ms, a cell less than the server counts
+    /// (<see cref="GameServer.Core.World.DirectionWalk.StopOnTheBeat"/>).</summary>
+    public static bool AnswersInBeat { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ANSWERS_IN_BEAT") != "0";
+
+    /// <summary><see cref="Answer"/> for a message that has waited for the beat: its answers go into the frame the beat ends.</summary>
+    public IReadOnlyList<byte[]> AnswerInBeat(ReadOnlySpan<byte> message, double now)
+    {
+        lock (_lock)
+        {
+            _onBeat = true;
+            try { return Answer(message, now); }
+            finally { _onBeat = false; }
+        }
+    }
+
     /// <summary>Whether the Gateway also ends the client's frame at a release that sends nothing (<see cref="ReleasesBy"/>,
     /// <see cref="Poe2FrameClock.Mark"/>; env <c>Game_POE2_RELEASE_FRAMES</c>, off unless "1": that the client else makes its projectile
     /// late is inferred, and the lab has not compared the two).</summary>
     public static bool ReleaseFrames { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RELEASE_FRAMES") == "1";
+
+    /// <summary>Whether the player's arrows start their flight on the beat after they leave her hand and meet what they meet on beats, as the client makes and
+    /// moves them (env <c>Game_POE2_ARROWS_ON_BEATS</c>, on unless "0": at their own time). Recorded on the official server, 28 Dec, 1.0.1: 633 hits came 11 ms
+    /// (-7 to 26, the width of one beat) after the drawn arrow's touch; ours 28 ms before it (-37 to -12, seen in the client, 29 Dec). That the server's
+    /// beats are the reason is inferred from that width.</summary>
+    public static bool ArrowsOnBeats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ARROWS_ON_BEATS") != "0";
+
+    // What the client has played of an action by the time the server sends it (ArrowsOnBeats). One sent on a beat (a press that waited for the last to end) goes into the frame that beat
+    // ends, and the client plays that whole frame with it; one of a key press gets a frame of its own. Seen in our client (29 Dec, 1.0.1), 173 arrows: it draws
+    // none before the frame end at which the lengths of the frames, the action's own counted, reach the release, and all but two 10 to 30 ms after it: for one
+    // that waited a beat before the server's time.
+    private double PlayedAhead(double now) => ArrowsOnBeats && (_onBeat || WholeFrames) && FramesReach is not null ? Math.Clamp(now - FrameBegins(), 0, FrameMs / 1000.0) : 0;
 
     // Set while the player's own work runs: what it schedules is the player's (Scheduled.Player).
     private bool _playerWork;
@@ -57,7 +87,7 @@ public sealed partial class InstanceSessionPoe2
             now = GameTime(now);
             double due = double.PositiveInfinity;
             void Take(double t) { if (t < due) due = t; }
-            if (_heldBack.Count > 0) Take(_heldUntil - _pausedSeconds);   // what waits behind an action's start (InstanceSessionPoe2.NamedTargets.cs)
+            if (_heldBack.Count > 0) Take(now);   // what waits behind an action's start (InstanceSessionPoe2.NamedTargets.cs)
             foreach (var s in _scheduled) if (s.Player) Take(s.At);
             if (_attack is { } a) Take(a.Hit);
             foreach (var f in _flying) Take(f.Hit);
@@ -65,10 +95,13 @@ public sealed partial class InstanceSessionPoe2
             foreach (var h in _skillHits) Take(h.At);
             foreach (var h in _areaHits) Take(h.At);
             if (_slamTravel is { } slam) Take(slam.Landed ? slam.End : slam.Contact);
-            foreach (var p in _skillProjectiles) Take(p.Release > now || p.FromPlayer ? p.Release : FlightDueAt(p) ?? double.PositiveInfinity);
+            foreach (var p in _skillProjectiles)
+                Take(p.Release > now || p.FromPlayer ? p.Release : ArrowsOnBeats ? double.PositiveInfinity : FlightDueAt(p) ?? double.PositiveInfinity);
             // The held skill's next action at the end of the last (HeldTick); a stun or a roll holding it ends on the beat.
             if (_held is not null && _attackFreeAt > now) Take(_attackFreeAt);
+            if (_held is { } hold && SwapFreeAt(hold.SkillId) is { } swaps && FrameAfter(swaps) > now) Take(FrameAfter(swaps));
             if (QueueDueAt(now) is double queued) Take(queued);
+            if (_manaRun is { } run) Take(run.End);
             return double.IsFinite(due) ? due + _pausedSeconds : null;
         }
     }
@@ -108,7 +141,8 @@ public sealed partial class InstanceSessionPoe2
         var open = ShotOpen(p.CollisionRadius);
         for (double along = p.Flown + FlightStep; along < p.Flown + span; along += FlightStep)
         {
-            double t = p.Release + along / p.CellsPerSecond, x = p.X + p.Ux * along, y = p.Y + p.Uy * along;
+            double t = p.Release + along / p.CellsPerSecond;
+            var (x, y) = WayPoint(p, along);
             var cell = ((int)Math.Round(x), (int)Math.Round(y));
             if (along >= 1 && open?.Invoke(cell.Item1, cell.Item2) == false) return t + FlightRounding;
             int? size = SizeAt(p, cell, along);
@@ -135,12 +169,14 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_queuedUse is not { } q) return null;
         var times = new List<double> { q.Expires };
+        if (SwapFreeAt(q.Use.SkillId) is { } free) return Math.Min(q.Expires, Math.Max(now, FrameAfter(free)));      // it swaps the weapons first (InstanceSessionPoe2.SkillSets.cs)
         if (_playerAction is { } a)
         {
             times.Add(a.Start + ActionStartLockout);
             times.Add(a.End);
             if (ActionLocks(a) is { } locks) times.AddRange(locks.Select(w => a.Start + w.To + 1e-6));
         }
+        if (SprintHolds(q.Use, q.At) is { } sprint) times.Add(sprint);
         double next = times.Where(t => t > now).DefaultIfEmpty(double.PositiveInfinity).Min();
         return double.IsFinite(next) ? next : null;
     }
@@ -160,12 +196,18 @@ public sealed partial class InstanceSessionPoe2
     /// otherwise and after the player has left.</summary>
     public IReadOnlyList<byte[]> DueTick(double now)
     {
-        lock (_lock) return AfterStarts(Stepping(() => KeepingSheet(() => DueTickLocked(now))), now);
+        lock (_lock)
+        {
+            var sent = AfterStarts(Stepping(() => KeepingSheet(() => DueTickLocked(now))));
+            CallOver(tick: false);
+            return sent;
+        }
     }
 
     private IReadOnlyList<byte[]> DueTickLocked(double now)
     {
         now = GameTime(now);
+        _clock = now;
         observationTime = Math.Max(observationTime, now);
         if (!InWorld || LeavingTo is not null) return [];
         RollTick(now);
@@ -174,6 +216,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(AsPlayer(() => HeldTick(now)));
         sent.AddRange(AsPlayer(() => AttackTick(now)));
         sent.AddRange(ScheduledTick(now, playerOnly: true));
+        LandAimTurn(now);
         sent.AddRange(AsPlayer(() => AreaHitTick(now)));
         sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
         sent.AddRange(StateStatsChanged(now));

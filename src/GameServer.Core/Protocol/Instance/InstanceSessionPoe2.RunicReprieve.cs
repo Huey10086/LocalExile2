@@ -48,7 +48,7 @@ public sealed partial class InstanceSessionPoe2
         bool up = _spiritStats.ContainsKey(RunicReprieve);
         return
         [
-            .. GiveSpiritStats(RunicReprieve, now, ("base_block_%_damage_taken", Poe2Build.Stat(0x2287), BubbleStat("rune_ward_block_%_damage_taken")), ("cannot_recover_ward", Poe2Build.Stat(0x61a9), 1)),
+            .. GiveSpiritStats(RunicReprieve, now, ("base_block_%_damage_taken", 0x2288u, BubbleStat("rune_ward_block_%_damage_taken")), ("cannot_recover_ward", 0x61acu, 1)),
             .. up ? [] : ApplyBuff(PlayerId, WardBubble, double.PositiveInfinity, now, _block!.SkillId),
         ];
     }
@@ -60,7 +60,7 @@ public sealed partial class InstanceSessionPoe2
         return Poe2PassiveStats.Block(s).TakenPercent + (ActiveBlocking && Poe2PassiveStats.Enabled ? S(s, "block_%_damage_taken_while_active_blocking") : 0);
     }
 
-    private int PlayerPools => _playerEnergyShield + _playerMana + _playerLife;
+    internal int PlayerPools => _playerEnergyShield + _playerMana + _playerLife;
 
     // A hit the bubble blocked has taken this much of the pools beside the ward.
     private IEnumerable<byte[]> BubbleLosesWard(int taken, double now)

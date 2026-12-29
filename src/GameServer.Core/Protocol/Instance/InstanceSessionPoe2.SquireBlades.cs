@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Type = BuriedBladesPoe2.Object + "ABC"[_random.Next(3)], By = (m, blade),
         };
-        if (SkillObjectPoe2.Enabled && Poe2Build.Is100)
+        if (SkillObjectPoe2.Enabled)
         {
             (made.Object, var create) = SpawnObject(made.Type, new SkillObjectPoe2(made.Type, cell.X, cell.Y).Blob(), now);
             sent.Add(create);

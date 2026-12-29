@@ -9,11 +9,14 @@ namespace GameServer.Core.Protocol.Instance;
 /// radius beyond the first (at most the cap), and every 15th is a large one (the second stat set), which does not aim at the same
 /// enemy again for two seconds. In another form nothing of it works, but its time goes on; it gains no Glory while it lasts.
 /// <para>Ours, as the client has neither (the meteor's action is of the plain class, vtable 0x1436addb0): that a meteor
-/// aims at a random enemy in the radius, or a random place in it when there is none, and that it hits when its action is sent. Not
-/// here: what the large meteor's own duration (5 s) is for.</para>
+/// aims at a random enemy in the radius, or a random place in it when there is none, and that it hits when its action is sent.
+/// The large one leaves Ignited Ground for its own duration ("Ignited Ground duration is {0} seconds", its description file); inferred: as wide as its impact.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
+    /// <summary>Whether a large meteor leaves Ignited Ground (<c>Game_POE2_CALAMITY_GROUND=0</c>: none).</summary>
+    public static bool CalamityGround { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CALAMITY_GROUND") != "0";
+
     private const string CalamityKey = "walking_calamity", CalamityEffect = "WalkingCalamityPlayer", CalamityMeteor = "WalkingCalamityMeteorPlayer";
     internal const string GloryPerExcessRage = "active_skill_generates_%_of_excess_rage_gained_as_glory";
 
@@ -98,6 +101,9 @@ public sealed partial class InstanceSessionPoe2
             int set = large ? 1 : 0;
             sent.AddRange(ShowTriggered(c.Skill, c.Meteor, at));
             sent.AddRange(AttackArea(use, set, at, SetRadius(use, set), now));
+            if (large && CalamityGround && use.Value(set, "base_skill_effect_duration") is > 0 and var burns)
+                sent.AddRange(AddGround(new("IgnitedGround", 0, at, SetRadius(use, set), burns / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [], Key: $"calamity:{c.Skill}", Limit: int.MaxValue)
+                    { Grows = GroundGrowth(use.Modifiers, 0, 0), Stand = (i, t) => StandInFire(use, set, i, t) }, now));
         }
         if (c.Next < c.Until) Schedule(c.Next, u => MeteorsFall(c, u));
         return sent;

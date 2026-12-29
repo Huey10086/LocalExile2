@@ -15,6 +15,12 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
     /// <summary>Whether the skill has a cooldown at all (a base time above 0).</summary>
     public bool HasCooldown => BaseMs > 0;
 
+    /// <summary>Its supports took the last use: "This can cause the Skill to become unusable if it has no Cooldown uses" (Multitrap).</summary>
+    public bool NoUses { get; init; }
+
+    /// <summary>Whether such a skill is refused (<c>Game_POE2_NO_USES=0</c>: it keeps one use).</summary>
+    public static bool NoUsesRefused { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_NO_USES") != "0";
+
     /// <summary>The base time of one use in seconds.</summary>
     public double BaseSeconds => BaseMs / 1000.0;
 
@@ -23,21 +29,21 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
     public double Rate => Math.Max(0, (100 + RecoveryPercent) / 100.0);
 
     /// <summary>Stats key of <c>base_cooldown_count</c> (Stats row 17276 + 1, build 26744644).</summary>
-    public static uint BaseCooldownCountStat => Poe2Build.Is100 ? Poe2Build.Stat(0x4251u) : 0x437du;
+    public static uint BaseCooldownCountStat => 0x4252u;
 
     /// <summary>Stats key of <c>virtual_total_cooldown_count</c> (row 17277 + 1). The client keeps a cooldown record for a
     /// skill only when its stats have it above 0 (0x141e98f40, 0x141e99040: the stat is read first, then the records at
     /// manager +0x160 are searched).</summary>
-    public static uint TotalCooldownCountStat => Poe2Build.Is100 ? Poe2Build.Stat(0x4252u) : 0x437eu;
+    public static uint TotalCooldownCountStat => 0x4253u;
 
     /// <summary>Stats key of <c>virtual_cooldown_speed_+%</c> (row 3225 + 1): the recovery percentage the client's
     /// consume-a-use 0x141e98600 passes to 0x141e9c070 (unless the skill has skill_cooldown_is_4_seconds or
     /// skill_cooldown_time_override_ms).</summary>
-    public static uint CooldownSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0xc7cu) : 0xc9au;
+    public static uint CooldownSpeedStat => 0xc7du;
 
     /// <summary>Stats key of <c>base_cooldown_speed_+%</c> (row 3224 + 1): the player's own recovery (passives, items),
     /// which reaches the Stats component through the sheet's extra stats.</summary>
-    public static uint BaseCooldownSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0xc7bu) : 0xc99u;
+    public static uint BaseCooldownSpeedStat => 0xc7cu;
 
     // The supports' (and the skill's own) stats the cooldown reads: the flat added time (0x171f base_cooldown_modifier_ms,
     // the client's 0x171e virtual one in 0x141e9bf30), the extra uses (base_added_cooldown_count), the fixed 4 s and the
@@ -64,6 +70,8 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
             : Stat(Override) is > 0 and var o ? o
             : combat?.CooldownMs ?? 0;
         int own = combat?.Uses ?? 0;
+        // One more of the gem's further quality (Concussive Trap); the levels have the uses for themselves.
+        if (InstanceSessionPoe2.QualityGifts) own += skillStats?.GetValueOrDefault("base_cooldown_count") ?? 0;
         if (baseMs <= 0) (baseMs, own) = (supports.AddedCooldownMs, Math.Max(own, supports.AddedCooldownUses));
         if (baseMs <= 0) return None;
         baseMs = Math.Max(0, baseMs + Stat(AddedMs));
@@ -71,12 +79,12 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
         if (playerModifierMs != 0 && baseMs > 0) baseMs = Math.Max(100, baseMs + playerModifierMs);
         if (baseMs <= 0) return None;
         // Second Wind doubles them all, the added ones too (virtual_total_cooldown_count 0x142793cc0).
-        int uses = Math.Max(1, own + Stat(AddedUses) + supports.Stats.GetValueOrDefault(AddedUnlessInstant) + addedUses) * (Stat(DoubleUses) != 0 ? 2 : 1);
+        int added = Stat(AddedUses) + supports.Stats.GetValueOrDefault(AddedUnlessInstant) + addedUses, uses = Math.Max(1, own + added) * (Stat(DoubleUses) != 0 ? 2 : 1);
         // The gem's own, of its quality (the grenades, Emergency Reload), is one more increase.
         double rate = Math.Max(0, 1 + (supports.CooldownRecoveryIncrease + playerRecoveryPercent + (skillStats?.GetValueOrDefault(OwnRecovery) ?? 0)) / 100.0) * supports.CooldownRecoveryMore;
         // The client's percentage is an integer (EDX in 0x141e98600 → 0x141e9c070); bounded so 100 + it cannot overflow.
         int percent = (int)Math.Clamp(Math.Round((rate - 1) * 100, MidpointRounding.AwayFromZero), -100, 1_000_000);
-        return new(baseMs, uses, percent);
+        return new(baseMs, uses, percent) { NoUses = NoUsesRefused && Math.Max(1, own) + added <= 0 };
     }
 
     /// <summary>"Non-Instant Skills with Cooldowns have +{0} Cooldown Use".</summary>
@@ -107,7 +115,30 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
     [
         (BaseCooldownCountStat, Uses), (TotalCooldownCountStat, Uses),
         .. RecoveryPercent != 0 ? new[] { (CooldownSpeedStat, RecoveryPercent) } : [],
+        .. TellsTheTime ? new[] { (HasCooldownStat, 1), (CooldownTimeStat, BaseMs) } : [],
     ];
+
+    /// <summary>1.0.1's <c>virtual_skill_has_cooldown</c> and <c>skill_cooldown_time_ms</c>. That client looks for a skill's cooldown record only with
+    /// the first above 0 (0x1422bb1f0), makes none without both (0x1422bc82d) and takes the time of a use from the second (0x14223cc85), no longer
+    /// from the record's third u32.</summary>
+    public const uint HasCooldownStat = 0x75e6, CooldownTimeStat = 0x25fc;
+
+    /// <summary>Whether they are told: env <c>Game_POE2_COOLDOWN_TIME</c>, on unless "0" (then no skill has a cooldown for the 1.0.1 client).</summary>
+    public static bool TellsTheTime { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_COOLDOWN_TIME") != "0";
+
+    /// <summary>The bypass type of a skill whose cooldown nothing bypasses. Every one of about 11,400 skill records recorded on the official
+    /// server, 28 Dec, 1.0.1, has it.</summary>
+    public const byte NoBypass = 5;
+
+    /// <summary>GrantedEffectsPerLevel CooldownBypassType of a granted effect, by which the client lets a use past the cooldown: 1 while there is a
+    /// removable endurance charge (or Enraged Warcry's Rage), 2 a frenzy charge, <see cref="NoBypass"/> for all others. The client takes it from
+    /// the skill's record alone (1.0.1: +0xec, 0x1422b6e10), and its key press asks it (0x1401df960, 0x14223c180, 0x14223c8e0).</summary>
+    public static byte BypassOf(string? effectId) => effectId is null ? NoBypass : InstanceSessionPoe2.EnduranceBypasses.Contains(effectId) ? (byte)1
+        : effectId == InstanceSessionPoe2.IceTipped ? (byte)2 : NoBypass;
+
+    /// <summary>Whether the records say it: env <c>Game_POE2_COOLDOWN_BYPASS</c>, on unless "0" (then 0, with which the client never sends a use
+    /// past the cooldown).</summary>
+    public static bool TellsTheBypass { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_COOLDOWN_BYPASS") != "0";
 }
 
 /// <summary>
@@ -163,12 +194,13 @@ public sealed class SkillCooldownsPoe2
 
     /// <summary>How many of its uses the skill has at <paramref name="now"/> (all of them without a cooldown).</summary>
     public int UsesLeft(uint skillId, SkillCooldownPoe2 cooldown, double now) =>
-        !cooldown.HasCooldown ? int.MaxValue : Math.Max(0, cooldown.Uses - (Get(skillId, now)?.Entries.Count ?? 0));
+        !cooldown.HasCooldown ? int.MaxValue : cooldown.NoUses ? 0 : Math.Max(0, cooldown.Uses - (Get(skillId, now)?.Entries.Count ?? 0));
 
     /// <summary>Whether the skill can be used at <paramref name="now"/>: no cooldown, a use left, or the next one back
     /// within <see cref="Grace"/>.</summary>
     public bool Ready(uint skillId, SkillCooldownPoe2 cooldown, double now)
     {
+        if (cooldown.NoUses) return false;
         if (!cooldown.HasCooldown || Get(skillId, now) is not { } r || r.Entries.Count < cooldown.Uses) return true;
         // Uses can be fewer than the entries (a support taken out since): every entry beyond the uses must end first.
         if (r.Entries.Count > cooldown.Uses) return false;
@@ -206,7 +238,9 @@ public sealed class SkillCooldownsPoe2
     /// <summary>Gives back the newest spent use (an action the server cancelled before it ran).</summary>
     public void Refund(uint skillId, double now)
     {
-        if (Get(skillId, now) is { Entries.Count: > 0 } r) r.Entries.RemoveAt(r.Entries.Count - 1);
+        if (Get(skillId, now) is not { Entries.Count: > 0 } r) return;
+        r.Entries.RemoveAt(r.Entries.Count - 1);
+        GivenBack.Add(skillId);
     }
 
     /// <summary>When the skill's next use is back, in the session's clock (null: one is free now).</summary>
@@ -229,6 +263,26 @@ public sealed class SkillCooldownsPoe2
         return Math.Max(0, wait - Math.Max(0, now - r.Clock));
     }
 
+    /// <summary>In how many seconds the next spent use is back, though others may be free (0: none is spent; infinite: it stalls). Only looks.</summary>
+    public double PeekNextUseIn(uint skillId, double now)
+    {
+        if (!_records.TryGetValue(skillId, out var r)) return 0;
+        double passed = Math.Max(0, now - r.Clock), wait = 0;
+        foreach (var e in r.Entries)
+            if ((wait += e.Rate <= 0 ? double.PositiveInfinity : e.Remaining / e.Rate) > passed) return wait - passed;
+        return 0;
+    }
+
+    /// <summary>As <see cref="UsesLeft"/>, but only looks: the record keeps its clock.</summary>
+    public int PeekUsesLeft(uint skillId, SkillCooldownPoe2 cooldown, double now)
+    {
+        if (!cooldown.HasCooldown) return int.MaxValue;
+        if (!_records.TryGetValue(skillId, out var r)) return cooldown.Uses;
+        double passed = Math.Max(0, now - r.Clock), wait = 0;
+        int back = r.Entries.TakeWhile(e => e.Rate > 0 && (wait += e.Remaining / e.Rate) <= passed).Count();
+        return Math.Max(0, cooldown.Uses - (r.Entries.Count - back));
+    }
+
     /// <summary>The recovering uses at <paramref name="now"/>, oldest first: remaining and total base seconds, rate
     /// (as the client's entries hold them).</summary>
     public IReadOnlyList<(float Remaining, float Total, float Rate)> Entries(uint skillId, double now) =>
@@ -245,6 +299,19 @@ public sealed class SkillCooldownsPoe2
     /// <summary>Every use back at once (a skill removed, a death's reset).</summary>
     public void Clear(uint? skillId = null)
     {
-        if (skillId is uint id) _records.Remove(id); else _records.Clear();
+        foreach (var (id, r) in _records.Where(r => skillId is null || r.Key == skillId)) GivenBack.AddRange(Enumerable.Repeat(id, r.Entries.Count));
+        if (skillId is uint one) _records.Remove(one); else _records.Clear();
+    }
+
+    /// <summary>The uses given back that the client was not told of yet, a skill once for each.</summary>
+    internal readonly List<uint> GivenBack = [];
+
+    /// <summary>S→C 0x342 on 1.0.1 (reader 0x142481cb0, handler 0x142549321 → 0x142224210): the object header, u8 (not read), u32 count, the skills'
+    /// ids. The client takes the newest spent use of each away, and does nothing for a skill that has none.</summary>
+    public static byte[] UsesGivenBack(uint objectId, IReadOnlyCollection<uint> skills)
+    {
+        var w = new Login.LoginWriter().U16(Poe2WireIds.OwnIds + 0x342).U32(objectId).U32(0).U8(0).U16(0).U8(0).U32((uint)skills.Count);
+        foreach (uint skill in skills) w.U32(skill);
+        return w.ToArray();
     }
 }

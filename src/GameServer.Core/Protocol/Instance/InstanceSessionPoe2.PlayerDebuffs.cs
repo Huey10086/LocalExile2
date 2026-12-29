@@ -72,7 +72,7 @@ public sealed partial class InstanceSessionPoe2
         _playerCurses[buff] = (stats, sourceId, ignoresLimit);
         sent.AddRange(PutOnPlayer(buff, true, seconds, CurseOnPlayer(stats, now), now, sourceId));
         sent.AddRange(ReflectCurse(sourceId, buff, seconds, stats, now));
-        if (!renewed) sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Curse, now));   // the Cleansing Charm, which takes it off again
+        if (!renewed) sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Curse, now, MonsterIndex(sourceId)));   // the Cleansing Charm, which takes it off again
         return sent;
     }
 
@@ -107,7 +107,7 @@ public sealed partial class InstanceSessionPoe2
         seconds /= PlayerDebuffRate(now);
         ForgetCombatStats();
         return [.. ApplyBuff(PlayerId, buff, seconds, now, sourceId: sourceId, values: [.. stats.Select(s => s.Value)]),
-            .. slowed ? PlayerAilmentNow(PlayerAilmentPoe2.Slow, now) : [],     // the Silver Charm, as by a chill
+            .. slowed ? PlayerAilmentNow(PlayerAilmentPoe2.Slow, now, MonsterIndex(sourceId)) : [],     // the Silver Charm, as by a chill
             .. PlayerDebuffsChanged(now)];
     }
 
@@ -137,11 +137,11 @@ public sealed partial class InstanceSessionPoe2
         return PutOnPlayer(BlindBuff, false, seconds, [(BlindAccuracy, -percent), (BlindEvasion, -percent)], now);
     }
 
-    internal IEnumerable<byte[]> MaimPlayer(double now)
+    internal IEnumerable<byte[]> MaimPlayer(double now, uint sourceId = 0)
     {
         var s = CombatStatsLocked(now);
         return _playerLife <= 0 || S(s, "immune_to_maim") != 0 || S(s, "immune_to_maim_while_shapeshifted") != 0 && Shapeshifted ? []
-            : PutOnPlayer(MaimBuff, false, MaimSeconds, [(MaimSpeed, -MaimMovePercent), ("evasion_rating_+%", -MaimEvasionPercent)], now);
+            : PutOnPlayer(MaimBuff, false, MaimSeconds, [(MaimSpeed, -MaimMovePercent), ("evasion_rating_+%", -MaimEvasionPercent)], now, sourceId);
     }
 
     // Under a monster's aura it lasts anyway: a hit's only keeps its own end (HinderAuraTick).
@@ -224,7 +224,7 @@ public sealed partial class InstanceSessionPoe2
         int stacks = 1 - S(s, OverencumberedSpeed) / OverencumberedPercent;
         double seconds = OverencumberedSeconds / Math.Max(0.01, 1 + S(s, "debuff_time_passed_+%") / 100.0);
         _supportBuffs[OverencumberedBuff] = now + seconds;      // SupportBuffsTick ends it
-        return [.. ApplyBuff(PlayerId, OverencumberedBuff, seconds, now, stacks: stacks), .. GiveSpiritStats(OverencumberedBuff, now, (OverencumberedSpeed, Poe2Build.Stat(0x65d1), -OverencumberedPercent * stacks))];
+        return [.. ApplyBuff(PlayerId, OverencumberedBuff, seconds, now, stacks: stacks), .. GiveSpiritStats(OverencumberedBuff, now, (OverencumberedSpeed, 0x65d5u, -OverencumberedPercent * stacks))];
     }
 
     // "The Effect of Chill on you is reversed": as much faster as it would slow. No code of the client reads the stat; the buff's value has the sign.
@@ -285,7 +285,7 @@ public sealed partial class InstanceSessionPoe2
         Schedule(at, contact =>
         {
             if (Casts())
-                Schedule(contact + curse.DelaySeconds, t => Distance(aim, Walk.Cell(t)) <= move.RadiusCells + AreaSlack ? CursePlayer(curse.Buff, curse.Seconds, curse.Stats, t, MonsterId(i)) : []);
+                Schedule(contact + curse.DelaySeconds, t => Distance(aim, Walk.Cell(t)) <= move.RadiusCells + AreaToPlayer ? CursePlayer(curse.Buff, curse.Seconds, curse.Stats, t, MonsterId(i)) : []);
             return [];
         });
     }
@@ -331,7 +331,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         _curseAuras.RemoveAll(a => !MonsterAlive(a.Monster));
         var cell = Walk.Cell(now);
-        var near = _curseAuras.Where(a => Distance(MonsterCell(a.Monster, now), cell) <= a.RadiusCells + AreaSlack).ToList();
+        var near = _curseAuras.Where(a => Distance(MonsterCell(a.Monster, now), cell) <= a.RadiusCells + AreaToPlayer).ToList();
         // One that ran out has left its buff's list already (ApplyBuff's Expire): it ends without a message.
         var ended = _playerDebuffs.Where(d => !HasBuff(PlayerId, d.Key, now) || _auraCurse == d.Key && !near.Any(a => a.Curse.Buff == d.Key)).Select(d => d.Key).ToList();
         foreach (string buff in ended) sent.AddRange(EndPlayerDebuff(buff));

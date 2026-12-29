@@ -14,7 +14,7 @@ public sealed partial class InstanceSessionPoe2
     // skill the player no longer has leaves the list. A new area is a new session and a new, empty list.
     private byte[]? MinionListChanges()
     {
-        if ((_minions.Count == 0 && _listedMinions.Count == 0) || !Poe2Build.Is101) return null;
+        if (_minions.Count == 0 && _listedMinions.Count == 0) return null;
         var now = new Dictionary<uint, InstanceMinionListPoe2.Change>();
         foreach (var m in _minions)
             if (ListedType(m) is { } type && PlayerHasSkill(m.SkillId))

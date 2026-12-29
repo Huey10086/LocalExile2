@@ -13,7 +13,7 @@ public static class RagePoe2
 
     /// <summary>Stats keys: current_rage (the server's to send, nothing in the client works it out), and the Life
     /// component's pool of Rage.</summary>
-    public static uint CurrentStat => Poe2Build.Stat(0x1b05);
+    public static uint CurrentStat => 0x1b06u;
 
     /// <inheritdoc cref="CurrentStat"/>
     public const byte Pool = 3;
@@ -46,9 +46,15 @@ public static class RagePoe2
             + (stat("keystone_druidic_rage") != 0 ? 15 * spentRecently : 0)) * (100 + rate) / 100);
     }
 
-    /// <summary>The Rage its effects count with (effective_rage_for_per_rage_effects, 0x1427bdeb0).</summary>
+    /// <summary>The Rage its effects count with (effective_rage_for_per_rage_effects, client 1.0.1 0x1427d2490): the Rage times 100 and the
+    /// increases, the blades' among them. Open: the calculator multiplies the increases alone with Restraint's factor, which then does nothing without
+    /// any; here it is a factor of the whole, as its text says ("30% less effects of Rage").</summary>
     public static int Effective(Func<string, int> stat, int rage) => stat("keystone_druidic_rage") != 0 ? 0
-        : (int)(rage * (float)(Math.Max(0, 100 + stat("master_at_arms_restraint_rage_effect_+%_final")) / 100f) * (Math.Max(0, 100 + stat("rage_effect_+%")) / 100f));
+        : (int)(rage * (float)(Math.Max(0, 100 + stat("master_at_arms_restraint_rage_effect_+%_final")) / 100f)
+            * (Math.Max(0, 100 + stat("rage_effect_+%") + stat("rage_effect_+%_per_blade_pillar_in_presence") * stat(Blades)) / 100f)
+            * Math.Max(0, (100 + stat("ascendancy_martial_artist_rage_effect_+%_final")) / 100f));
+
+    internal const string Blades = "number_of_blade_pillars_in_presence";
 
     /// <summary>A stat the client works out from the effective Rage (0x1427be500 to 0x1427bf120: each needs a maximum above 0,
     /// which the player always has); null for another. <paramref name="stat"/> has current_rage too.</summary>
@@ -88,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The most Rage the player can have now.</summary>
     public int MaximumRage { get { lock (_lock) return MaximumRageLocked(); } }
 
-    private int RageStat(string id) => PassiveStatBag().GetValueOrDefault(id);
+    private int RageStat(string id) => id == RagePoe2.Blades ? BladesInPresence(observationTime) : PassiveStatBag().GetValueOrDefault(id);
 
     private int MaximumRageLocked() => RagePoe2.Maximum(RageStat, MainHand?.ClassName is "One Hand Axe" or "Two Hand Axe", shapeshifted: Shapeshifted, gloryRecently: _glorySkills.Within(20, observationTime) > 0);
 

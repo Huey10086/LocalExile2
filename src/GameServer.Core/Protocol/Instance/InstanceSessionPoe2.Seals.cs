@@ -10,21 +10,21 @@ public sealed partial class InstanceSessionPoe2
 {
     private const string SealBuff = "skill_seals";
 
-    private sealed class SealState { public int Count, Blocks; public double Next; public ushort? Instance; }
+    internal sealed class SealState { public int Count, Blocks; public double Next; public ushort? Instance; }
 
-    private readonly Dictionary<uint, SealState> _seals = [];
+    internal readonly Dictionary<uint, SealState> _seals = [];
 
     // What the last use of a skill broke (its volley's additional projectiles, Salvo).
     private readonly Dictionary<uint, int> _sealsBroken = [];
 
     /// <summary>1.0 stats of a sealed skill's record: skill_maximum_seals, skill_seal_gain_interval_ms, skill_is_sealed_skill and what
     /// each broken seal gives.</summary>
-    internal static uint MaximumSealsStat => Poe2Build.Stat(0x24ea);
-    internal static uint SealIntervalStat => Poe2Build.Stat(0x29ba);
-    internal static uint IsSealedStat => Poe2Build.Stat(0x5fc9);
-    internal static uint RepeatsPerSealStat => Poe2Build.Stat(0x67ca);
-    internal static uint ProjectilesPerSealStat => Poe2Build.Stat(0x5046);
-    internal static uint CountIsRepeatsStat => Poe2Build.Stat(0x67cc);
+    internal static uint MaximumSealsStat => 0x24ebu;
+    internal static uint SealIntervalStat => 0x29bbu;
+    internal static uint IsSealedStat => 0x5fccu;
+    internal static uint RepeatsPerSealStat => 0x67ceu;
+    internal static uint ProjectilesPerSealStat => 0x5048u;
+    internal static uint CountIsRepeatsStat => 0x67d0u;
 
     internal const string SealFrequency = "seal_gain_frequency_+%", MaximumSeals = "base_maximum_seals_for_skill";
 
@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The seals a skill has now.</summary>
     public int Seals(uint skillId) { lock (_lock) return _seals.GetValueOrDefault(skillId)?.Count ?? 0; }
 
-    private (int Most, int IntervalMs) SealsOf(uint skillId)
+    internal (int Most, int IntervalMs) SealsOf(uint skillId)
     {
         if (GemOf(skillId) is not { } g) return (0, 0);
         var bag = SkillStatBag(skillId);
@@ -122,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The player's buff with the count: one for each sealed skill, so not by its name alone (ApplyBuff).
-    private List<byte[]> ShowSeals(uint skillId, SealState state)
+    internal List<byte[]> ShowSeals(uint skillId, SealState state)
     {
         var sent = HideSeals(state);
         if (Buffs.Find(SealBuff) is not { } def) return sent;

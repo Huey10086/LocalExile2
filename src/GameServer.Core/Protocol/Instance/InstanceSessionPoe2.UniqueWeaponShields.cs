@@ -19,7 +19,6 @@ public sealed partial class InstanceSessionPoe2
     public const int ChallengePower = 5;
     private const double ChallengeEvery = 2;    // "no more than once every 2 seconds"
 
-    private double _bastionAt = double.NegativeInfinity;
     private double _windowAt = double.NegativeInfinity, _challengedAt = double.NegativeInfinity;
     private readonly HashSet<int> _challenged = [];
     private int _boasts;
@@ -50,19 +49,13 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> RaisedShieldTick(IReadOnlyDictionary<string, int> s, double now)
     {
-        if (_block is not { } block) yield break;
-        // Bastion of Light and Window of Paradise can be active at the same time.
-        if (RaiseShieldHeld && ShieldUp(now) && now - _bastionAt >= 0.25
-            && S(s, "inflict_blind_on_enemies_within_x_meters_while_shield_is_raised") is > 0 and var metres)
-        {
-            _bastionAt = now;
-            foreach (int i in BeforeTheShield(block, metres * 10, now))
-                if (MonsterTargetable(i, now))
-                    foreach (var m in BlindMonster(i, now, block.SkillId)) yield return m;
-        }
-        if (now - _windowAt < WindowEvery || S(s, "unique_shield_window_of_paradise_apply_elemental_exposure_while_raised") == 0) yield break;
+        if (_block is not { } block || now - _windowAt < WindowEvery) yield break;
         _windowAt = now;
-        foreach (int i in BeforeTheShield(block, WindowUnits, now)) foreach (var m in ExposeMonster(i, ExposureSeconds, now)) yield return m;
+        if (S(s, "unique_shield_window_of_paradise_apply_elemental_exposure_while_raised") != 0)
+            foreach (int i in BeforeTheShield(block, WindowUnits, now)) foreach (var m in ExposeMonster(i, ExposureSeconds, now)) yield return m;
+        // "Blind enemies {0} metres in front of you every 0.25 seconds while Blocking": with a Blocking skill (KeywordPopups ActiveBlocking), Parry too.
+        if (S(s, "inflict_blind_on_enemies_within_x_meters_while_shield_is_raised") is > 0 and var metres)
+            foreach (int i in BeforeTheShield(block, metres * 10, now)) foreach (var m in BlindMonster(i, now)) yield return m;
     }
 
     private IEnumerable<byte[]> ChallengeMonster(int i, double now) =>
@@ -138,9 +131,9 @@ public sealed partial class InstanceSessionPoe2
         {
             yield return ("base_physical_damage_reduction_rating", 111, _boasts);
             yield return ("base_evasion_rating", 114, _boasts);
-            yield return ("stun_threshold_+", Poe2Build.Stat(18110), _boasts);
+            yield return ("stun_threshold_+", 18111u, _boasts);
         }
-        if (_flames > 0) yield return ("sacrificial_flame_count", Poe2Build.Stat(27307), _flames);
+        if (_flames > 0) yield return ("sacrificial_flame_count", 27311u, _flames);
     }
 
     private void ForgetShieldBuffs()

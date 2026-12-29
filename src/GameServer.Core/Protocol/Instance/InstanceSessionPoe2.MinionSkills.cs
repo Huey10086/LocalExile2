@@ -72,6 +72,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var stone in StoneTypes()) yield return (stone.Row, stone.Level);
         if (HuskSkill() is { } husk && SkillMinionType(HuskVariety, husk.Combat) is { } raised) yield return (raised.Row, raised.Level);
         foreach (var demon in DemonShadeTypes()) yield return (demon.Row, demon.Level);
+        foreach (var wolf in PounceWolfTypes()) yield return (wolf.Row, wolf.Level);
         // One sample gives a variety's row. The other levels are built only when a gem actually needs them.
         var rows = new Dictionary<string, ushort>();
         foreach (var (variety, level) in SkillMinionLevels().Distinct())
@@ -240,7 +241,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (kind.Info.Kind == Poe2SkillKinds.Kind.Warcry && S(PassiveStatBag(), "cannot_use_warcries") != 0) return [];   // 0x1427840d8
         // The cast skills: a corpse or a skeleton first, then the mana (none spent when there is nothing to use). A use refused
-        // for its mana ends nothing; any other plays its cast, with something to use or not.
+        // for its mana, or for want of the corpse or the skeleton it needs, ends nothing; any other plays its cast, with something to use or not.
         // A cooldown of its own (a mark's, a support's), but for the kinds that keep theirs themselves.
         cooling = kind.Info.Kind is Poe2SkillKinds.Kind.Warcry or Poe2SkillKinds.Kind.ReloadAll or Poe2SkillKinds.Kind.EmpowerRepeats
             or Poe2SkillKinds.Kind.DetonateTraps or Poe2SkillKinds.Kind.ContingencyPlan ? null : AttackCast(use.SkillId, now);
@@ -254,12 +255,13 @@ public sealed partial class InstanceSessionPoe2
         }
         IReadOnlyList<byte[]> Nothing() { Begin(); return [Echo()]; }
         IReadOnlyList<byte[]> effect;
+        var sacrificed = new List<byte[]>();      // Eldritch Empowerment, of a spell that is paid for
         switch (kind.Info.Kind)
         {
             case Poe2SkillKinds.Kind.CorpseMinion:
                 // "Consume a Corpse or Power Charge": the corpse first is ours, no source says which.
                 var corpse = PickCorpse(use.TargetId, at, now);
-                if (corpse is null && (!kind.Gem.Effect.Is("SkillConsumesPowerChargesOnUse") || _charges.Count(ChargeTypePoe2.Power, now) == 0 && !ZombiesAreFree)) return Nothing();
+                if (corpse is null && (!kind.Gem.Effect.Is("SkillConsumesPowerChargesOnUse") || _charges.Count(ChargeTypePoe2.Power, now) == 0 && !ZombiesAreFree)) return [];   // nor does the client start it (0x141d99a60)
                 if (LacksType(kind.Info, kind.Combat)) return Nothing();
                 if (!SpendMana(use.SkillId, out var spentRaise)) return [];
                 if (corpse is null && !ZombiesAreFree) spentRaise = [.. spentRaise, .. ConsumeCharges(ChargeTypePoe2.Power, 1, now, out _, GemModifiers(use.SkillId).Stat(KeepsCharges))];
@@ -290,11 +292,11 @@ public sealed partial class InstanceSessionPoe2
                 var detonate = Begin();
                 double release = CastRelease(use.SkillId, detonate, SkillCastDelay);
                 // The contact puts a detached action on the corpse, which bursts explosion_delay_ms later (0x141df10c0).
-                _detonations.Add(new(release + kind.Combat.Stat("explosion_delay_ms", 400) / 1000.0, release, dead, use.SkillId));
+                _detonations.Add(new(release + kind.Combat.Stat("explosion_delay_ms", 400) / 1000.0, release, dead, use.SkillId, SacrificeShield(now, sacrificed)));
                 effect = spentDetonate;
                 break;
             case Poe2SkillKinds.Kind.Offering:
-                if (PickSkeleton(at, now) is not { } skeleton) return Nothing();
+                if (PickSkeleton(at, now) is not { } skeleton) return [];
                 if (!SpendMana(use.SkillId, out var spentOffering)) return [];
                 Schedule(CastRelease(use.SkillId, Begin(), SkillCastDelay), t => (_minions.Contains(skeleton) ? skeleton : PickSkeleton(at, t)) is { } offered
                     ? Offer(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, offered, t) : [], cancellable: true);
@@ -353,7 +355,7 @@ public sealed partial class InstanceSessionPoe2
                 effect = [.. spentTame, .. Engulf(beast, use.SkillId, kind.Info, kind.Combat, now)];
                 break;
             case Poe2SkillKinds.Kind.BindSpectre:
-                if (PickSpectre(use.TargetId, at, now) is not { } spirit) return Nothing();
+                if (PickSpectre(use.TargetId, at, now) is not { } spirit) return [];
                 if (!SpendMana(use.SkillId, out var spentBind)) return [];
                 var binding = Begin();
                 // Without a clip at the usual share of the cast (ours).
@@ -391,7 +393,8 @@ public sealed partial class InstanceSessionPoe2
                 break;
             default: return null;
         }
-        return [Echo(), .. effect, .. GainTailwind(use.SkillId, now)];   // from the next use on
+        if (sacrificed.Count == 0 && kind.Gem.Effect.Is("Spell")) SacrificeShield(now, sacrificed);
+        return [Echo(), .. effect, .. sacrificed, .. GainTailwind(use.SkillId, now)];   // from the next use on
     }
 
     // The rest of a noted use's answer: the session's own handling of the message, after the noted messages.
@@ -425,7 +428,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A corpse to use: the one clicked, else the nearest to the aimed cell within CorpsePickCells. A minion's body is none.
-    private sealed record Corpse(int Index, uint Id, (int X, int Y) Cell, int Life);
+    internal sealed record Corpse(int Index, uint Id, (int X, int Y) Cell, int Life);
 
     private List<Corpse> AllCorpses(double now) => [.. Enumerable.Range(0, _monsters.Count).Where(UsableCorpse)
         .Select(i => new Corpse(i, MonsterId(i), CorpseCell(i, now), (int)_monsters[i].Object.Life)),
@@ -471,7 +474,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Without a corpse: from a Power Charge, at the aimed cell.
     private sealed record SkillRaise(double At, Corpse? Corpse, uint SkillId, (int X, int Y) Cell);
-    private sealed record Detonation(double At, double Release, Corpse Corpse, uint SkillId);
+    private sealed record Detonation(double At, double Release, Corpse Corpse, uint SkillId, double More);
     private readonly List<SkillRaise> _skillRaises = [];
     private readonly List<Detonation> _detonations = [];
 
@@ -551,7 +554,7 @@ public sealed partial class InstanceSessionPoe2
             // Detonate Dead: the level's fire damage plus corpse_explosion_monster_life_permillage_physical of the corpse's
             // maximum life (5 %), on the monsters in its radius.
             int extra = det.Corpse.Life * kind.Combat.Stat("corpse_explosion_monster_life_permillage_physical") / 1000;
-            double radius = AreaCells(kind.Combat.Stat("active_skill_base_area_of_effect_radius", 26)) + AreaSlack;
+            double radius = AreaCells(kind.Combat.Stat("active_skill_base_area_of_effect_radius", 26), GemModifiers(det.SkillId).RadiusMultiplier) + AreaSlack;
             int reach = kind.Gem.Effect.Stat(kind.Combat, 0, "spread_contagion_base_radius_when_using_corpse");
             var contagion = det.Corpse.Index >= 0 && reach > 0 ? _contagiousCorpses.GetValueOrDefault(det.Corpse.Index) : null;
             double spreads = AreaCells(reach) + AreaSlack;
@@ -563,15 +566,22 @@ public sealed partial class InstanceSessionPoe2
                 Provoke(i);
                 // The corpse's share stays as it is: that no increase of the player's applies to it is not read (ours).
                 var rolled = KindRoll(det.SkillId, kind.Combat, Poe2DamageType.Fire, i, now);
+                if (det.More != 1) rolled = [.. rolled.Select(r => (r.Type, (int)Math.Round(r.Amount * det.More, MidpointRounding.AwayFromZero)))];
                 // Each part meets its own resistance, the corpse's share the armour.
                 double damage = rolled.Sum(r => r.Amount) + extra;
+                var parts = DamagePoe2.Of(DamageType.Physical, damage);
                 if (CombatRules)
-                    damage = rolled.Sum(r => r.Type == Poe2DamageType.Physical ? 0 : r.Amount * MonsterTakenMore(i, ElementOf(r.Type), now, det.SkillId))
-                        + PhysicalHitTaken(i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => (double)r.Amount) + extra, now);
+                {
+                    parts = DamagePoe2.From(t => t == DamageType.Physical ? 0 : rolled.Where(r => TypeOf(r.Type) == t).Sum(r => r.Amount * MonsterTakenMore(i, ElementOf(r.Type), now, det.SkillId)))
+                        + DamagePoe2.Of(DamageType.Physical, PhysicalHitTaken(i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => (double)r.Amount) + extra, now));
+                    damage = parts.Total;
+                }
                 NoteHitSkill(i, det.SkillId);
                 bool each = CombatRules;
+                int before = _monsterLife[i];
                 foreach (var m in HitWith(ElementsOf(rolled, kind.Info.Elements) | (extra > 0 ? Poe2SkillKinds.Element.Physical : 0), null,
-                             () => DamageMonster(i, Math.Max(1, WholeHit(damage)), now, mitigated: each))) yield return m;
+                             () => WithParts(parts, () => DamageMonster(i, Math.Max(1, WholeHit(damage)), now, mitigated: each)))) yield return m;
+                TraceKindHit(i, kind.Gem.Effect.Id, det.Corpse.Cell, extra > 0 ? [.. rolled, (Poe2DamageType.Physical, extra)] : rolled, before, now);
                 if (InArea(i, det.Corpse.Cell, spreads, now)) foreach (var m in CorpseContagion(contagion, i, now)) yield return m;
             }
         }
@@ -630,7 +640,7 @@ public sealed partial class InstanceSessionPoe2
     // whatever the gem's CastTime is, and its contact (vt+0x248 = 0x141c2b670, 0x141c2bdf0) places the totem. The 0.5.5
     // client's was not read: the cast time, as before.
     private double TotemPlacementSeconds(uint skillId, Poe2Gems.Effect effect, Poe2Gems.Combat? combat) =>
-        (Poe2Build.Is100 ? TotemPlacementBase : BaseCastMs(effect, combat) / 1000.0) * 100 / Math.Max(1, 100 + InstanceGemsPoe2.TotemPlacementSpeed(GemModifiers(skillId), SkillPlayerStats()));
+        TotemPlacementBase * 100 / Math.Max(1, 100 + InstanceGemsPoe2.TotemPlacementSpeed(GemModifiers(skillId), SkillPlayerStats()));
 
     // The totem comes up: a minion that never moves, at most base_number_of_totems_allowed (1; the oldest goes) and the
     // supports' limit. Its skill takes the main hand's damage × its level's multiplier at the weapon's time over its attack
@@ -688,17 +698,18 @@ public sealed partial class InstanceSessionPoe2
             MaximumDamage = (int)Math.Round(weapon.MaximumDamage * scale, MidpointRounding.AwayFromZero),
             AttackMs = (int)Math.Round(weapon.AttackMs * 100.0 / (100 + totem.SpeedMultiplier) * m.ActionTimeMultiplier(attack: true)),
         };
-        double radius = AreaCells(SkillModifiers.Radius(totem.Radius, TotemArea(m))) + AreaSlack, share = 1;
+        double radius = AreaCells(SkillModifiers.Radius(totem.Radius, TotemArea(m))) + AreaSlack, share = 1, deals = 1;
         if (splintered > 0)
         {
             double Left(string each) => Math.Max(0, 100 + splintered * m.Stat(each)) / 100.0;   // each time takes the same share off (0x141d7a11c)
-            double deals = Left("support_splinter_totem_damage_+%_final_each_splinter");
-            attack = attack with { MinimumDamage = (int)Math.Round(attack.MinimumDamage * deals), MaximumDamage = (int)Math.Round(attack.MaximumDamage * deals) };
+            deals = Left("support_splinter_totem_damage_+%_final_each_splinter");
+            // Of the hit, not of its whole ends: 15 % less of 3 was 3 again, and what increases the hit multiplied that.
+            if (!TypesRoundedDown) attack = attack with { MinimumDamage = (int)Math.Round(attack.MinimumDamage * deals), MaximumDamage = (int)Math.Round(attack.MaximumDamage * deals) };
             share = Math.Sqrt(Left("support_splinter_totem_area_of_effect_+%_final_each_splinter"));
             radius = (radius - AreaSlack) * share + AreaSlack;
         }
         type = type with { Attack = attack, Object = type.Object with { Skills = [bolt is not null ? EffigyRecord(skillId, attack) : Poe2Monsters.MinionSkill(attack)] } };
-        foreach (var msg in RaiseTotem(skillId, kind, type, m, cell, radius, radius, now, t => (t.PlacedRadius, t.PlacedShare) = (totem.Radius, share), splintered)) yield return msg;
+        foreach (var msg in RaiseTotem(skillId, kind, type, m, cell, radius, radius, now, t => (t.PlacedRadius, t.PlacedShare, t.PlacedDeals) = (totem.Radius, share, TypesRoundedDown ? deals : 1), splintered)) yield return msg;
     }
 
     // A totem of the gem's stands there: for its time, with its life, within the limits. `reach`: how far its skill reaches, which
@@ -765,7 +776,8 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!PayTotemUse(m.SkillId, TotemUseCost(m.SkillId), out var paid)) yield break;
         foreach (var msg in paid) yield return msg;
-        double seconds = attack.AttackMs / 1000.0 * TotemEscalation(m, now) / (1 - MinionChill(m, now)) / Math.Max(0.01, 1 + BagStat("ascendency_tactician_totem_skill_speed_+%_final") / 100.0);
+        double seconds = attack.AttackMs / 1000.0 * TotemEscalation(m, now) / (1 - ActionSlow(m, now)) / Math.Max(0.01, 1 + BagStat("ascendency_tactician_totem_skill_speed_+%_final") / 100.0)
+            / (HasOnslaught(m, now) ? 1 + OnslaughtSkillSpeed / 100.0 : 1);
         (m.Hit, m.HitTarget, m.FreeAt) = (now + seconds * ContactPoint, best, now + seconds);
         var c = MonsterCell(best, now);
         yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId, MonsterActionFlags,
@@ -782,6 +794,7 @@ public sealed partial class InstanceSessionPoe2
         double reach = TotemReach(m, now);
         foreach (var msg in TotemHits(m, attack, i => InArea(i, at, reach, now), 1, now)) yield return msg;
         foreach (var msg in EruptJagged(m, attack, at, now)) yield return msg;
+        OvergrownAftershock(m, attack, at, reach, now);
     }
 
     private IEnumerable<byte[]> TotemHits(Minion m, Poe2Monsters.Attack attack, Func<int, bool> within, double share, double now)
@@ -791,9 +804,11 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || !within(i)) continue;
             Provoke(i, m.Id);
             // "{0}% increased Totem Damage" (virtual_totem_damage_+%, 0x1426ae760).
-            int damage = (int)Math.Round((_random.Next(attack.MinimumDamage, Math.Max(attack.MinimumDamage, attack.MaximumDamage) + 1) + PresenceAddedDamage(m, now)) * share * MinionIncrease("totem_damage_+%", AllyDamageIncrease(m, now)) * AllyDamageMore(m, now), MidpointRounding.AwayFromZero);
+            int damage = (int)Math.Round((_random.Next(attack.MinimumDamage, Math.Max(attack.MinimumDamage, attack.MaximumDamage) + 1) + PresenceAddedDamage(m, now)) * share * m.PlacedDeals * MinionIncrease("totem_damage_+%", AllyDamageIncrease(m, now)) * AllyDamageMore(m, now), MidpointRounding.AwayFromZero);
             int before = _monsterLife[i];
-            foreach (var msg in HitWith(m.Elements, m, () => DamageMonsterWith(m.SkillId, i, Math.Max(1, damage), now))) yield return msg;
+            foreach (var msg in HitWith(m.Elements, m, () => DamageMonsterWith(m.SkillId, i, Math.Max(1, damage), now, stun: TotemStunIncrease(now)))) yield return msg;
+            TraceMinionHit(m, i, before, now);
+            foreach (var msg in TotemHit(i, now)) yield return msg;
             foreach (var msg in FontLeech(m, i, before - _monsterLife[i], now)) yield return msg;
         }
     }
@@ -809,7 +824,7 @@ public sealed partial class InstanceSessionPoe2
     private int _reviveDeaths;
 
     // A minion died (its time, the monsters, an offering): a persistent one of a skill still active comes back with the
-    // Reviving timer; on 0.5.5, whose gems have it, after the skill's minion_base_resummon_time_ms.
+    // Reviving timer; a skill with a minion_base_resummon_time_ms of its own (no gem of the client's has it) after that.
     private void MinionDied(Minion m, double now)
     {
         MinionExplodes(m, now);
@@ -874,7 +889,7 @@ public sealed partial class InstanceSessionPoe2
                     Skills = Poe2MonsterRarity.WithSkillModifiers(type.Object.Skills, rolled),
                 },
             };
-            if (kind.Gem.Effect.Id == Poe2SkillKinds.ManifestWeapon) type = type with { Object = type.Object with { Held = ManifestedWeapon(kind.Gem) } };
+            if (kind.Gem.Effect.Id == Poe2SkillKinds.ManifestWeapon) type = Poe2CompanionMoves.OfItsWeapon(type with { Object = type.Object with { Held = ManifestedWeapon(kind.Gem) } });
             bool magus = kind.Gem.Effect.Id is Poe2SkillKinds.DemonMagus or Poe2SkillKinds.KeeperOfTheFlame;
             if (magus) type = type with { Object = type.Object with { Skills = [.. MagusSpells(skillId).Select(id => _socketedSkills[id])] } };
             if (variety == Poe2Squire.Variety) type = SquireType(type);
@@ -934,10 +949,10 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> HitWith(Poe2SkillKinds.Element elements, Minion? by, Func<IEnumerable<byte[]>> hit)
     {
         // The physical share of the hit it comes from is not this one's: null until this hit gives its own (WithChaosShare).
-        var (oldElements, oldBy, oldSet, oldPhysical) = (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare);
-        (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare) = (elements, by, true, null);
+        var (oldElements, oldBy, oldSet, oldPhysical, oldCold) = (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare, _hitColdShare);
+        (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare, _hitColdShare) = (elements, by, true, null, null);
         try { return hit().ToList(); }
-        finally { (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare) = (oldElements, oldBy, oldSet, oldPhysical); }
+        finally { (_hitElements, _hitBy, _hitSourceSet, _hitPhysicalShare, _hitColdShare) = (oldElements, oldBy, oldSet, oldPhysical, oldCold); }
     }
 
     private Poe2SkillKinds.Element _hitElements = Poe2SkillKinds.Element.Physical;
@@ -1119,7 +1134,7 @@ public sealed partial class InstanceSessionPoe2
         for (int k = 0; k < count; k++)
         {
             foreach (var m in SpawnMinion(type, BesidePlayer(now, type.Variety), seconds, active.SkillId, limit, now,
-                         s => (s.Untargetable, s.Elements, s.FreeAt) = (true, Poe2SkillKinds.Element.Fire, now))) yield return m;
+                         s => (s.Untargetable, s.OwnTypes, s.Elements, s.FreeAt) = (true, true, Poe2SkillKinds.Element.Physical | Poe2SkillKinds.Element.Fire, now))) yield return m;
         }
     }
 
@@ -1272,11 +1287,15 @@ public sealed partial class InstanceSessionPoe2
     private double MinionDamageIncreaseOn(Minion m, int i, double now) => MinionIncreaseWithShot(m, i, now, 0);
 
     private double MinionIncreaseWithShot(Minion m, int i, double now, int projectileIncrease) => MinionIncrease(m.TotemRadius > 0 ? "totem_damage_+%" : "minion_damage_+%",
-            projectileIncrease / 100.0 + OfferingsOn(m, now).Sum(o => o.DamageMore - 1) + CompanionDamageIncrease(m, i, now) / 100.0
+            projectileIncrease / 100.0 + OfferingsOn(m, now).Sum(o => o.DamageMore - 1) + (CompanionDamageIncrease(m, i, now) + (m.Companion ? 0 : PerAttribute(m, "minion_1%_damage_+%_per_X_player_strength", sheet => sheet.Strength))) / 100.0
             + (m.TotemRadius <= 0 && _playerMana < _maximumMana ? PassiveStatBag().GetValueOrDefault(MissingManaMinionDamage) / 100.0 : 0)
             + AllyDamageIncrease(m, now) + MinionMomentIncrease(m, now) / 100
             + (m.StrengthAPercent > 0 ? CurrentSheet().Strength / m.StrengthAPercent / 100.0 : 0));
-    private double MinionSpeedMore(Minion m, double now) => Math.Max(0.01, (1 - MinionChill(m, now)) * (HitSupports(m) is { } own ? CastsSpells(m) ? own.CastSpeedMore : own.AttackSpeedMore : 1) *
+
+    // What its variety's own modifier makes of its attacks (a Raging Spirit's 40 % more), and its plain attack's row beside it.
+    private double VarietyAttackSpeed(Minion m, int row = -1) => m.TotemRadius > 0 || CastsSpells(m) ? 1 : Math.Max(0.01, 1 + MonsterSpeeds.Attack(m.Monster.VarietyId, row) / 100.0);
+
+    private double MinionSpeedMore(Minion m, double now) => Math.Max(0.01, VarietyAttackSpeed(m) * (1 - ActionSlow(m, now)) * (HitSupports(m) is { } own ? CastsSpells(m) ? own.CastSpeedMore : own.AttackSpeedMore : 1) *
         MinionIncrease(m.TotemRadius > 0 ? null : "minion_attack_and_cast_speed_+%", OfferingsOn(m, now).Sum(o => o.SpeedMore - 1) + PresenceSpeed(m, now) + HolyRareStat(m, now, "attack_and_cast_speed_+%") / 100.0 + SoulsOf(m, now) / 100.0 + (m.TotemRadius > 0 ? 0 : Puppet(PuppetSkillSpeed, now) / 100) + (HasOnslaught(m, now) ? OnslaughtSkillSpeed / 100.0 : 0) + UndyingSpeed(m, now) / 100.0 + MinionRage(m, now) * m.RageSpeed
             + (HitSupports(m) is { } faster ? (CastsSpells(m) ? faster.CastSpeedIncrease : faster.AttackSpeedIncrease) / 100.0 : 0)
             + (m.TotemRadius <= 0 && Poe2PassiveStats.Enabled && !CastsSpells(m) ? (MinionStat(m, "minion_attack_speed_+%") + CompanionStat(m, "companion_attack_speed_+%") + SquireAttackSpeed(m)

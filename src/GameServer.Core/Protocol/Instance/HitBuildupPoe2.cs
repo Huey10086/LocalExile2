@@ -170,6 +170,9 @@ public sealed class TimedModifiersPoe2
     /// <summary>The sum of the percentages that still last at <paramref name="now"/>.</summary>
     public double Sum(double now) => _entries.Where(e => now < e.Until).Sum(e => e.Percent);
 
+    /// <summary>When the next of them ends; null: none lasts.</summary>
+    public double? NextEnd(double now) => _entries.Where(e => now < e.Until).Select(e => (double?)e.Until).Min();
+
     /// <summary>1 + the sum / 100: 6 after one heavy stun of a monster.</summary>
     public double Factor(double now) => 1 + Sum(now) / 100;
 

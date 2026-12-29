@@ -5,6 +5,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// expects next and the item ids. Changes go out as S→C 0xde (<see cref="InstanceInventoriesPoe2.InventoryChange"/>), in
 /// <paramref name="manager"/>'s inventories (1 for an NPC's, as the sell window's offers, wave 44). Item ids count from
 /// <paramref name="firstItemId"/> (a stash sub-stash's own range, <see cref="InstanceStashPoe2.SubStashFirstItemId"/>).
+/// A grid can have a further one beside it (<see cref="Further"/>), with item ids of its own range: what does not fit here goes there,
+/// and an item is found in either.
 /// An item that comes in is inactive (<see cref="Item.Active"/>): moving an omen turns it off.
 /// </summary>
 public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byte manager = 0, uint firstItemId = 1)
@@ -19,7 +21,15 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     public uint InventoryId => inventoryId;
     public byte Width => width;
     public byte Height => height;
-    public IReadOnlyList<Entry> Items => _items;
+    public IReadOnlyList<Entry> Items => Beside is { Items.Count: > 0 } more ? [.. _items, .. more.Items] : _items;
+
+    /// <summary>The grid beside this one, null while there is none.</summary>
+    internal Func<Poe2Inventory?>? Further { get; set; }
+
+    private Poe2Inventory? Beside => Further?.Invoke();
+
+    /// <summary>The items of this grid alone.</summary>
+    public IReadOnlyList<Entry> OwnItems => _items;
 
     /// <summary>The revision of the last change sent (0 before any).</summary>
     public uint Revision => _revision;
@@ -47,7 +57,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
                 grown.Add((e, e with { Item = e.Item with { StackSize = (ushort)(e.Item.StackSize + put) } }));
             }
         (byte X, byte Y)? cell = null;
-        if (left > 0 && (cell = FreeCell(itemWidth, itemHeight)) is null) return null;
+        if (left > 0 && (cell = OwnFreeCell(itemWidth, itemHeight)) is null) return Beside?.Add(item, itemWidth, itemHeight, maxStack);
         foreach (var (old, grownEntry) in grown)
         {
             _items.Remove(old);
@@ -71,15 +81,16 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     /// its stacks here still take.</summary>
     public int RoomFor(uint typeHash, byte itemWidth, byte itemHeight, int maxStack) =>
         FreeCell(itemWidth, itemHeight) is not null ? maxStack
-            : Math.Min(maxStack, _items.Where(e => e.Item.TypeHash == typeHash && e.Item.StackSize < maxStack).Sum(e => maxStack - e.Item.StackSize));
+            : Math.Min(maxStack, Math.Max(Beside?.RoomFor(typeHash, itemWidth, itemHeight, maxStack) ?? 0,
+                _items.Where(e => e.Item.TypeHash == typeHash && e.Item.StackSize < maxStack).Sum(e => maxStack - e.Item.StackSize)));
 
     /// <summary>The entry with this id, or null.</summary>
-    public Entry? Find(uint itemId) => _items.FirstOrDefault(e => e.Id == itemId);
+    public Entry? Find(uint itemId) => _items.FirstOrDefault(e => e.Id == itemId) ?? Beside?.Find(itemId);
 
     /// <summary>Takes an item out whole. Returns the change to send, or null for an id not here.</summary>
     public byte[]? Remove(uint itemId)
     {
-        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return null;
+        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return Beside?.Remove(itemId);
         _items.Remove(entry);
         return Change([entry.Id], []);
     }
@@ -88,7 +99,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     /// with a new id. Null for an id not here.</summary>
     public byte[]? Replace(uint itemId, Item item)
     {
-        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return null;
+        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return Beside?.Replace(itemId, item);
         // "The Lock is removed when this item is modified" (ItemPopupHinekorasLockFunctionText): a flask's charges and a price do not count.
         if (item.Foresight != 0 && item.Foresight == entry.Item.Foresight && item != entry.Item with { Charges = item.Charges, Note = item.Note })
             item = item with { Foresight = 0 };
@@ -103,6 +114,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     {
         int at = _items.FindIndex(e => e.Id == itemId);
         if (at >= 0) _items[at] = _items[at] with { Item = item };
+        else Beside?.Keep(itemId, item);
     }
 
     /// <summary>Puts a saved item back at its cell when the cell is free; null when it is not (nothing changes).</summary>
@@ -165,6 +177,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     {
         var taken = _items.Where(e => !ReferenceEquals(e, leaving))
             .Select(e => (X: (int)e.X, Y: (int)e.Y, W: (int)e.Width, H: (int)e.Height)).ToList();
+        var over = new List<(byte Width, byte Height)>();
         foreach (var (w, h) in items)
         {
             bool placed = false;
@@ -174,9 +187,9 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
                     bool clash = taken.Any(t => x < t.X + t.W && t.X < x + w && y < t.Y + t.H && t.Y < y + h);
                     if (!clash) { taken.Add((x, y, w, h)); placed = true; }
                 }
-            if (!placed) return false;
+            if (!placed) over.Add((w, h));
         }
-        return true;
+        return over.Count == 0 || Beside is { } more && more.CanHold(leaving, [.. over]);
     }
 
     /// <summary>Whether <see cref="Add"/> would take all of these stackable amounts right now, one after the other in
@@ -190,9 +203,9 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
             var type = amounts.First();
             int stack = Math.Max(1, type.MaxStack);
             long left = amounts.Sum(a => (long)a.Count)
-                - _items.Where(e => e.Item.TypeHash == type.TypeHash && e.Item.StackSize < stack).Sum(e => (long)stack - e.Item.StackSize);
+                - Items.Where(e => e.Item.TypeHash == type.TypeHash && e.Item.StackSize < stack).Sum(e => (long)stack - e.Item.StackSize);
             long added = left <= 0 ? 0 : (left + stack - 1) / stack;
-            if (added > width * height) return false;
+            if (added > width * height + (Beside is { } more ? more.Width * more.Height : 0)) return false;
             cells.AddRange(Enumerable.Repeat((type.Width, type.Height), (int)added));
         }
         return CanHold(null, [.. cells]);
@@ -206,7 +219,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     /// for an id not here.</summary>
     public byte[]? Take(uint itemId, int count = 1)
     {
-        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return null;
+        if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return Beside?.Take(itemId, count);
         _items.Remove(entry);
         var added = new List<InventoryItem>();
         if (entry.Item.StackSize > count)
@@ -218,11 +231,23 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
         return Change([entry.Id], added);
     }
 
-    /// <summary>The first cell, row by row, where an item of this size fits, or null.</summary>
     /// <summary>How many cells hold nothing.</summary>
-    public int FreeCells => width * height - _items.Sum(e => e.Width * e.Height);
+    public int FreeCells => width * height - _items.Sum(e => e.Width * e.Height) + (Beside?.FreeCells ?? 0);
 
-    public (byte X, byte Y)? FreeCell(byte itemWidth, byte itemHeight)
+    /// <summary>The first cell, row by row, where an item of this size fits (of the grid beside when this one is full), or null.</summary>
+    public (byte X, byte Y)? FreeCell(byte itemWidth, byte itemHeight) => OwnFreeCell(itemWidth, itemHeight) ?? Beside?.FreeCell(itemWidth, itemHeight);
+
+    /// <summary>The first free cell from the left, each column from its top: how the official server fills a vendor's tab.</summary>
+    public (byte X, byte Y)? FreeCellByColumn(byte itemWidth, byte itemHeight)
+    {
+        for (int x = 0; x + itemWidth <= width; x++)
+            for (int y = 0; y + itemHeight <= height; y++)
+                if (!_items.Any(e => x < e.X + e.Width && e.X < x + itemWidth && y < e.Y + e.Height && e.Y < y + itemHeight))
+                    return ((byte)x, (byte)y);
+        return null;
+    }
+
+    private (byte X, byte Y)? OwnFreeCell(byte itemWidth, byte itemHeight)
     {
         for (int y = 0; y + itemHeight <= height; y++)
             for (int x = 0; x + itemWidth <= width; x++)

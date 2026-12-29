@@ -14,6 +14,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>it waits base_osm_duration from the end of its own action; the cooldown begins when it is used or that time is over, and
 /// gets staff_unleash_cooldown_%_of_cast_time of the spell's cast time on top (0x1415f9820).</item>
 /// </list>
+/// Olroth's Conviction readies more spells, each of which repeats as often (virtual_base_number_of_empowers_given_by_this_skill, 0x141604c60
+/// of 1.0.1, which Barrage, Echoing Strikes, Primal Bounty and Mantra of Destruction share).
 /// Until then it cannot be used again (ours, as Barrage's), and it goes with the staff (ours).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -24,12 +26,11 @@ public sealed partial class InstanceSessionPoe2
     /// the unverified client empowerment action. Does not enable other guarded skills.</summary>
     public bool ServerOnlyStaffUnleash { get; set; }
 
-    private bool StaffEmpowerOnly(uint skill) => ServerOnlyStaffUnleash && Poe2Build.Is101
+    private bool StaffEmpowerOnly(uint skill) => ServerOnlyStaffUnleash
         && skill == Poe2StartingSkills.WeaponGrantedSkillId && CastEffect(skill)?.Id == UnleashEffect
         && ClientEnderRefused(skill);
 
-
-    private sealed record ReadiedSpell(SkillCastPoe2 Cast, int Repeats, double Until);
+    private sealed record ReadiedSpell(SkillCastPoe2 Cast, int Repeats, double Until, int Uses);
 
     private ReadiedSpell? _unleash;
 
@@ -38,7 +39,8 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> ReadySpell(SkillCastPoe2 cast)
     {
-        _unleash = new(cast, SkillStat(cast, "staff_unleash_number_of_seals_for_next_skill"), cast.Start + cast.Seconds + SkillStat(cast, "base_osm_duration") / 1000.0);
+        _unleash = new(cast, SkillStat(cast, "staff_unleash_number_of_seals_for_next_skill"), cast.Start + cast.Seconds + SkillStat(cast, "base_osm_duration") / 1000.0,
+            1 + GemModifiers(cast.SkillId).Stat(EmpowersMore));
         return [];
     }
 
@@ -70,7 +72,8 @@ public sealed partial class InstanceSessionPoe2
         if (!UnleashWaits(cast.Start) || cast.Triggered || cast.Effect is not { } effect || !effect.Is("Spell") || !effect.Is("Unleashable")
             || NotUnleashed.Any(effect.Is) || SkillStatBag(cast.SkillId).GetValueOrDefault("skill_not_used_yourself") != 0) return 0;
         int repeats = _unleash!.Repeats;
-        EndUnleash(_unleash, cast.Start, cast.Seconds);
+        if (_unleash.Uses > 1) _unleash = _unleash with { Uses = _unleash.Uses - 1 };     // the cooldown begins with the last (inferred, as Barrage's)
+        else EndUnleash(_unleash, cast.Start, cast.Seconds);
         return repeats;
     }
 }

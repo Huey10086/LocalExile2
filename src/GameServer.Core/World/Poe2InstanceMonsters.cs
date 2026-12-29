@@ -28,6 +28,7 @@ public sealed class Poe2InstanceMonsters(TimeProvider? clock = null)
         public readonly HashSet<int> Dead = [];
         public TimeSpan Lifetime;
         public int Connections;
+        public IReadOnlyList<(int X, int Y)> Altars = [];
         public DateTimeOffset? EmptySince;
     }
 
@@ -59,16 +60,23 @@ public sealed class Poe2InstanceMonsters(TimeProvider? clock = null)
 
     /// <summary>Leaves the instance: the monsters that <paramref name="dead"/> says are dead (by their position in the
     /// list) stay dead for the next entry; one killed before that is alive again no longer counts.</summary>
-    public void Leave(Visit visit, Func<int, bool> dead)
+    public void Leave(Visit visit, Func<int, bool> dead, IReadOnlyList<(int X, int Y)>? altars = null)
     {
         lock (_instances)
         {
             if (!_instances.TryGetValue(visit.Key, out var entry)) return;
+            entry.Altars = [.. entry.Altars.Union(altars ?? [])];
             for (int i = 0; i < visit.Monsters.Count; i++)
                 if (dead(i)) entry.Dead.Add(i);
                 else if (visit.Monsters[i].Killed) entry.Dead.Remove(i);   // Resurrect at Checkpoint brought it back
             if (--entry.Connections <= 0) (entry.Connections, entry.EmptySince) = (0, _clock.GetUtcNow());
         }
+    }
+
+    /// <summary>The ritual altars finished in the instance so far (none for one not kept).</summary>
+    public IReadOnlyList<(int X, int Y)> Altars(string key)
+    {
+        lock (_instances) { Prune(entered: key); return _instances.TryGetValue(key, out var entry) ? entry.Altars : []; }
     }
 
     /// <summary>How many of the instance's monsters were killed (0 for an instance not kept).</summary>

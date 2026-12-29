@@ -38,12 +38,17 @@ public sealed partial class InstanceSessionPoe2
 
     // A click on a quest object, once the player is in reach: an obelisk opens and drops its rune, a stake or the summon
     // point sets its flags.
-    private IEnumerable<byte[]> UseQuestObject(int i, double now)
+    internal IEnumerable<byte[]> UseQuestObject(int i, double now)
     {
         var o = _objects[i];
         if (CanDetonate(i))
         {
             foreach (var m in Detonate(i, now)) yield return m;
+            yield break;
+        }
+        if (Poe2BloodBasin.IsBasin(o.TypePath))
+        {
+            foreach (var m in UseBloodBasin(now)) yield return m;
             yield break;
         }
         if (string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase))
@@ -152,7 +157,20 @@ public sealed partial class InstanceSessionPoe2
         }
         if (string.Equals(o.TypePath, Poe2QuestObjects.WellOfPassing, StringComparison.OrdinalIgnoreCase))
             _laterFunctions.Add((i, ["EndInteractionReal", "ShowWeapons"], now + Poe2QuestObjects.WellSeconds));
-        foreach (var m in SetQuestFlags(Poe2QuestObjects.AfterUse(_questFlags))) yield return m;
+        var after = Poe2QuestObjects.AfterUse(_questFlags);
+        if (after.Count > 0 && Poe2QuestObjects.TreeTimes)
+        {
+            var gone = DeliverQuestItems(after);   // the spikes go with the last of them, and their held flag
+            foreach (var m in gone) yield return m;
+            if (gone.Count > 0)
+            {
+                _onQuestFlags?.Invoke([.. _questFlags]);
+                if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
+            }
+            DelayFlags([.. after.Select(f => (f, Poe2QuestObjects.ReleaseSeconds)),
+                (Poe2QuestObjects.TreeWayOpen, Poe2QuestObjects.ReleaseSeconds + Poe2QuestObjects.WayOpenSeconds)], now);
+        }
+        else foreach (var m in SetQuestFlags(after)) yield return m;
         foreach (var m in StartBeastEnd(i, now)) yield return m;
     }
 
@@ -212,16 +230,17 @@ public sealed partial class InstanceSessionPoe2
             }
             yield break;
         }
-        if (GemReward(o.TypePath, ChestLevel, out var with) is not { } reward) yield break;
+        var rewards = GemRewards(o.TypePath, ChestLevel);
+        if (rewards.Count == 0) yield break;
         var (x, y) = _walkable?.Invoke(o.GridX, o.GridY) == false ? Walk.Cell(now) : (o.GridX, o.GridY);
-        Item[] drops = with is null ? [reward.Item] : [reward.Item, with];
+        List<Item> drops = [.. rewards.Select(r => r.Item)];
         LogDrops(o.TypePath, "quest object", ChestLevel, drops);
         foreach (var (item, cell) in drops.Zip(DropCells((x, y), drops)))
         {
             var ground = new WorldItemObjectPoe2(cell.X, cell.Y, item);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
-            if (ReferenceEquals(item, reward.Item)) _gemRewards[id] = reward.Flag;
+            if (rewards.FirstOrDefault(r => ReferenceEquals(r.Item, item)).Flag is { } once) _gemRewards[id] = once;
             foreach (var m in GroundItemMessage(id, ground)) yield return m;
         }
     }
@@ -261,7 +280,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The obelisk whose Rust King fights, and he among the monsters.
-    private int _guardedObelisk = -1, _guardingKing = -1;
+    internal int _guardedObelisk = -1, _guardingKing = -1;
 
     private IEnumerable<byte[]> OpenObelisk(int i, int k)
     {
@@ -351,7 +370,7 @@ public sealed partial class InstanceSessionPoe2
             if (_firedTriggers.Contains(i) || Math.Abs(t.X - x) > t.Radius || Math.Abs(t.Y - y) > t.Radius) continue;
             if (!t.Requires.All(_questFlags.Contains) || t.Excludes.Any(_questFlags.Contains)) continue;
             _firedTriggers.Add(i);
-            if (t.Drop is { } drop) foreach (var m in DropQuestItemAt(t.X, t.Y, drop)) yield return m;
+            if (t.Drop is { } drop) foreach (var m in DropQuestItemAt(t.X, t.Y, drop, falls: !t.Lies)) yield return m;
             foreach (var m in SetQuestFlags(t.Sets)) yield return m;
             if (t.Later is { } later) DelayFlags([later], now);
             foreach (string flag in t.Sets)
@@ -452,13 +471,12 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The item ids of the open reward window's choices (empty when none is open).</summary>
     public IReadOnlyCollection<uint> RewardChoices { get { lock (_lock) return [.. _rewardChoices.Keys]; } }
 
-    /// <summary>Whether a QuestReward option with this offer is taken in the reward window: the window is on and the offer
-    /// is not the direct hand-over of a single quest item (<see cref="Poe2Quests.RewardOffer.Direct"/>), however many
-    /// items it has (Renly's TheMiller, one gem, opens it on the official server). A direct offer of several quest items
-    /// (CleanseTheSnakePit's three Venom Draughts, Act4RescueMedicineWoman's two totems) is a choice too: one of its
-    /// QuestRewards rows is taken, as from any offer, so it opens the window as well (not seen live).</summary>
+    /// <summary>Whether a QuestReward option with this offer is taken in the reward window: every offer with items, however many
+    /// (Renly's TheMiller, one gem), and also one that is a single quest item (<see cref="Poe2Quests.RewardOffer.Direct"/>): recorded
+    /// on the official server, 28 Dec, 1.0.1, for the Rune Spikes (row 2) and Una's book (row 3, twice).
+    /// <c>Game_POE2_TALK_GOES_ON=0</c>: such an item goes straight into the bag, as until then.</summary>
     private bool TakenInWindow(Poe2Quests.RewardOffer? offer) =>
-        RewardWindow && offer is { Row: >= 0, Rewards.Count: > 0 } && (!offer.Direct || offer.Rewards.Count > 1);
+        RewardWindow && offer is { Row: >= 0, Rewards.Count: > 0 } && (TalkGoesOn || !offer.Direct || offer.Rewards.Count > 1);
 
     // A QuestReward option whose offer is taken in the window: the choices in the reward inventory (0xdf, 0xde, manager 1),
     // then 0xa8 with the offer's row. Empty when the offer was taken already or none of its items is known; null when
@@ -516,9 +534,9 @@ public sealed partial class InstanceSessionPoe2
         byte[] EmptyGrid() => InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.RewardInventoryId, 2,
             [.. _rewardChoices.Keys], [], InstanceNpcsPoe2.ShopManager);
         if (taken.Any(_questFlags.Contains)) return [EmptyGrid(), .. EndDialogue()];
-        if (inventory is uint into && into != _mainInventory.InventoryId) return [];
+        if (inventory is uint into && !IsBag(into)) return [];
         byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1
-            ? _mainInventory.Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;
+            ? BagOf(inventory.Value).Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;
         if ((placed ?? _mainInventory.Add(choice.Item, choice.Type.Width, choice.Type.Height, choice.Type.MaxStack)) is not { } added) return [InventoryFull()];
         var sent = new List<byte[]> { added };
         using var together = SaveTogether();   // the item, its gold and the flag that closes the offer
@@ -531,11 +549,32 @@ public sealed partial class InstanceSessionPoe2
         }
         sent.Add(EmptyGrid());
         CloseRewardWindow();
+        if (TalkGoesOn) taken = [.. taken, .. SeenFlags(open.Talk)];
         var quest = _quests.QuestItemOf(choice.Type.Id);
         sent.AddRange(SetQuestFlags(quest is null ? taken : [.. taken, quest.Held]));
-        sent.AddRange(EndDialogue());
+        if (!TalkGoesOn) sent.AddRange(EndDialogue());
+        else
+        {
+            sent.AddRange(NextTalk(observationTime));
+            sent.Add(InstanceInventoriesPoe2.RemoveInventory(InstanceNpcsPoe2.RewardInventoryId, InstanceNpcsPoe2.ShopManager));
+        }
         return sent;
     }
+
+    // The reward window closed without a pick ("Choose Later"): the list of options again, and the window's inventory goes. Recorded
+    // once, 6121.89 (Una's book). The offer counts as seen from here, as after a pick.
+    private List<byte[]> LeaveRewardWindow()
+    {
+        string[] seen = _rewardOffer is var (talk, _) ? SeenFlags(talk) : [];
+        CloseShop();      // one open under the reward window: the client shows the options now
+        CloseRewardWindow();
+        return [.. SetQuestFlags(seen), InstanceNpcsPoe2.Talk(_talkingTo),
+            InstanceInventoriesPoe2.RemoveInventory(InstanceNpcsPoe2.RewardInventoryId, InstanceNpcsPoe2.ShopManager)];
+    }
+
+    // The "...Seen" flags of a reward option, set when its window ends (recorded: MillerRewardSeen, UnasLuteRewardSeen and
+    // RenlyTreeOfSoulsRunesForgedSeen, none while the window was open). Not those that close the option: the item's own.
+    private static string[] SeenFlags(NpcTalk talk) => [.. talk.StartFlags.Except(talk.Excludes ?? [])];
 
     private void CloseRewardWindow()
     {

@@ -182,21 +182,22 @@ public sealed partial class InstanceSessionPoe2
         // A quest chest's item (wave 102: the Lute Box's Lute), once, and the flags opening it sets.
         if (chest.QuestDrop is { } quest && (chest.TakenFlag is not null || !HadQuestItem(quest)) && _itemTypes.TryGetValue(quest, out var questType))
             drops.Add(_gemTable.FindHash(questType.Hash) is { } gem ? GemItem(gem, 1, questType.Components) : Poe2Items.Create(questType, 1));
-        var reward = GemReward(chest.TypePath, ChestLevel, out var with);
-        if (reward is { } given) drops.Add(given.Item);
-        if (with is not null) drops.Add(with);
+        var rewards = GemRewards(chest.TypePath, ChestLevel);
+        drops.AddRange(rewards.Select(r => r.Item));
         LogDrops(chest.TypePath, chest.Breakable ? "breakable" : $"chest, {(MonsterRarity)chest.Rarity}", ChestLevel, drops);
         // On the chest's cell and round it; for a chest set into a wall, where the player stands.
         var (dropX, dropY) = _walkable?.Invoke(chest.GridX, chest.GridY) == false && drops.Count > 0
             ? Walk.Cell(observationTime) : (chest.GridX, chest.GridY);
+        drops = InTurn(drops);
+        int turn = 0;
         foreach (var (drop, cell) in drops.Zip(DropCells((dropX, dropY), drops)))
         {
             var ground = new WorldItemObjectPoe2(cell.X, cell.Y, drop);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
             if (chest.TakenFlag is { } taken) _chestItems[id] = taken;
-            if (reward is { } once && ReferenceEquals(once.Item, drop)) _gemRewards[id] = once.Flag;
-            foreach (var m in GroundItemMessage(id, ground)) yield return m;
+            if (rewards.FirstOrDefault(r => ReferenceEquals(r.Item, drop)).Flag is { } once) _gemRewards[id] = once;
+            foreach (var m in FallInTurn(id, ground, turn++, observationTime)) yield return m;
         }
         if (chest.QuestFlags.Count > 0) foreach (var m in SetQuestFlags(chest.QuestFlags)) yield return m;
     }

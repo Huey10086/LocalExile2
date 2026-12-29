@@ -12,7 +12,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Data/Balance/UniqueMagesLegacy (1.0): the stats and values of the fourteen legacies, in the table's order. The lines' value is 1 to
     // 14, the row from one.
-    private static readonly (string Name, (string Id, int Value)[] Stats)[] MagesLegacies =
+    internal static readonly (string Name, (string Id, int Value)[] Stats)[] MagesLegacies =
     [
         ("Amethyst", [("base_chaos_damage_resistance_%", 45)]),
         ("Basalt", [("physical_damage_reduction_rating_+%", 150)]),
@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
     // KeywordPopups Bloodwell: "causes you to Gain 1% of Damage as Extra Physical damage per 10 Flask charges consumed to grant it".
     // Inferred: whole percents.
     private IEnumerable<byte[]> GiveBloodwell(int charges, int seconds, double now) => charges < 10 || seconds <= 0 ? []
-        : GrantSupportBuff(0, "bloodwell", seconds, now, ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2Build.Stat(17448), charges / 10));
+        : GrantSupportBuff(0, "bloodwell", seconds, now, ("non_skill_base_all_damage_%_to_gain_as_physical", 17449u, charges / 10));
 
     // "Gains {0} Charges when you use a skill per 1% of maximum Life in that Skill's Upfront Cost"; parts of a charge are kept.
     private List<byte[]> FlaskChargesOfLifeCost(int life) => life <= 0 || _maximumLife <= 0 ? []
@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
             _nextWhisper += 1;
             _whispers = Math.Min(MostWhispers, _whispers + gain);
             _whispersUntil = now + WhisperSeconds;
-            foreach (var m in GrantSupportBuff(0, "dark_whispers", WhisperSeconds, now, ("curse_effect_+%", Poe2Build.Stat(1373), WhisperMagnitude * _whispers))) yield return m;
+            foreach (var m in GrantSupportBuff(0, "dark_whispers", WhisperSeconds, now, ("curse_effect_+%", 1374u, WhisperMagnitude * _whispers))) yield return m;
         }
         if (_whispers > 0 && now >= _whispersUntil)
         {
@@ -182,23 +182,23 @@ public sealed partial class InstanceSessionPoe2
     // an affix does by a skill or a daemon of its own (beacons, mirages, volatiles ...), which this server's player cannot have.
     private static readonly IReadOnlyDictionary<string, uint> RareModStats = new Dictionary<string, uint>(StringComparer.Ordinal)
     {
-        ["non_skill_base_all_damage_%_to_gain_as_fire"] = Poe2Build.Stat(17449), ["non_skill_base_all_damage_%_to_gain_as_cold"] = Poe2Build.Stat(17450),
-        ["non_skill_base_all_damage_%_to_gain_as_lightning"] = Poe2Build.Stat(17451), ["attack_and_cast_speed_+%"] = Poe2Build.Stat(1872), ["base_movement_velocity_+%"] = 173,
-        ["critical_strike_chance_+%"] = 544, ["hit_damage_stun_multiplier_+%"] = Poe2Build.Stat(17239),
-        ["base_maximum_life_%_to_gain_as_total_energy_shield"] = Poe2Build.Stat(20751), ["global_poison_on_hit"] = Poe2Build.Stat(2238), ["global_bleed_on_hit"] = Poe2Build.Stat(19650),
-        ["stun_threshold_+%"] = Poe2Build.Stat(3309), ["base_fire_damage_resistance_%"] = 140, ["base_maximum_fire_damage_resistance_%"] = 943,
+        ["non_skill_base_all_damage_%_to_gain_as_fire"] = 17450u, ["non_skill_base_all_damage_%_to_gain_as_cold"] = 17451u,
+        ["non_skill_base_all_damage_%_to_gain_as_lightning"] = 17452u, ["attack_and_cast_speed_+%"] = 1873u, ["base_movement_velocity_+%"] = 173,
+        ["critical_strike_chance_+%"] = 544, ["hit_damage_stun_multiplier_+%"] = 17240u,
+        ["base_maximum_life_%_to_gain_as_total_energy_shield"] = 20753u, ["global_poison_on_hit"] = 2239u, ["global_bleed_on_hit"] = 19652u,
+        ["stun_threshold_+%"] = 3310u, ["base_fire_damage_resistance_%"] = 140, ["base_maximum_fire_damage_resistance_%"] = 943,
         ["base_cold_damage_resistance_%"] = 142, ["base_maximum_cold_damage_resistance_%"] = 944, ["base_lightning_damage_resistance_%"] = 144,
-        ["base_maximum_lightning_damage_resistance_%"] = 945, ["armour_break_physical_damage_%_dealt_as_armour_break"] = Poe2Build.Stat(19119),
-        ["accuracy_rating_+%"] = 85, ["non_skill_base_all_damage_%_to_gain_as_chaos"] = Poe2Build.Stat(17452), ["life_regeneration_rate_per_minute_%"] = 441,
-        ["number_of_additional_projectiles"] = 169, ["all_damage_can_ignite"] = Poe2Build.Stat(4727), ["always_ignite"] = 192, ["all_damage_can_chill"] = Poe2Build.Stat(4725),
-        ["chill_minimum_slow_%"] = Poe2Build.Stat(6874), ["all_damage_can_shock"] = Poe2Build.Stat(4726), ["always_shock"] = 193, ["inflict_impale_X_times_on_hit"] = Poe2Build.Stat(28293),
-        ["cannot_extract_impale"] = Poe2Build.Stat(21270), ["base_chaos_damage_resistance_%"] = 146, ["life_leeched_from_-permyriad"] = Poe2Build.Stat(19663),
-        ["mana_leeched_from_-permyriad"] = Poe2Build.Stat(19664), ["energy_shield_leeched_from_-permyriad"] = Poe2Build.Stat(19665), ["hexproof"] = Poe2Build.Stat(4412), ["number_of_chains"] = 168,
-        ["projectile_chain_from_terrain_chance_%"] = Poe2Build.Stat(12147), ["projectile_damage_+%_max_as_distance_travelled_increases"] = Poe2Build.Stat(4188),
+        ["base_maximum_lightning_damage_resistance_%"] = 945, ["armour_break_physical_damage_%_dealt_as_armour_break"] = 19120u,
+        ["accuracy_rating_+%"] = 85, ["non_skill_base_all_damage_%_to_gain_as_chaos"] = 17453u, ["life_regeneration_rate_per_minute_%"] = 441,
+        ["number_of_additional_projectiles"] = 169, ["all_damage_can_ignite"] = 4728u, ["always_ignite"] = 192, ["all_damage_can_chill"] = 4726u,
+        ["chill_minimum_slow_%"] = 6875u, ["all_damage_can_shock"] = 4727u, ["always_shock"] = 193, ["inflict_impale_X_times_on_hit"] = 28297u,
+        ["cannot_extract_impale"] = 21273u, ["base_chaos_damage_resistance_%"] = 146, ["life_leeched_from_-permyriad"] = 19665u,
+        ["mana_leeched_from_-permyriad"] = 19666u, ["energy_shield_leeched_from_-permyriad"] = 19667u, ["hexproof"] = 4413u, ["number_of_chains"] = 168,
+        ["projectile_chain_from_terrain_chance_%"] = 12148u, ["projectile_damage_+%_max_as_distance_travelled_increases"] = 4189u,
         ["base_self_critical_strike_multiplier_-%"] = 98, ["physical_damage_+%"] = 27, ["base_resist_all_elements_%"] = 137,
         // Both act on a player in the client (skill_area_of_effect_+%_final 0x1427372c0, slow_potency_+% 0x1427929c0); extra armour and
         // evasion do not: they count only with uses_default_monster_stats (0x14282b440, 0x14282b0f0).
-        ["rare_monster_mod_area_of_effect_+%_final"] = Poe2Build.Stat(19652), ["monster_slow_potency_+%_final"] = Poe2Build.Stat(19651),
+        ["rare_monster_mod_area_of_effect_+%_final"] = 19654u, ["monster_slow_potency_+%_final"] = 19653u,
     };
 
     private const double RareModSeconds = 60;   // in the line's text

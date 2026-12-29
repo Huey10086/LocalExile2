@@ -11,13 +11,15 @@ namespace GameServer.Core.Protocol.Instance;
 /// damage in a larger area. A charged blade fires beams as it goes. It is let go by itself after base_maximum_channel_time.
 /// Ours: the fissures are as long as the area radius in cells, as Earthrend's, also past a blade sought; the explosions'
 /// delays. From Blood Stance it leaves Blood Ground
-/// round its blades (InstanceSessionPoe2.BloodGround.cs). Not here: the lightning share of a charged blade's explosion, the Sand Stance's disks.
+/// round its blades (InstanceSessionPoe2.BloodGround.cs) and its explosions make bleed; from Sand Stance a Sand Disk stands round each "for as long as
+/// you hold the Skill" (ActiveSkills.json), and a charged blade's explosion has its share of lightning.
+/// Inferred: the disk's set lasts 150 ms and hits every 150 ms, so a new one follows each until the key is let go, all with one wait for an enemy.
 /// </summary>
 public static class BladePlungePoe2
 {
     public const string Effect = "BladePlungePlayer";
     public const double SeekRange = 60, MostExplodeSeconds = 0.2;
-    public const int Explosion = 1, Beams = 2, BloodPool = 3;
+    public const int Explosion = 1, Beams = 2, BloodPool = 3, SandDisk = 4;
 
     /// <summary>When the sword goes into the ground, as a share of the first attack time: the event "plunge" of the first clip (619 of 750 ms, 481 of 583,
     /// 343 of 416, 275 of 333), which has no contact; the class strikes at its own event (0x141efae80 to 0x141ef9f80).</summary>
@@ -44,6 +46,28 @@ public sealed partial class InstanceSessionPoe2
 {
     // The channel, from its first use to its end.
     private SkillCastPoe2? _plunge;
+    private bool _plungeSandy;            // it was used from Sand Stance
+    private Dictionary<int, double> _plungeDisks = [];
+
+    /// <summary>What Blade Plunge's stances and a charge do to its blades: the Sand Disks, the bleeding, the lightning (Game_POE2_PLUNGE_COATINGS).</summary>
+    public static bool PlungeCoatings { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLUNGE_COATINGS") != "0";
+
+    // The plunge's fissure ended in a blade: the disk round it, and the next when that is over.
+    private IEnumerable<byte[]> SandRoundBlade(AttackUse use, (int X, int Y) cell, double now)
+    {
+        if (!PlungeCoatings || !_plungeSandy || _plunge is not { } plunge || use.Gem.Effect.Id != BladePlungePoe2.Effect) return [];
+        double seconds = use.Value(BladePlungePoe2.SandDisk, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier;
+        if (seconds <= 0) return [];
+        var again = _plungeDisks;
+        return Raise(now);
+
+        IEnumerable<byte[]> Raise(double t)
+        {
+            if (!ReferenceEquals(_plunge, plunge) || !_blades.Any(b => b.Cell == cell)) return [];
+            Schedule(t + seconds, Raise);
+            return MakeDisks(use, BladePlungePoe2.SandDisk, cell, 0, t, again);
+        }
+    }
 
     private static void RegisterBladePlunge(SkillRegistryPoe2 registry) =>
         registry.Add(BladePlungePoe2.Effect, new SkillBehaviourPoe2((s, cast) => s.Plunge(cast)) { Echo = false, Release = (s, cast) => s.EndPlunge(cast) });
@@ -71,7 +95,9 @@ public sealed partial class InstanceSessionPoe2
         }, cancellable: true);
         NoteClientAction(cast.SkillId, _attackFreeAt);
         var action = StartPlayerAction(cast.From.X, cast.From.Y, aim.X, aim.Y, cast.SkillId, cast.Flags, cast.Monster is null ? null : cast.Target);
-        _plungeBloody = _usedBlood;
+        _plungeBloody = _usedBlood && (!PlungeCoatings || BloodNotSand());
+        _plungeSandy = _usedSand && SandNotBlood();
+        _plungeDisks = [];
         return [action];
     }
 
@@ -93,15 +119,20 @@ public sealed partial class InstanceSessionPoe2
         bool full = now >= first.Start + 2 * first.Seconds - 1e-6;
         double more = full ? 1 + use.Value(BladePlungePoe2.Explosion, "plunging_blade_damage_+%_final_at_max_charge") / 100.0 : 1;
         var blast = more == 1 ? use : Weaker(use, more) with { More = use.More * more };
-        double radius = AreaCells(use.Value(BladePlungePoe2.Explosion, "active_skill_base_area_of_effect_radius")
-            + (full ? use.Value(BladePlungePoe2.Explosion, "plunging_blade_explosion_base_radius_+_at_max_charge") : 0), use.Modifiers.RadiusMultiplier);
+        if (PlungeCoatings && _plungeBloody && use.Has(BladePlungePoe2.Explosion, "plunging_blade_explosion_inflict_bleeding_on_hit_when_coated_in_blood")) blast = blast with { Bleeds = true };
+        // A charged blade's: "Convert {0}% of Physical damage to Lightning damage".
+        var charged = blast;
+        if (PlungeCoatings && use.Value(BladePlungePoe2.Explosion, "plunging_blade_physical_damage_%_to_convert_to_lightning_when_blade_is_charged") is > 0 and var share
+            && TriggeredUse(first.SkillId, gem, now, added: new Dictionary<string, int> { ["active_skill_base_physical_damage_%_to_convert_to_lightning"] = share }) is { } lit)
+            charged = (more == 1 ? lit : Weaker(lit, more) with { More = lit.More * more }) with { Bleeds = blast.Bleeds };
+        double radius = SetRadius(use, BladePlungePoe2.Explosion, full ? use.Value(BladePlungePoe2.Explosion, "plunging_blade_explosion_base_radius_+_at_max_charge") : 0);
         double reach = SkillModifiers.Radius(use.Value(0, "active_skill_base_area_of_effect_radius"), use.Modifiers.RadiusMultiplier) + BladeSize;
         var player = Walk.Cell(now);
         foreach (var blade in _blades.Where(b => Distance(player, b.Cell) <= reach).ToList())
             Schedule(now + _random.NextDouble() * BladePlungePoe2.MostExplodeSeconds, t =>
             {
                 if (!_blades.Contains(blade)) return [];
-                List<byte[]> blown = [.. EndBlade(blade), .. AttackArea(blast, BladePlungePoe2.Explosion, blade.Cell, radius, t)];
+                List<byte[]> blown = [.. EndBlade(blade), .. AttackArea(t < blade.ChargedUntil ? charged : blast, BladePlungePoe2.Explosion, blade.Cell, radius, t)];
                 if (t < blade.ChargedUntil) FireBeams(use, BladePlungePoe2.Beams, blade.Cell, t);
                 return blown;
             });

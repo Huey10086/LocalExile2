@@ -50,7 +50,7 @@ public sealed class Poe2MapChecks
         [.. (act switch { 2 => Act2, 4 => Act4, 1 or 3 or 5 or 6 or 10 => Common, _ => [0] }).Select(k => (uint)k << 19)];
 
     /// <summary>The numbers were worked out on the 1.0.1 client; Game_POE2_MAP_PER_INSTANCE=0 sends 0 again.</summary>
-    public static bool Enabled { get; } = Poe2Build.Is101 && Environment.GetEnvironmentVariable("Game_POE2_MAP_PER_INSTANCE") != "0";
+    public static bool Enabled { get; } = Environment.GetEnvironmentVariable("Game_POE2_MAP_PER_INSTANCE") != "0";
 
     readonly string? _path;
     readonly Action<string>? _log;

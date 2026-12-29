@@ -26,54 +26,54 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The totals' client keys (Stats row + 1 of 1.0).</summary>
     public static class PanelKeys
     {
-        public static uint ManaRecovery => Poe2Build.Stat(0x57a);
+        public static uint ManaRecovery => 0x57bu;
         public const uint ManaRegeneration = 0xf4;
-        public static uint LifeRecovery => Poe2Build.Stat(0x579);
+        public static uint LifeRecovery => 0x57au;
         public const uint LifeRegeneration = 0xf3;
         public const uint ShieldRecharge = 0xf5;
-        public static uint ShieldRechargeDelay => Poe2Build.Stat(0x548d);
-        public static uint AilmentThreshold => Poe2Build.Stat(0x25d5);
-        public static uint ArmourToPhysical => Poe2Build.Stat(0x5c12);
-        public static uint ArmourToFire => Poe2Build.Stat(0x5c13);
-        public static uint ArmourToCold => Poe2Build.Stat(0x5c14);
-        public static uint ArmourToLightning => Poe2Build.Stat(0x5c15);
-        public static uint ArmourToChaos => Poe2Build.Stat(0x5c16);
-        public static uint ElementalArmourAsOne => Poe2Build.Stat(0x5c10);
-        public static uint ShowBlock => Poe2Build.Stat(0x1a46);
-        public static uint LifeRecoup => Poe2Build.Stat(0x2272);
-        public static uint ManaRecoup => Poe2Build.Stat(0x42a);
-        public static uint ThornsMinimum => Poe2Build.Stat(0x4d30);
-        public static uint ThornsMaximum => Poe2Build.Stat(0x4d31);
-        public static uint RageLossDelay => Poe2Build.Stat(0x49de);
-        public static uint RageLoss => Poe2Build.Stat(0x2b0c);
-        public static uint IgniteDuration => Poe2Build.Stat(0x521e);
-        public static uint FreezeDuration => Poe2Build.Stat(0x521f);
-        public static uint ShockDuration => Poe2Build.Stat(0x5220);
+        public static uint ShieldRechargeDelay => 0x5490u;
+        public static uint AilmentThreshold => 0x25d6u;
+        public static uint ArmourToPhysical => 0x5c13u;
+        public static uint ArmourToFire => 0x5c14u;
+        public static uint ArmourToCold => 0x5c15u;
+        public static uint ArmourToLightning => 0x5c16u;
+        public static uint ArmourToChaos => 0x5c17u;
+        public static uint ElementalArmourAsOne => 0x5c11u;
+        public static uint ShowBlock => 0x1a47u;
+        public static uint LifeRecoup => 0x2273u;
+        public static uint ManaRecoup => 0x42bu;
+        public static uint ThornsMinimum => 0x4d32u;
+        public static uint ThornsMaximum => 0x4d33u;
+        public static uint RageLossDelay => 0x49dfu;
+        public static uint RageLoss => 0x2b0du;
+        public static uint IgniteDuration => 0x5221u;
+        public static uint FreezeDuration => 0x5222u;
+        public static uint ShockDuration => 0x5223u;
         public const uint ChillDuration = 0x26b;
-        public static uint BleedDuration => Poe2Build.Stat(0x3d19);
-        public static uint PoisonDuration => Poe2Build.Stat(0x3d1a);
-        public static uint MaximumBlock => Poe2Build.Stat(0x3557);
-        public static uint MaximumEndurance => Poe2Build.Stat(0xa04);
-        public static uint MaximumFrenzy => Poe2Build.Stat(0xa05);
-        public static uint MaximumPower => Poe2Build.Stat(0xa06);
-        public static uint MaximumRage => Poe2Build.Stat(0x2ac7);
-        public static uint ItemArmour => Poe2Build.Stat(0x4a5d);
-        public static uint ItemShield => Poe2Build.Stat(0x5865);
-        public static uint ItemEvasion => Poe2Build.Stat(0x5866);
+        public static uint BleedDuration => 0x3d1au;
+        public static uint PoisonDuration => 0x3d1bu;
+        public static uint MaximumBlock => 0x3558u;
+        public static uint MaximumEndurance => 0xa05u;
+        public static uint MaximumFrenzy => 0xa06u;
+        public static uint MaximumPower => 0xa07u;
+        public static uint MaximumRage => 0x2ac8u;
+        public static uint ItemArmour => 0x4a5eu;
+        public static uint ItemShield => 0x5866u;
+        public static uint ItemEvasion => 0x5867u;
 
         /// <summary>thorns_minimum_ and thorns_maximum_{type}_damage.</summary>
         public static readonly IReadOnlyList<(string Type, uint Minimum, uint Maximum)> Thorns =
-            [("physical", Poe2Build.Stat(0x4d13), Poe2Build.Stat(0x4d14)), ("fire", Poe2Build.Stat(0x4d17), Poe2Build.Stat(0x4d18)), ("cold", Poe2Build.Stat(0x4d15), Poe2Build.Stat(0x4d16)), ("lightning", Poe2Build.Stat(0x4d19), Poe2Build.Stat(0x4d1a)), ("chaos", Poe2Build.Stat(0x4d1b), Poe2Build.Stat(0x4d1c))];
+            [("physical", 0x4d15u, 0x4d16u), ("fire", 0x4d19u, 0x4d1au), ("cold", 0x4d17u, 0x4d18u), ("lightning", 0x4d1bu, 0x4d1cu), ("chaos", 0x4d1du, 0x4d1eu)];
 
         /// <summary>immune_to_ (virtual_immune_to_ for bleeding and poison).</summary>
         public static readonly IReadOnlyList<(PlayerAilmentPoe2 Ailment, uint Key)> Immune =
-            [(PlayerAilmentPoe2.Ignite, Poe2Build.Stat(0x1230)), (PlayerAilmentPoe2.Chill, Poe2Build.Stat(0x1231)), (PlayerAilmentPoe2.Freeze, Poe2Build.Stat(0x122f)), (PlayerAilmentPoe2.Shock, Poe2Build.Stat(0x11a7)),
-                (PlayerAilmentPoe2.Bleed, Poe2Build.Stat(0x115b)), (PlayerAilmentPoe2.Poison, Poe2Build.Stat(0x1f94))];
+            [(PlayerAilmentPoe2.Ignite, 0x1231u), (PlayerAilmentPoe2.Chill, 0x1232u), (PlayerAilmentPoe2.Freeze, 0x1230u), (PlayerAilmentPoe2.Shock, 0x11a8u),
+                (PlayerAilmentPoe2.Bleed, 0x115cu), (PlayerAilmentPoe2.Poison, 0x1f95u)];
 
         /// <summary>The flask and charm rows that show a sum of the player's stats, as the flasks count it (Poe2FlaskRules).</summary>
         public static readonly IReadOnlyList<(string Stat, uint Key)> Flasks =
             [("flask_life_to_recover_+%", 0x187), ("flask_mana_to_recover_+%", 0x188), ("flask_life_recovery_rate_+%", 0x300),
-                ("flask_mana_recovery_rate_+%", 0x301), ("charm_duration_+%", Poe2Build.Stat(0x4ca1)), ("generate_x_charges_for_charms_per_minute", Poe2Build.Stat(0x4ab9))];
+                ("flask_mana_recovery_rate_+%", 0x301), ("charm_duration_+%", 0x4ca3u), ("generate_x_charges_for_charms_per_minute", 0x4abau)];
     }
 
     // These lead on, in the client's calculators, to speeds, costs and counts, but only with a stat of these names: every way there was read

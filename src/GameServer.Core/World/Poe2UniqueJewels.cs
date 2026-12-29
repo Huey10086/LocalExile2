@@ -111,14 +111,14 @@ public sealed class Poe2UniqueJewels
     }
 
     // Cursecarver rolls one named curse. The +4 is specific to that effect, independently of its gem tags.
-    // Older 1.0.1 catalogs omit the group. These are the five matching Mods rows, with the 1.0 Stats keys.
-    internal static readonly (string Mod, ushort Hash, string Stat, string Effect, uint Key100)[] NamedCurses =
+    // Older 1.0.1 catalogs omit the group. These are the five matching Mods rows, with their Stats keys.
+    internal static readonly (string Mod, ushort Hash, string Stat, string Effect, uint Key)[] NamedCurses =
     [
-        ("UniqueElementalWeaknessGemLevel1", 34344, "elemental_weakness_gem_level_+", "ElementalWeaknessPlayer", 21512),
-        ("UniqueVulnerabilityGemLevel1", 45088, "vulnerability_gem_level_+", "VulnerabilityPlayer", 21513),
-        ("UniqueDespairGemLevel1", 42691, "despair_gem_level_+", "DespairPlayer", 21514),
-        ("UniqueEnfeebleGemLevel1", 29537, "enfeeble_gem_level_+", "EnfeeblePlayer", 21515),
-        ("UniqueTemporalChainsGemLevel1", 56274, "temporal_chains_gem_level_+", "TemporalChainsPlayer", 21516),
+        ("UniqueElementalWeaknessGemLevel1", 34344, "elemental_weakness_gem_level_+", "ElementalWeaknessPlayer", 0x540b),
+        ("UniqueVulnerabilityGemLevel1", 45088, "vulnerability_gem_level_+", "VulnerabilityPlayer", 0x540c),
+        ("UniqueDespairGemLevel1", 42691, "despair_gem_level_+", "DespairPlayer", 0x540d),
+        ("UniqueEnfeebleGemLevel1", 29537, "enfeeble_gem_level_+", "EnfeeblePlayer", 0x540e),
+        ("UniqueTemporalChainsGemLevel1", 56274, "temporal_chains_gem_level_+", "TemporalChainsPlayer", 0x540f),
     ];
 
     public static Poe2UniqueJewels Load(string path = DefaultPath)
@@ -131,7 +131,7 @@ public sealed class Poe2UniqueJewels
             [.. m.GetProperty("stats").EnumerateArray().Select(s => new Poe2Items.ModRange(s.GetProperty("id").GetString()!, s.GetProperty("min").GetInt32(), s.GetProperty("max").GetInt32()))]);
         var rolls = root.GetProperty("rolls").EnumerateObject().ToDictionary(p => p.Name, p => (IReadOnlyList<Group>)[.. p.Value.EnumerateArray().Select(g =>
             new Group(g.GetProperty("min").GetInt32(), g.GetProperty("max").GetInt32(), [.. g.GetProperty("mods").EnumerateArray().Select(Mod)]))]);
-        if (Protocol.Poe2Build.Is101 && !rolls.ContainsKey("Cursecarver"))
+        if (!rolls.ContainsKey("Cursecarver"))
             rolls["Cursecarver"] = [new Group(1, 1, [.. NamedCurses.Select(c =>
                 new Poe2Uniques.UniqueMod(c.Mod, c.Hash, [new(c.Stat, 4, 4)]))])];
         var hatches = root.GetProperty("hatches").EnumerateObject().ToDictionary(p => p.Name, p => new Hatch(p.Value.GetProperty("kills").GetInt32(),

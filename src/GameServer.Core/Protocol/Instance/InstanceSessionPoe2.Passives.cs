@@ -97,8 +97,8 @@ public sealed partial class InstanceSessionPoe2
             var before = CurrentSheet();
             (_passiveTree, _passiveRules, _ascendancyOn, _passiveDamage) = (tree ?? Poe2PassiveTree.Empty, rules || ascendancy, ascendancy, damage);
             bool dropped = dropGone && DropGoneNodes();
-            if (dropped || _passives.Keys.Any(n => GrantedBy(n) != n)
-                || _passiveNodes.SmallEffect(ActiveAllocations(), GrantedBy) != 0 || _treeJewels.Items.Count > 0 || _coins.Items.Count > 0) EnterWithOverrides(before);
+            if (dropped || _passives.Keys.Any(n => _passiveTree.EffectOf(n, _player.ClassRow, _ascendancyClass) != n)
+                || _passiveNodes.SmallEffect(ActiveAllocations()) != 0 || _treeJewels.Items.Count > 0 || _coins.Items.Count > 0) EnterWithOverrides(before);
             EnterWithGrantedGems();
         }
     }
@@ -129,7 +129,7 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
-    // The player was made before the tree was known: an Abyssal Lich's overrides go into the stats and the full pools it
+    // The player was made before the tree was known: an Abyssal Lich's or a class's overrides go into the stats and the full pools it
     // enters with.
     private void EnterWithOverrides(Poe2CharacterStats.Sheet before)
     {
@@ -248,6 +248,8 @@ public sealed partial class InstanceSessionPoe2
         return NewSheet();
     }
 
+    private static readonly string[] Attributes = ["strength", "dexterity", "intelligence", "all_attributes"];
+
     private Poe2CharacterStats.Sheet NewSheet() =>
         Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers(), .. GemLevelModifiers(), .. CharmSlotModifier(),
             .. _extraMovementPercent + _shieldMovementPercent is var extra and not 0 ? new[] { ("base_movement_velocity_+%", 0u, extra) } : [],
@@ -258,7 +260,9 @@ public sealed partial class InstanceSessionPoe2
             .. _shieldAfterPowerCharge && SheetStatBag().GetValueOrDefault(ShieldAfterPowerCharge) is var consumed and not 0
                 ? new[] { ("maximum_energy_shield_+%", 0u, consumed) } : [],
             .. Poe2PassiveStats.Enabled && WornIncreases(SheetStatBag()).EnergyShield is var piece and not 0
-                ? new[] { (Poe2CharacterStats.WornShieldIncrease, 0u, (int)Math.Round(piece * 100)) } : [], .. SheetGrants(SheetStatBag())]) with
+                ? new[] { (Poe2CharacterStats.WornShieldIncrease, 0u, (int)Math.Round(piece * 100)) } : [], .. SheetGrants(SheetStatBag()),
+            // The tests' extra stats: of them only the attributes belong here, the others are read from the stats of combat.
+            .. BonusPlayerStats.Where(b => b.Key.StartsWith("additional_", StringComparison.Ordinal) && Attributes.Contains(b.Key[11..])).Select(b => (b.Key, 0u, b.Value))]) with
         {
             MovementSlowPercent = _movementSlow,
             SlowKeepsBase = _movementSlow != 0 && SheetStatBag().GetValueOrDefault("movement_speed_cannot_be_reduced_below_base") != 0,
@@ -273,7 +277,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<(string Id, uint Key, int Value)> PassiveModifiers() => WithSupportColours(NodeModifiers()).Concat(BuiltUpModifiers());
 
     /// <summary>What the nodes grant, and all that it was made from: the allocations, the worn items and the jewels.</summary>
-    private sealed record KeptNodes((byte, bool, bool, long, long, long, object?) Of, object?[] Tables, KeyValuePair<ushort, ushort>[] Passives, KeyValuePair<ushort, byte>[] Sets,
+    private sealed record KeptNodes((byte, bool, long, long, long, object?) Of, object?[] Tables, KeyValuePair<ushort, ushort>[] Passives, KeyValuePair<ushort, byte>[] Sets,
         Item?[] Worn, List<(string Id, uint Key, int Value)> Made, bool Colours);
 
     // A few: a skill kept to the other weapon set asks for both within one use, and the check of the requirements (UnmetRows) for the items'
@@ -290,7 +294,7 @@ public sealed partial class InstanceSessionPoe2
         // First: it can ask for the stats itself. The body armour counts for some nodes also when its requirements are not met.
         Item?[] worn = [.. WornItems(), Equipment[Poe2Equipment.BodyArmourRow].Items.FirstOrDefault()?.Item];
         var jewels = TreeJewelEffects();
-        (byte, bool, bool, long, long, long, object?) of = (_weaponSet, Poe2PassiveStats.Enabled, Poe2Build.Is100, _player.ClassRow, _ascendancyClass, _treeJewels.Revision, jewels);
+        (byte, bool, long, long, long, object?) of = (_weaponSet, Poe2PassiveStats.Enabled, _player.ClassRow, _ascendancyClass, _treeJewels.Revision, jewels);
         object?[] tables = [_passiveNodes, _passiveTree, CraftingData, Poe2Uniques.Current, Poe2UniqueJewels.Current];
         foreach (var kept in _nodesKept)
             if (kept.Of.Equals(of) && kept.Tables.AsSpan().SequenceEqual(tables, ReferenceEqualityComparer.Instance)
@@ -308,7 +312,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private List<(string Id, uint Key, int Value)> MakeNodeModifiers(Poe2Passives.JewelEffects? jewels) =>
-        [.. WithBodyArmourGrants(_passiveNodes.Modifiers(ActiveAllocations().Concat(InstilledPassives()), _passiveTree, jewels, GrantedBy))];
+        [.. WithBodyArmourGrants(_passiveNodes.Modifiers(ActiveAllocations().Concat(InstilledPassives().Select(p => Counted(p.Node, p.Choice))), _passiveTree, jewels))];
 
     private static bool Same<T>(KeyValuePair<ushort, T>[] kept, IReadOnlyCollection<KeyValuePair<ushort, T>> now) where T : struct, IEquatable<T>
     {
@@ -321,10 +325,11 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<(ushort Node, ushort Choice)> ActiveAllocations() =>
         _passives.Where(p => !_passiveSets.TryGetValue(p.Key, out byte s) || s == _weaponSet + 1)
-            .Select(p => (p.Key, p.Value));
+            .Select(p => Counted(p.Key, p.Value));
 
-    // The node whose stats this one grants to the character: another for some classes and for a variant ascendancy.
-    private ushort GrantedBy(ushort node) => _passiveTree.EffectOf(node, _player.ClassRow, _ascendancyClass);
+    // As the class and the ascendancy have the node, one that an item allocates too: the client's lookup (0x1422d7900 on 1.0.1) goes by the
+    // node alone. That an item's node comes through it is inferred.
+    private (ushort Node, ushort Choice) Counted(ushort node, ushort choice) => _passiveTree.Counting(node, choice, _player.ClassRow, _ascendancyClass);
 
     // The nodes the client would drop from these allocations though connected (Poe2PassiveTree.Locked).
     private IReadOnlySet<ushort> LockedNodes(IReadOnlyDictionary<ushort, byte> allocations, IEnumerable<ushort> choices) =>

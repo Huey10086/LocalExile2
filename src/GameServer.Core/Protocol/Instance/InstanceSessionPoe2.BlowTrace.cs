@@ -22,6 +22,24 @@ public sealed partial class InstanceSessionPoe2
             c.Data.Shape is 2 or 4 ? c.Arc * 180 / Math.PI : 0, c.Direction, seconds * 1000);
     }
 
+    // Lab only, the line of HitMonster and SpellHitTraced for a skill whose hits go by neither.
+    private void TraceHit(int i, string effect, (int X, int Y) from, int before, double now)
+    {
+        if (MonsterTrace is not { } trace || before <= 0) return;
+        var (at, her) = (MonsterCell(i, now), PlayerCellAt(now));
+        trace($"lab-hit {MonsterId(i)} by {effect} actor {PlayerId} from {from.X},{from.Y} at {at.X},{at.Y} her {her.X},{her.Y} life {before}->{_monsterLife[i]}");
+    }
+
+    // Lab only: both lines of a hit by KindRoll, which DamageMonster weakens as a whole: each type has its share of the life lost
+    // (of a hit that kills, what was rolled).
+    private void TraceKindHit(int i, string effect, (int X, int Y) from, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, int before, double now)
+    {
+        if (MonsterTrace is null || before <= 0) return;
+        double sum = rolled.Sum(r => (double)r.Amount), taken = sum > 0 && _monsterLife[i] > 0 ? (before - _monsterLife[i]) / sum : 1;
+        TraceParts(i, DamagePoe2.From(e => rolled.Where(r => TypeOf(r.Type) == e).Sum(r => r.Amount * taken)), LastSpellCritical);
+        TraceHit(i, effect, from, before, now);
+    }
+
     // What became of the hit just dealt: DamagePlayer leaves LastDefence None where it stops before the defences.
     private string BlowResult(double now) => LastDefence != DefenceOutcome.None ? LastDefence.ToString().ToLowerInvariant()
         : InScene(now) ? "scene" : CannotBeDamaged ? "immune" : "none";
@@ -46,5 +64,34 @@ public sealed partial class InstanceSessionPoe2
     {
         if (MonsterTrace is null) return;
         TraceBlow(shot.Monster, shot.Attack.Effect ?? shot.Attack.Projectile?.Id, shot.Sequence, new("shot", "path", from, radius, Way: (shot.Ux, shot.Uy)), now, inside, result);
+    }
+
+    // Lab only, the same line for a hit of one of the player's minions: by "minion:" and its type, the actor is the minion.
+    private void TraceMinionHit(Minion m, int i, int before, double now)
+    {
+        if (MonsterTrace is not { } trace || before <= 0) return;
+        var (from, at, her) = (m.Walk.Cell(now), MonsterCell(i, now), PlayerCellAt(now));
+        trace($"lab-hit {MonsterId(i)} by minion:{m.Monster.VarietyId.Split('/')[^1]} actor {m.Id} from {from.X},{from.Y} at {at.X},{at.Y} her {her.X},{her.Y} life {before}->{_monsterLife[i]}");
+    }
+
+    // Lab only: what the hit whose "lab-hit" line follows takes of each type after the defences, and whether it is critical.
+    private void TraceParts(int i, DamagePoe2 parts, bool critical) =>
+        MonsterTrace?.Invoke(FormattableString.Invariant($"lab-part {MonsterId(i)} {parts.Physical:0.##} {parts.Fire:0.##} {parts.Cold:0.##} {parts.Lightning:0.##} {parts.Chaos:0.##} {(critical ? 1 : 0)}"));
+
+    // Lab only: the area by which the i-th monster was last reached, for the trace of the hit that follows (TraceArea). Of a
+    // cone the radius is its length, of a line or a square half its width.
+    private readonly Dictionary<int, (double X, double Y, double Radius, double At)> _reachedBy = [];
+
+    private bool ReachedNow(bool inside, int i, double x, double y, double radius, double now)
+    {
+        if (inside && MonsterTrace is not null) _reachedBy[i] = (x, y, radius, now);
+        return inside;
+    }
+
+    // Lab only, before the line of a hit: the circle that reached the monster at this moment, if one did.
+    private void TraceArea(int i, double now)
+    {
+        if (_reachedBy.Remove(i, out var by) && by.At == now)
+            MonsterTrace?.Invoke(FormattableString.Invariant($"lab-area {MonsterId(i)} {by.X:0.##} {by.Y:0.##} {by.Radius:0.###}"));
     }
 }

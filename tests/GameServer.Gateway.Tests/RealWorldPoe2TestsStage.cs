@@ -12,10 +12,10 @@ public sealed class LocalStage
     public LocalStage()
     {
         string? stage = Environment.GetEnvironmentVariable("LE2_STAGE");
-        if (string.IsNullOrWhiteSpace(stage) || !Poe2Build.Is100) return;   // the tests are skipped
+        if (string.IsNullOrWhiteSpace(stage)) return;   // the tests are skipped
         string bundles = Environment.GetEnvironmentVariable("Game_POE2_BUNDLES")
             ?? @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
-        Console.WriteLine($"[stage] {Check(Path.GetFullPath(stage), bundles, Poe2Build.Profile)}");
+        Console.WriteLine($"[stage] {Check(Path.GetFullPath(stage), bundles)}");
     }
 
     const string Again = "Generate a new stage from the selected installation.";
@@ -53,9 +53,9 @@ public sealed class LocalStage
             ? build.Groups[1].Value : null;
     }
 
-    /// <summary>Stops on a stage that is unfinished, partial or from another build than the installation. Returns what
+    /// <summary>Stops on a stage that is unfinished, partial or from another build than the supported one or the installation. Returns what
     /// could be compared. <c>install_data.py --verify</c> applies the same rules.</summary>
-    public static string Check(string stage, string bundles, string expectedProfile)
+    public static string Check(string stage, string bundles)
     {
         string path = Path.Combine(stage, "manifest.json");
         Assert.True(File.Exists(path), $"No manifest.json in {stage}. It is written last, so the run did not finish. {Again}");
@@ -72,7 +72,7 @@ public sealed class LocalStage
         var listed = Field("files", JsonValueKind.Array);
         Assert.True(steps is not null && listed is not null, $"The manifest.json in {stage} lists no steps or files. {Again}");
         string? profile = Field("profile", JsonValueKind.String)?.GetString();
-        Assert.True(profile == expectedProfile, $"The stage's profile is {profile ?? "missing"}, expected {expectedProfile}. {Again}");
+        Assert.True(profile == Poe2Build.Profile, $"The stage's profile is {profile ?? "missing"}, expected {Poe2Build.Profile}. {Again}");
         Assert.True(Field("partial", JsonValueKind.False) is not null,
             $"The stage is partial ({steps.Value.GetArrayLength()} steps). Run the generator without --through.");
         var files = listed.Value.EnumerateArray().Select(f => f.ToString()).ToList();
@@ -81,8 +81,10 @@ public sealed class LocalStage
             $"The stage misses {missing.Count} of its {files.Count} files: {string.Join(", ", missing.Take(3))}. {Again}");
         string? staged = Field("steamBuild", JsonValueKind.String)?.GetString();
         string? installed = InstalledBuild(bundles);
+        // Made from a copy of the client that does not say it, as on the test servers: the profile above is what it was made for.
         if (staged is null || !Regex.IsMatch(staged, "^[0-9]+$"))
             return $"The stage does not name its Steam build. Installed: {installed ?? "unknown"}. Not compared.";
+        Assert.True(staged == Poe2Build.SteamBuild, $"The stage's Steam build is {staged}, only {Poe2Build.SteamBuild} is supported. {Again}");
         if (installed is null)
             return $"The stage is from Steam build {staged}. The installation's build is not available. Not compared.";
         Assert.True(staged == installed, $"The stage is from Steam build {staged}, the installation is build {installed}. {Again}");
@@ -93,11 +95,11 @@ public sealed class LocalStage
 /// <summary>The stage check on temporary files. Named after <see cref="RealWorldPoe2Tests"/> so its filter runs both.</summary>
 public sealed class RealWorldPoe2TestsStage
 {
-    const string Whole = """{"profile":"1.0","steamBuild":"200","partial":false,"steps":["passives"],"files":["poe2/a.json"]}""";
-    const string Steam = "\"AppState\" { \"installdir\" \"poe2\" \"buildid\" \"200\" \"TargetBuildID\" \"300\" }";
+    const string Whole = """{"profile":"1.0.1","steamBuild":"27643583","partial":false,"steps":["passives"],"files":["poe2/a.json"]}""";
+    const string Steam = "\"AppState\" { \"installdir\" \"poe2\" \"buildid\" \"27643583\" \"TargetBuildID\" \"300\" }";
 
     // A stage and a Steam library made of temporary files. No game data.
-    static string Checked(string? manifest, string? steam, string expectedProfile = "1.0")
+    static string Checked(string? manifest, string? steam)
     {
         var temp = Directory.CreateTempSubdirectory("le2-stage-");
         try
@@ -108,7 +110,7 @@ public sealed class RealWorldPoe2TestsStage
             File.WriteAllText(Path.Combine(stage, "data/poe2/a.json"), "[1]");
             if (manifest is not null) File.WriteAllText(Path.Combine(stage, "manifest.json"), manifest);
             if (steam is not null) File.WriteAllText(Path.Combine(temp.FullName, "steamapps/appmanifest_2694490.acf"), steam);
-            return LocalStage.Check(stage, bundles + Path.DirectorySeparatorChar, expectedProfile);
+            return LocalStage.Check(stage, bundles + Path.DirectorySeparatorChar);
         }
         finally { temp.Delete(recursive: true); }
     }
@@ -156,22 +158,13 @@ public sealed class RealWorldPoe2TestsStage
     }
 
     [Fact]
-    public void Same_build_number_does_not_make_profiles_interchangeable()
-    {
-        string updated = Whole.Replace("1.0", "1.0.1");
-        Assert.Contains("both Steam build 200", Checked(updated, Steam, "1.0.1"));
-        Assert.Contains("expected 1.0.1", Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Checked(Whole, Steam, "1.0.1")).Message);
-        Assert.Contains("profile is 1.0.1", Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Checked(updated, Steam)).Message);
-    }
-
-    [Fact]
     public void A_whole_stage_of_the_installed_build_is_accepted() =>
-        Assert.Contains("both Steam build 200", Checked(Whole, Steam));
+        Assert.Contains("both Steam build 27643583", Checked(Whole, Steam));
 
     [Theory]
-    [InlineData("\"200\"", "\"100\"", "Steam build 100, the installation is build 200")]
-    [InlineData("\"1.0\"", "\"0.5.5\"", "profile is 0.5.5")]
-    [InlineData("\"profile\":\"1.0\",", "", "profile is missing")]
+    [InlineData("\"27643583\"", "\"27491293\"", "Steam build is 27491293, only 27643583 is supported")]
+    [InlineData("\"1.0.1\"", "\"1.0\"", "profile is 1.0, expected 1.0.1")]
+    [InlineData("\"profile\":\"1.0.1\",", "", "profile is missing")]
     [InlineData("false", "true", "partial (1 steps)")]
     [InlineData("\"partial\":false,", "", "partial (1 steps)")]
     [InlineData("a.json\"", "a.json\",\"poe2/gone.json\"", "misses 1 of its 2 files: poe2/gone.json")]
@@ -198,5 +191,10 @@ public sealed class RealWorldPoe2TestsStage
     [InlineData("\"unknown\"")]
     [InlineData("null")]
     public void A_stage_without_a_known_build_is_reported_and_not_compared(string build) =>
-        Assert.Contains("does not name its Steam build", Checked(Whole.Replace("\"200\"", build), Steam));
+        Assert.Contains("does not name its Steam build", Checked(Whole.Replace("\"27643583\"", build), Steam));
+
+    [Fact]
+    public void An_installation_of_another_build_is_refused() =>
+        Assert.Contains("the installation is build 27491293",
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Checked(Whole, Steam.Replace("27643583", "27491293"))).Message);
 }

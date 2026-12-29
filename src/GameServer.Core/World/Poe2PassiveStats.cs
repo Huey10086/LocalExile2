@@ -25,7 +25,7 @@ public static class Poe2PassiveStats
     /// <summary>"... Inherent Life granted by Strength is halved" (the two-handed wield and the triple requirements are
     /// the client's equip checks).</summary>
     public const string GiantsBlood = "keystone_giants_blood";
-    /// <summary>"Cannot be Light Stunned / Cannot Dodge Roll or Sprint"; on 1.0 "Cannot be Light Stunned / Hits taken while
+    /// <summary>"Cannot be Light Stunned / Hits taken while
     /// Sprinting only cause 35% Heavy Stun buildup / Movement Speed bonus from Sprinting is halved" (the 35 % has nothing
     /// to act on: a hit does not heavy-stun a sprinting player on this server).</summary>
     public const string UnwaveringStance = "keystone_unwavering_stance";
@@ -33,8 +33,7 @@ public static class Poe2PassiveStats
     public const string BloodMagic = "keystone_blood_magic";
     /// <summary>"Excess Life Recovery from Regeneration is applied to Energy Shield / Energy Shield does not Recharge".</summary>
     public const string ZealotsOath = "keystone_zealots_oath";
-    /// <summary>"30% less Critical Damage Bonus when on Full Life / 30% more Critical Damage Bonus when on Low Life"; on 1.0
-    /// "Deal 20% more Damage for 8 seconds when you are Hit by an Enemy while on Low Life / Hits against you have 50% more
+    /// <summary>"Deal 20% more Damage for 8 seconds when you are Hit by an Enemy while on Low Life / Hits against you have 50% more
     /// Critical Damage Bonus" (the second has nothing to act on: no monster's hit is critical on this server).</summary>
     public const string PainAttunement = "keystone_pain_attunement";
     /// <summary>"Convert 100% of maximum Energy Shield to maximum Mana / Mana Costs are Doubled".</summary>
@@ -83,10 +82,10 @@ public static class Poe2PassiveStats
         [ChaosInoculation] = "sheet life 1; chaos part of hits 0; no bleeding",
         [ResoluteTechnique] = "accuracy x2; no critical hits",
         [GiantsBlood] = "life per strength halved",
-        [UnwaveringStance] = Poe2Build.Is100 ? "no light stun; sprint speed bonus halved" : "no light stun; dodge roll and sprint refused",
+        [UnwaveringStance] = "no light stun; sprint speed bonus halved",
         [BloodMagic] = "no mana; mana costs paid with life",
         [ZealotsOath] = "excess life regeneration to energy shield; no ES recharge",
-        [PainAttunement] = Poe2Build.Is100 ? "damage x1.2 for 8 s after a hit taken on low life" : "crit bonus x0.7 at full life, x1.3 on low life",
+        [PainAttunement] = "damage x1.2 for 8 s after a hit taken on low life",
         [EldritchBattery] = "ES converted to mana; mana costs x2",
         [MindOverMatter] = "damage from mana before life; mana regeneration x0.5",
         [EternalYouth] = "life recharges instead of ES; life flasks x0.5",
@@ -306,7 +305,7 @@ public static class Poe2PassiveStats
     /// <summary>The player's stats a totem skill reads itself (InstanceSessionPoe2.PlaceTotem).</summary>
     public static readonly IReadOnlyList<string> TotemStats =
         ["summon_totem_cast_speed_+%", "totem_placement_range_+%", "totem_duration_+%", "totem_range_+%", "totem_skill_attack_speed_+%",
-            "totem_skill_skill_speed_+%", "skill_speed_+%"];
+            "totem_skill_cast_speed_+%", "totem_skill_skill_speed_+%", "skill_speed_+%"];
 
     // The increases of one kind of skill, in the same sum as the general one: the client's stable_skill_area_of_effect_+%,
     // virtual_skill_effect_duration_+% (a curse's own in combined_curse_duration_+%, 0x142734130), virtual_cooldown_speed_+% (0x142793f50)
@@ -590,15 +589,11 @@ public static class Poe2PassiveStats
         return increase;
     }
 
-    /// <summary>Whether Unwavering Stance refuses the dodge roll and the sprint: only before 1.0.</summary>
-    public static bool RefusesDodgeAndSprint(IReadOnlyDictionary<string, int>? s) =>
-        !Poe2Build.Is100 && Enabled && Has(s, UnwaveringStance);
-
     /// <summary>The sprint's movement speed increase with 1.0's Unwavering Stance: half of it, in whole percents
     /// (<c>sar 1</c> at 0x14263d421).</summary>
     public static int SprintBonus(IReadOnlyDictionary<string, int>? s, int percent) =>
         // "{0}% increased Movement Speed while Sprinting" with the sprint's own (inferred: no calculator joins the two).
-        percent + (Enabled ? S(s, "sprint_movement_speed_+%") : 0) is var all && Poe2Build.Is100 && Enabled && Has(s, UnwaveringStance) ? all / 2 : all;
+        percent + (Enabled ? S(s, "sprint_movement_speed_+%") : 0) is var all && Enabled && Has(s, UnwaveringStance) ? all / 2 : all;
 
     /// <summary>1.0's Pain Attunement: the buff (BuffDefinitions "pain_attunement", its condition has_pain_attunement_buff),
     /// its seconds, and the more damage while it lasts (the literal 20 of the client's calculator of
@@ -609,23 +604,13 @@ public static class Poe2PassiveStats
 
     /// <summary>Whether a hit by an enemy on a player on low life starts <see cref="PainAttunementBuff"/>.</summary>
     public static bool PainAttunes(IReadOnlyDictionary<string, int>? s, bool lowLife) =>
-        Poe2Build.Is100 && Enabled && lowLife && Has(s, PainAttunement);
-
-    /// <summary>A player hit's critical damage bonus with Pain Attunement before 1.0: × 0.7 on full life, × 1.3 on low
-    /// life.</summary>
-    public static int CriticalBonus(IReadOnlyDictionary<string, int>? s, int bonus, bool fullLife, bool lowLife)
-    {
-        if (Poe2Build.Is100 || !Enabled || !Has(s, PainAttunement)) return bonus;
-        double f = fullLife ? 0.7 : lowLife ? 1.3 : 1;
-        return (int)Math.Round(bonus * f, MidpointRounding.AwayFromZero);
-    }
+        Enabled && lowLife && Has(s, PainAttunement);
 
     // ---- Defences -------------------------------------------------------------------------------------------------
 
     /// <summary>The player's armour and evasion with the ascendancies' "more" (witchhunter_armour_evasion_+%_final "{0}%
     /// less Armour and Evasion Rating", master_of_elements_evasion_rating_+%_final "{0}% less Evasion Rating") and Iron
-    /// Reflexes (evasion added to armour, none left; the client's order of its StatConversion against the increases is not
-    /// decoded: the final evasion is converted).</summary>
+    /// Reflexes, which leaves no evasion (the base evasion counts in the base armour already).</summary>
     public static (double Armour, double Evasion) ArmourAndEvasion(IReadOnlyDictionary<string, int>? s, double armour, double evasion)
     {
         if (!Enabled || s is null) return (armour, evasion);
@@ -633,7 +618,7 @@ public static class Poe2PassiveStats
             * More(S(s, "armour_evasion_+%_final_from_defiance_banner"));
         armour *= both * More(S(s, "scavenged_plating_armour_+%_final"));
         evasion *= both * More(S(s, "evasion_rating_+%_final_from_stolen_sight")) * More(S(s, "master_of_elements_evasion_rating_+%_final")) * More(S(s, "evasion_rating_and_energy_shield_+%_final_from_killstreak")) * More(S(s, Poe2ConditionalStats.EvasionFinal));
-        return Has(s, IronReflexes) ? (armour + evasion, 0) : (armour, evasion);
+        return Has(s, IronReflexes) ? (armour, 0) : (armour, evasion);
     }
 
     /// <summary>The armour that counts against a physical hit: the armour, doubled by double_armour_effect ("Defend with
@@ -787,8 +772,8 @@ public static class Poe2PassiveStats
     }
 
     /// <summary>Recoup's duration: "a percentage of the damage you took over 8 seconds" (1.0's KeywordPopups Recoup; the
-    /// "4 seconds" in the life stat's name is not it). 0.5.5's was not looked up again and stays at the 4 it had.</summary>
-    public static double RecoupSeconds => Protocol.Poe2Build.Is100 ? 8 : 4;
+    /// "4 seconds" in the life stat's name is not it).</summary>
+    public const double RecoupSeconds = 8;
 
     /// <summary>The pool the threshold stats "from maximum Energy Shield" read: the energy shield, the maximum mana with
     /// Indomitable Will.</summary>

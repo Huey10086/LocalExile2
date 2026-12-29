@@ -21,20 +21,20 @@ public sealed partial class InstanceSessionPoe2
         ["body_armour_grants_x_base_fire_damage_resistance_%"] = ("base_fire_damage_resistance_%", 0x8c),
         ["body_armour_grants_x_base_cold_damage_resistance_%"] = ("base_cold_damage_resistance_%", 0x8e),
         ["body_armour_grants_x_base_lightning_damage_resistance_%"] = ("base_lightning_damage_resistance_%", 0x90),
-        ["body_armour_grants_x_strength_+%"] = ("strength_+%", Poe2Build.Stat(0x7d0)),
+        ["body_armour_grants_x_strength_+%"] = ("strength_+%", 0x7d1u),
         ["body_armour_grants_x_maximum_life_+%"] = ("maximum_life_+%", 0x77),
-        ["body_armour_grants_x_stun_threshold_+%"] = ("stun_threshold_+%", Poe2Build.Stat(0xced)),
+        ["body_armour_grants_x_stun_threshold_+%"] = ("stun_threshold_+%", 0xceeu),
         ["body_armour_grants_x_life_regeneration_rate_per_minute_%"] = ("life_regeneration_rate_per_minute_%", 0x1b9),
         ["body_armour_grants_x_base_maximum_fire_damage_resistance_%"] = ("base_maximum_fire_damage_resistance_%", 0x3af),
-        ["body_armour_grants_x_physical_damage_taken_%_as_fire"] = ("physical_damage_taken_%_as_fire", Poe2Build.Stat(0x416)),
+        ["body_armour_grants_x_physical_damage_taken_%_as_fire"] = ("physical_damage_taken_%_as_fire", 0x417u),
         ["body_armour_grants_x_base_self_critical_strike_multiplier_-%"] = ("base_self_critical_strike_multiplier_-%", 0x62),
-        ["body_armour_grants_base_armour_applies_to_chaos_damage"] = ("base_armour_applies_to_chaos_damage", Poe2Build.Stat(0x2a88)),
-        ["body_armour_grants_unaffected_by_ignite"] = ("unaffected_by_ignite", Poe2Build.Stat(0x1b43)),
-        ["body_armour_grants_armour_%_applies_to_fire_cold_lightning_damage"] = ("armour_%_applies_to_fire_cold_lightning_damage", Poe2Build.Stat(0x3c61)),
-        ["body_armour_grants_spirit_+%"] = ("spirit_+%", Poe2Build.Stat(0x3dea)),
-        ["body_armour_grants_thorns_damage_+%"] = ("thorns_damage_+%", Poe2Build.Stat(0x4d3b)),
-        ["body_armour_grants_glory_generation_+%"] = ("glory_generation_+%", Poe2Build.Stat(0x57b4)),
-        ["body_armour_grants_unaffected_by_damaging_ailments"] = (Unaffected, Poe2Build.Stat(0x5dbe)),
+        ["body_armour_grants_base_armour_applies_to_chaos_damage"] = ("base_armour_applies_to_chaos_damage", 0x2a89u),
+        ["body_armour_grants_unaffected_by_ignite"] = ("unaffected_by_ignite", 0x1b44u),
+        ["body_armour_grants_armour_%_applies_to_fire_cold_lightning_damage"] = ("armour_%_applies_to_fire_cold_lightning_damage", 0x3c62u),
+        ["body_armour_grants_spirit_+%"] = ("spirit_+%", 0x3debu),
+        ["body_armour_grants_thorns_damage_+%"] = ("thorns_damage_+%", 0x4d3du),
+        ["body_armour_grants_glory_generation_+%"] = ("glory_generation_+%", 0x57b5u),
+        ["body_armour_grants_unaffected_by_damaging_ailments"] = (Unaffected, 0x5dbfu),
     };
 
     private IEnumerable<(string Id, uint Key, int Value)> WithBodyArmourGrants(IEnumerable<(string Id, uint Key, int Value)> nodes)
@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
             && Surrounded(now)) more *= 1 + near / 100.0;
         if (s.GetValueOrDefault("knight_damage_taken_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence") is var duel and not 0
             && PlayerState("number_of_rare_or_unique_enemies_in_your_presence", now) == 1) more *= 1 + duel / 100.0;
-        if (Enraging(now)) more *= 1 - EnragedTakesLess / 100.0;   // Cadigan's Masterwork
+        if (Enraging(now) || StolenEnrage(now)) more *= 1 - EnragedTakesLess / 100.0;   // Cadigan's Masterwork, a stolen modifier
         return more;
     }
 
@@ -321,11 +321,11 @@ public sealed partial class InstanceSessionPoe2
     // How many support gems of a colour (SkillGems: 1 red, 2 green, 3 blue) are in the skill slots.
     private int SocketedSupports(int colour) => _supports.Values.Sum(s => s.Values.Count(g => g.Gem.Kind == Poe2Gems.SupportKind && g.Gem.Colour == colour));
 
-    private static readonly (string Total, uint Key, string MaximumPerX, string IfHighest)[] SupportColours =
+    internal static readonly (string Total, uint Key, string MaximumPerX, string IfHighest)[] SupportColours =
     [
-        ("total_socketed_red_skill_support_gems", Poe2Build.Stat(0x55f3), "maximum_fire_resistance_+1_per_X_corresponding_support", "no_self_critical_strike_multiplier_if_red_support_count_highest"),
-        ("total_socketed_green_skill_support_gems", Poe2Build.Stat(0x55f4), "maximum_lightning_resistance_+1_per_X_corresponding_support", Poe2SkillRecordStats.GreenSupportsPenalty),
-        ("total_socketed_blue_skill_support_gems", Poe2Build.Stat(0x55f5), "maximum_cold_resistance_+1_per_X_corresponding_support", Poe2PassiveStats.BlueSupportsCost),
+        ("total_socketed_red_skill_support_gems", 0x55f6u, "maximum_fire_resistance_+1_per_X_corresponding_support", "no_self_critical_strike_multiplier_if_red_support_count_highest"),
+        ("total_socketed_green_skill_support_gems", 0x55f7u, "maximum_lightning_resistance_+1_per_X_corresponding_support", Poe2SkillRecordStats.GreenSupportsPenalty),
+        ("total_socketed_blue_skill_support_gems", 0x55f8u, "maximum_cold_resistance_+1_per_X_corresponding_support", Poe2PassiveStats.BlueSupportsCost),
     ];
 
     // The counts the client reads for Thaumaturgical Infusion (total_socketed_X_skill_support_gems), and Gem Studded's stats
@@ -354,7 +354,7 @@ public sealed partial class InstanceSessionPoe2
     // A support gem went in or out: what counts them all.
     private IEnumerable<byte[]> SupportColoursChanged()
     {
-        if (!_passiveNodes.Modifiers(ActiveAllocations(), _passiveTree, grantedBy: GrantedBy).Any(m => SupportColours.Any(c => m.Id == c.MaximumPerX || m.Id == c.IfHighest))) return [];
+        if (!_passiveNodes.Modifiers(ActiveAllocations(), _passiveTree).Any(m => SupportColours.Any(c => m.Id == c.MaximumPerX || m.Id == c.IfHighest))) return [];
         return [.. PassiveStatsMessages(), .. PassiveSkillRecordsChanged()];
     }
 
@@ -365,6 +365,6 @@ public sealed partial class InstanceSessionPoe2
         var s = CombatStatsLocked(now);
         int permyriad = S(s, "base_life_leech_from_all_spell_damage_permyriad");
         if (permyriad <= 0 || S(s, "base_cannot_leech") != 0 || S(s, "base_cannot_leech_life") != 0) return [];
-        return Leech(InstanceCombatPoe2.LifePool, Poe2CombatRules.LeechDamage(dealt) * LeechedFrom(i, "life") * permyriad / 10_000.0);
+        return Leech(InstanceCombatPoe2.LifePool, Poe2CombatRules.LeechDamage(dealt) * LeechedFrom(i, "life", now) * permyriad / 10_000.0);
     }
 }

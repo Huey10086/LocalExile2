@@ -11,15 +11,33 @@ namespace GameServer.Core.Protocol.Instance;
 /// A weapon's basic attack strikes what its swing covers (<see cref="Poe2PlayerSwing"/>), at its clip's contact. For the
 /// rest, and where the data has no pattern, the geometry and timing are ours: hit k of n lands at (k + 1) / (n + 1) of the attack time; the first hit's centre
 /// is the weapon's reach towards the aim, the later ones' the reach plus the skill's added action distance plus
-/// <see cref="RollCells"/>; radii get <see cref="AreaSlack"/> for the estimates' error.
+/// <see cref="RollCells"/>.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>PoE's world units per grid cell (a tile is 23 cells and 250 units).</summary>
     public const double UnitsPerCell = 250.0 / 23;
 
-    /// <summary>Cells added to an area's radius for the error of the walk and monster estimates (ours).</summary>
-    public const double AreaSlack = ReachSlack;
+    /// <summary>Whether areas reach further than the client's do, for the error of the walk and monster estimates: off unless
+    /// <c>Game_POE2_AREA_SLACK=1</c>. The client adds nothing: dx² + dy² ≤ (radius + the target's targeting size)² on whole cells
+    /// (<see cref="InArea"/>). The reach is ours, not the client's; the switch is there to compare the two in the real game.</summary>
+    public static bool AreaSlackOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_AREA_SLACK") == "1";
+
+    /// <summary>Cells added to an area's radius (<see cref="AreaSlackOn"/>): none.</summary>
+    public static double AreaSlack => AreaSlackOn ? ReachSlack : 0;
+
+    // The same for a spear in the ground that a Detonator's area sets off (its object has no size: ground_spear.ot, object_size 0).
+    private static double ObjectSlack => AreaSlackOn ? 1 : 0;
+
+    /// <summary>Cells an area's radius reaches further to the player: her targeting size (<see cref="Poe2ClientReach.Player"/>), as with
+    /// any target. The slack stood for it before.</summary>
+    public static double AreaToPlayer => AreaSlackOn ? ReachSlack : Poe2ClientReach.Player.TargetingSize;
+
+    /// <summary>Cells added to the reach of a strike, or to <see cref="StrikeRadius"/>, where the data has no swing or area for it (ours).</summary>
+    public const double StrikeSlack = ReachSlack;
+
+    // The radius of a hit: its area's, or a strike's where it has none.
+    private static double HitRadius(double units) => units > 0 ? Math.Max(StrikeRadius, AreaCells(units)) + AreaSlack : StrikeRadius + StrikeSlack;
 
     /// <summary>How far a skill with several hits carries the player before its last one (Rolling Slam's roll), in
     /// cells: our guess, for a player without the clips' data (InstanceSessionPoe2.MoveEnds.cs, RollsByClip).</summary>
@@ -104,12 +122,12 @@ public sealed partial class InstanceSessionPoe2
         {
             var delta = (travel.To.X - travel.From.X, travel.To.Y - travel.From.Y);
             var cell = AttacksPoe2.MoveEnd(travel.From, delta, Distance(travel.From, travel.To), _playerWalkable);
-            Walk.Place(cell.X, cell.Y, now);
+            SetDown(cell, now);
             _slamTravel = travel with { Landed = true };
         }
         if (now < travel.End) return null;
         _slamTravel = null;
-        if (travel.Motion is not null && Walk.Walking) return null;   // the client walks on in the direction it keeps
+        if ((travel.Motion is not null || HeldWalkGoesOn) && Walk.Walking) return null;   // the client walks on in the direction it keeps
         var at = Walk.Cell(now);
         return InstanceMovementPoe2.DirectionMoveEcho(PlayerId, 0, 0, at.X, at.Y);
     }
@@ -124,7 +142,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ThrowGem is { } thrown)
             return KeptCombat(skillId, thrown, ThrowLevel, SupportsOf(byte.MaxValue - 3), SkillPlayerStats());
-        if (DefaultStrike(skillId) is { } strike) return KeptCombat(skillId, strike, strike.Levels[0].GemLevel, [], SkillPlayerStats());
+        if (DefaultStrike(skillId) is { } strike) return KeptCombat(skillId, strike, Poe2StartingSkills.PlainLevel(strike, _level).GemLevel, [], SkillPlayerStats());
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId)      // Reflection's cost is its own (InstanceSessionPoe2.Reflection.cs)
             return ReflectionGem is null && GemOf(skillId) is { } based ? KeptCombat(skillId, based.Gem, based.Level, SupportsOf(based.Slot), SkillPlayerStats()) : null;
         if (HandSkillOf(skillId) is { } hand) return KeptCombat(skillId, hand.Effect, hand.Level, SupportsOf(hand.Slot), SkillPlayerStats());
@@ -171,7 +189,7 @@ public sealed partial class InstanceSessionPoe2
         double start = Math.Max(now, _attackFreeAt);
         int? part = ClipPart(effectId, start, now);
         PlaysClipPart(effectId, part, start, seconds, now);
-        var contacts = PlayerContacts(effectId, skillId, seconds, clock.ByHand, part);
+        var contacts = PlayerContacts(effectId, skillId, seconds, clock.ByHand, part, start);
         double weapon = attack.Range / UnitsPerCell;
         double far = (attack.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);
         if (combat is null) BeginUse(now);   // a gem's attack has begun already
@@ -182,7 +200,7 @@ public sealed partial class InstanceSessionPoe2
             double at = HitTime(contacts, k, hits.Count, start, seconds, effectId);
             if (last) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weapon)), at, start + seconds);
             _areaHits.Add(new(at, Toward(from, aim, swept / 2 ?? reach),
-                (swept / 2 ?? AreaCells(hits[k].Radius)) + AreaSlack,
+                swept / 2 + AreaSlack ?? (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) + AreaSlack : StrikeSlack),
                 (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero),
                 (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero),
                 skillId, hits[k].Radius == 0 ? SwingOf(effectId, seconds, aim, attack.Range, k, hits.Count) : null,
@@ -221,7 +239,7 @@ public sealed partial class InstanceSessionPoe2
                 int damage = Increased(_random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), hit.Increase);
                 var gained = EmpoweredGain(hit.SkillId, damage);
                 int before = _monsterLife[i];
-                foreach (var m in WithChaosShare(gained.Chaos, damage + gained.Total, () => DamageMonsterWith(hit.SkillId, i, damage + (int)Math.Round(gained.Total), now))) yield return m;
+                foreach (var m in WithChaosShare(gained.Chaos, damage + gained.Total, () => DamageMonsterWith(hit.SkillId, i, damage + (int)Math.Round(gained.Total), now), cold: gained.Cold)) yield return m;
                 NoteHitKind(true, false, DealtTo(i, before), now);
             }
         }

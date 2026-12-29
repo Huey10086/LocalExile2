@@ -22,9 +22,11 @@ public sealed class Poe2AnimationClips
     /// <param name="Set">The stat set of the action's effect the strike deals its damage by (<c>damage_statset_index</c>, client
     /// 0x141d540e0: 0 the main set, n the n-th further one); null when the pattern names none.</param>
     /// <param name="Stays">Its sweep does not go with an actor that the clip moves (move_with_initiator false, is_detached), as every other does.</param>
+    /// <param name="Anew">When it begins, whether the swing's place and direction are taken anew (client 1.0.1, 0x141d67d50): 1 defer_damage_prediction,
+    /// without which they stay the start's; 2 update_target_direction, also when he stands where he stood; 4 always_face_target_location.</param>
     public sealed record Pattern(string? Shape, string? Direction, double Rotation, double Angle, double Length, double Width,
         double XScale, double[] Offset, double[] LocalOffset, double[][] Keys, bool Stage = false, bool Fixed = false, int Excludes = 0,
-        int? Set = null, bool Stays = false);
+        int? Set = null, bool Stays = false, int[]? Push = null, int Anew = 0);
 
     /// <param name="ContactAt">Where each "contact" of <paramref name="Events"/> is (x, y: model space, world units; null
     /// for one without a position).</param>
@@ -32,11 +34,12 @@ public sealed class Poe2AnimationClips
     /// <param name="ContactUp">How high above the ground (world units) each of <paramref name="ContactAt"/> is; null in a file from before it was read.</param>
     /// <param name="Root">Its root motion: how far ahead (world units) the clip has its object, evenly spaced over its length.</param>
     /// <param name="At">Where its other named events are, in the same way ("at"; null in a file from before it was read).</param>
-    /// <param name="Aims">When it takes the action's aim along to its target, of a clip that strikes: [from ms, to ms, degrees a second (0: at once), change].</param>
+    /// <param name="Aims">When it takes the action's aim along to its target, [from ms, to ms, degrees a second (0: at once), change].</param>
+    /// <param name="Faces">When it turns the object alone to its target, the action's aim staying: [from ms, to ms, left, range, right], as the "face" of <see cref="Turn"/>.</param>
     public sealed record Clip(int Length, Dictionary<string, int[]>? Events = null, int[]? Trail = null, int[]? Slow = null,
         Pattern[]? Patterns = null, float[]?[]? ContactAt = null, float[]?[]? ContactRef = null, Move[]? Moves = null, Turn[]? Turns = null,
         float[]? Root = null, double[][]? Aims = null, Dictionary<string, float[]?[]>? At = null,
-        float?[]? ContactUp = null)
+        float?[]? ContactUp = null, double[][]? Faces = null)
     {
         /// <summary>Where the n-th event of a name is; null when the data has no position for it.</summary>
         public StrikePlace? PlaceOf(string name, int n) => name == "contact" ? Strike(n)
@@ -275,8 +278,13 @@ public sealed class Poe2AnimationClips
     /// second), how many cells past its target its aim lies, and the least and the most distance its action starts from (the row's _8 and _9,
     /// read by the class's slots +0x270 and +0x278, 1.0 0x14169e600 and 0x14169e620; null in an older file). <c>Speed</c> only paces its clip: the run goes at
     /// the actor's own movement speed with <c>Haste</c> percent more, which grows by <c>HasteASecond</c> up to <c>HasteMost</c> (0x141c90130, 0x141c8ed0b;
-    /// the row's _18, _20 and _19; null in an older file, whose runs go at Speed as before).</summary>
-    public sealed record TableCharge(bool Start, double Speed, double Past, int? Near = null, int? Far = null, int? Haste = null, int HasteMost = 0, int HasteASecond = 0);
+    /// the row's _18, _20 and _19; null in an older file, whose runs go at Speed as before). <c>Push</c>: where its run pushes those in its way
+    /// (<see cref="Poe2Shove.Push"/>, the row's _31, 0x141c9f5ed; 0, also in an older file: straight away). <c>Onward</c> (_13): past its goal it runs on to the end of its
+    /// clip's loop (0x141c9fa30, 0x141c9e8c0). <c>Through</c> (_12): its hit on the target it names does not stop it (0x141c9fb70; null in an older file: nothing is known). <c>Passes</c>
+    /// (_29 not set): actors do not stop it (0x141c9f1b0). <c>Reach</c> (_23): the cells round it its hit takes (0x141c9fad0). <c>Length</c> and <c>Takes</c>
+    /// (_1, world units, and _2): what its clip goes by (<see cref="Poe2TableCharge"/>).</summary>
+    public sealed record TableCharge(bool Start, double Speed, double Past, int? Near = null, int? Far = null, int? Haste = null, int HasteMost = 0, int HasteASecond = 0,
+        int Push = 0, bool Onward = false, bool? Through = null, bool Passes = false, int Reach = 0, double Length = 0, double Takes = 0);
 
     /// <summary>The TableCharge rows by their number, a skill's SkillId (empty for an older file).</summary>
     public IReadOnlyDictionary<string, TableCharge> TableCharges { get; init; } = new Dictionary<string, TableCharge>();
@@ -432,6 +440,10 @@ public sealed class Poe2AnimationClips
     }
 
     public Clip? ClipOf(string ao, string clip) => _rigs.TryGetValue(ao, out var r) ? r.Clips.GetValueOrDefault(clip) : null;
+
+    /// <summary>The damage patterns of a clip of a variety, on the first of its AOFiles that has it; none when it has none.</summary>
+    public Pattern[] PatternsOf(string varietyId, string clip) =>
+        Known(varietyId, out var v) ? v.Aos.Select(ao => ClipOf(ao, clip)?.Patterns).FirstOrDefault(p => p is not null) ?? [] : [];
 
     /// <summary>The length (ms) of the clip a variety plays for an ACT key (its pool's entries must agree on every
     /// AOFile), or null when the data does not say (a stance change's emerge: Draven's ChangeToStance1 = emerge_01).</summary>

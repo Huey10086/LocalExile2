@@ -14,10 +14,11 @@ public static class Poe2PlayerSwing
     /// <summary>
     /// The swing's range R in cells (0x141d562f0): the pattern's own length when it is fixed_length, else the swinging
     /// hand's maximum attack distance plus melee_strike_bonus_attack_distance (0x141d560b0). The player has no
-    /// use_melee_pattern_range, an object size of 0 and an area modifier of 100 %.
+    /// use_melee_pattern_range and an object size of 0. Either is multiplied by the skill's radius factor (total_skill_area_of_effect_radius_+%_including_final,
+    /// build 27643583 0x141d6794b; melee_swing_not_scaled_by_area_modifiers, which the player lacks, leaves it out). Only Parry hands its own over so far.
     /// </summary>
-    public static double Range(Poe2AnimationClips.Pattern p, int handMaximum) =>
-        p.Fixed ? p.Length / Poe2AnimationClock.UnitsPerCell : handMaximum + StrikeBonusDistance;
+    public static double Range(Poe2AnimationClips.Pattern p, int handMaximum, double area = 1) =>
+        (p.Fixed ? p.Length / Poe2AnimationClock.UnitsPerCell : handMaximum + StrikeBonusDistance) * area;
 
     /// <summary>The patterns of a clip by hit: one that leaves out whom the patterns before it struck is of their hit
     /// (Haemorrhage's slash: a wide arc, then a narrow cone further out).</summary>
@@ -47,10 +48,10 @@ public static class Poe2PlayerSwing
     /// <see cref="Poe2AnimationClock.RectangleProgress"/> (0x141d59870); a Circle keeps what its sweep
     /// passes, a Forward one what its ring reaches (<see cref="Poe2AnimationClock.RingProgress"/>).
     /// </summary>
-    public static bool Covers(Poe2AnimationClips.Pattern p, (int X, int Y) aim, (int X, int Y) target, int handMaximum, int targetingSize)
+    public static bool Covers(Poe2AnimationClips.Pattern p, (int X, int Y) aim, (int X, int Y) target, int handMaximum, int targetingSize, double area = 1)
     {
         if (Unported(p) is not null || aim == (0, 0)) return false;
-        double range = Range(p, handMaximum);
+        double range = Range(p, handMaximum, area);
         var facing = Poe2AnimationClock.SwingFacing(aim, handMaximum + StrikeBonusDistance);
         if (p is { Shape: "Circle", Direction: "Forward" })
             return Poe2AnimationClock.RingProgress(p, facing, target, range, p.Width / Poe2AnimationClock.UnitsPerCell, 1, targetingSize) is not null;

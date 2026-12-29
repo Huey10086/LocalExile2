@@ -35,7 +35,7 @@ public sealed class LoginServerSession(AccountService accounts)
         // "Leagues with progress" (0x140d166a0): the leagues a character could migrate progress from. None here; the
         // client then shows "There are no available leagues to migrate progress from."
         EmptyMessage { MessageId: 0x19 } => Session is null ? [] : [new LeaguesWithProgress(0, [])],
-        // PoE2 (LoginDialect.Poe2, PORTING-POE2.md wave 15). The Steam client logs in with its ticket by itself.
+        // PoE2 (PORTING-POE2.md wave 15). The Steam client logs in with its ticket by itself.
         TokenLoginPoe2 => SteamLogin(),
         // The character list request carries the 0x04 record id; 0x15 must echo it or the client drops the list.
         U32Message { MessageId: 0x18 } m => Session is null ? [] : [CharacterListPoe2(_poe2RecordId = m.Value)],

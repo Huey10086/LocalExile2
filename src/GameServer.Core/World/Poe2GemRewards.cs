@@ -29,6 +29,8 @@ public static class Poe2GemRewards
         new("G1_5", M + "RustKing/TheRustKingBoss", "RustKingUncutSkillGemAcquired", Poe2Gems.SkillKind, 3),
         new("G1_6", M + "BeehiveBehemoth/FungusBehemoth", "GrimTangleBossSupportGemAcquired", Poe2Gems.SupportKind, 1),
         new("G1_11", Poe2ArenaTests.Treant, "StoneHengeGemAcquired", Poe2Gems.SupportKind, 1),   // the Dryadic Ritual; no page has the level
+        // Recorded on the official server, 28 Dec, 1.0.1, once: the gem and, 9 s later when it was picked up, the flag.
+        new("G1_11", M + "CrowBell/CrowBellBoss_", "G1_11HuntingGroundsSkillGemPickedUp", Poe2Gems.SkillKind, 3),
         new("G1_7", M + "BitterGuy/BitterGuyBoss", "BitterGuyUncutSupportGemAcquired", Poe2Gems.SkillKind, 3),
         new("G1_9", C + "MausoleumChestTrapped", "TombGemAcquired", Poe2Gems.SupportKind, 1),
         new("G1_13_1", M + "RabidFeralDogMonster/RabidDogLargeFarmlands", "FarmlandsSupportGemAcquired", Poe2Gems.SkillKind, 4),
@@ -54,7 +56,16 @@ public static class Poe2GemRewards
     /// <param name="BothDead">Flags of the pair's defeat.</param>
     public sealed record ItemReward(string Area, string Source, string Flag, string? Item = null, IReadOnlyList<string>? OneOf = null,
         IReadOnlyList<string>? Classes = null, ItemRarity Rarity = ItemRarity.Normal, string? With = null, string? Twin = null,
-        IReadOnlyList<string>? BothDead = null);
+        IReadOnlyList<string>? BothDead = null, bool OfArea = false, bool Recorded = false);
+
+    /// <summary>Env <c>Game_POE2_RECORDED_REWARDS</c>, on unless "0": the one-time items seen on the official server (28 Dec 2026, 1.0.1), each ONCE: the
+    /// item from the drop that stayed reserved for 24 days, the flag from the recording at its pick-up (but the prowler's, whose ring was
+    /// left: its flag is by name).</summary>
+    public static bool Recorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RECORDED_REWARDS") != "0";
+
+    // The supply chest's first items. The other areas' were not opened on the official server; the client has a flag for each of them too.
+    static ItemReward Supplies(string area, string item, ItemRarity rarity = ItemRarity.Normal) =>
+        new(area, Poe2SupplyCamps.ChestType, "LeagueSpecificRewardConquerors" + area, "Metadata/Items/" + item, Rarity: rarity, Recorded: true);
 
     /// <summary>A bell and what falls from it when it is rung: an orb for each flag, set when that orb is picked up.</summary>
     public sealed record BellReward(string Bell, string Item, IReadOnlyList<string> Flags);
@@ -107,6 +118,19 @@ public static class Poe2GemRewards
     /// "Campaign Walkthrough" and "Campaign Secrets" of Acts 1 to 3 (both updated for 1.0, December 2026).</summary>
     public static readonly IReadOnlyList<ItemReward> Items =
     [
+        Supplies("G1_3", "Currency/CurrencyAddModToMagic"),
+        Supplies("G1_4", "Currency/CurrencyUpgradeToMagic"),
+        Supplies("G1_5", "Gems/SkillGemUncut2"),
+        Supplies("G1_8", "SoulCores/RuneEnhanceLesser"),
+        Supplies("G1_9", "Amulets/FourAmulet5"),
+        Supplies("G1_12", "Gems/SupportGemUncut1"),
+        Supplies("G1_13_1", "Gems/SkillGemUncut4"),
+        new("G1_8", Poe2BloodBasin.Acolyte, Poe2BloodBasin.AmuletFlag, "Metadata/Items/Amulets/FourAmulet1", Rarity: ItemRarity.Magic, Recorded: true),
+        // Of the area's level, not the King's.
+        new("G1_5", M + "RustKing/TheRustKingBoss", "RustKingSocketedBodyArmourPickedUp", "Metadata/Items/Armours/BodyArmours/FourBodyDex2", Rarity: ItemRarity.Magic, OfArea: true, Recorded: true),
+        new("G1_4", "Metadata/Terrain/Gallows/Act1/1_4/Objects/DeadMessengerChest", "G1_4DeadMessengerRewardPickedUp", "Metadata/Items/Currency/CurrencyUpgradeToMagic", Recorded: true),
+        new("G1_12", C + "CarverTribeWickerBasket01Landmark", "CanopyLandmarkRewardPickedUp", "Metadata/Items/Currency/CurrencyIdentification", Recorded: true),
+        new("G1_13_1", M + "Werewolves/Conquerors/WerewolfProwlerLANDMARK", "G1_13_1FrostwolfRewardPickedUp", "Metadata/Items/Rings/FourRing4", Recorded: true),
         new("G2_8", "Metadata/Terrain/Gallows/Act2/2_8/Objects/LandmarkSkeletonChest", "DesharArtificerOrbPickedUp", ArtificersOrb),
         // The Watchful Twins, Hunin and Mugin: two rares of one room.
         new("G2_8", Hunin, "BurialSpiresLandmarkSanctumKeyPickedUp", DjinnBarya, Twin: Mugin),
@@ -127,7 +151,8 @@ public static class Poe2GemRewards
         new("G3_14", Poe2QuestObjects.TrialmastersGift, Poe2QuestObjects.GiftTaken, "Metadata/Items/Ultimatum/UltimatumKeyNew"),
         // Both pages: "guaranteed Iron Ring or Lazuli Ring", "a random ring". No page gives its rarity: normal is ours.
         new("G1_7", "Metadata/Terrain/Gallows/Act1/1_7/Objects/Landmark_Chest", "GraveyardSarcophagusRingPickedUp", OneOf: ["Metadata/Items/Rings/FourRing1", "Metadata/Items/Rings/FourRing2"]),
-        new("G1_13_2", "Metadata/Terrain/Gallows/Act1/1_13_2/Objects/BlacksmithChest", "OghamVillageSoulCorePickedUp", "Metadata/Items/QuestItems/SoulCores/RuneBlankQuest", With: ArtificersOrb),
+        new("G1_13_2", "Metadata/Terrain/Gallows/Act1/1_13_2/Objects/BlacksmithChest", "OghamVillageSoulCorePickedUp", "Metadata/Items/QuestItems/SoulCores/RuneBlankQuest"),
+        new("G1_13_2", "Metadata/Terrain/Gallows/Act1/1_13_2/Objects/BlacksmithChest", "OghamVillageArtificerOrbPickedUp", ArtificersOrb),   // both flags recorded on the official server, 28 Dec, 1.0.1
         // The title of the place names Lim the Impaler, the flag his rare weapon; that he and not a corpse there gives it is inferred.
         new("G2_3", M + "Mutewind/MutewindWomanSpearCorrodedEliteRareName", "LimRareWeaponPickedUp", Classes: Weapons, Rarity: ItemRarity.Rare),
         new("G2_4_1", C + "BurialChamberChestLandmarkKethCity", "KethCityUndergroundChestRewardPickedUp", Classes: ["Amulet"], Rarity: ItemRarity.Magic),

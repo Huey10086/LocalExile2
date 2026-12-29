@@ -13,7 +13,7 @@ public class ClientMessagesPoe2Tests
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
 
     static IReadOnlyList<string> SplitWire(string hex, out int rest) =>
-        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client055f).Select(Convert.ToHexString)];
+        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client).Select(Convert.ToHexString)];
 
     // The player at (200, 200), one zombie (life 20) at (210, 200), id 0x1001.
     static InstanceSessionPoe2 InWorld(int monsterLife = 20)
@@ -32,7 +32,7 @@ public class ClientMessagesPoe2Tests
     public void The_entry_read_is_split_past_the_sprint_option_into_both_channel_joins()
     {
         // Live 2026-11-29 on entering: 0xbc, the sprint option 0x2e8, the global and the trade channel joins (0x14c).
-        var messages = SplitWire("00BC000100" + "02E80000" + "014C00FFFF000100" + "014C00FFFF010100", out int rest);
+        var messages = SplitWire("00C9000100" + "03090000" + "015E00FFFF000100" + "015E00FFFF010100", out int rest);
 
         Assert.Equal(["00BC000100", "02E80000", "014C00FFFF000100", "014C00FFFF010100"], messages);
         Assert.Equal(25, rest);
@@ -41,8 +41,8 @@ public class ClientMessagesPoe2Tests
     [Fact]
     public void The_tutorial_done_after_the_hint_panel_message_is_no_longer_dropped()
     {
-        // Live 2026-11-29: wire 0x354 (code 0x351) around the tutorial's 0x23d, in one read.
-        var messages = SplitWire("035400" + "023D0002" + "035400", out _);
+        // Live 2026-11-29: code 0x351 around the tutorial's 0x23d, in one read.
+        var messages = SplitWire("038100" + "02590002" + "038100", out _);
 
         Assert.Equal(["035100", "023D0002", "035100"], messages);
     }
@@ -50,8 +50,8 @@ public class ClientMessagesPoe2Tests
     [Fact]
     public void The_stash_tab_order_is_framed_by_its_count_and_read()
     {
-        const string live = "00EC00000700000001000500020001000300060004000200050007000600030007";
-        var messages = SplitWire(live + "035A00", out _);
+        const string live = "00EC00000700000001000500020001000300060004000200050007000600030007", wire = "00FA";
+        var messages = SplitWire(wire + live[4..] + "038700", out _);
 
         Assert.Equal([live, "035700"], messages);
         var order = Poe2ClientMessages.ReadStashTabOrder(Convert.FromHexString(live));
@@ -59,7 +59,7 @@ public class ClientMessagesPoe2Tests
         Assert.Equal([(0, 1), (5, 2), (1, 3), (6, 4), (2, 5), (7, 6), (3, 7)],
             order.Value.Order.Select(o => ((int)o.Tab, (int)o.Position)));
         // Cut off before its pairs: wait for the rest.
-        Assert.Empty(SplitWire(live[..20], out int rest));
+        Assert.Empty(SplitWire(wire + live[4..20], out int rest));
         Assert.Equal(0, rest);
     }
 
@@ -70,21 +70,21 @@ public class ClientMessagesPoe2Tests
     public void The_input_mode_length_follows_its_mode(string hex, int length)
     {
         Assert.Equal(length, Poe2ClientMessages.Length(Convert.FromHexString(hex)));
-        Assert.Equal([hex], SplitWire(hex, out _));
+        Assert.Equal([hex], SplitWire("006D" + hex[4..], out _));
     }
 
     [Fact]
     public void The_target_lock_carries_its_object_unless_flag_bit_0_is_set()
     {
-        Assert.Equal(["0178000200000000", "01AC00"], SplitWire("0178000200000000" + "01AC00", out _));   // live, after a resurrect
-        Assert.Equal(["0178000F", "01AC00"], SplitWire("0178000F" + "01AC00", out _));                  // the death screen's
+        Assert.Equal(["0178000200000000", "01AC00"], SplitWire("018A000200000000" + "01BE00", out _));   // live, after a resurrect
+        Assert.Equal(["0178000F", "01AC00"], SplitWire("018A000F" + "01BE00", out _));                  // the death screen's
     }
 
     [Fact]
     public void A_client_error_report_is_framed_by_its_text_length()
     {
-        // Live 2026-11-29 (gateway-armourok.log): wire 0x321, "Buffer Underflow".
-        var messages = SplitWire("032100001042756666657220556E646572666C6F77" + "001C00ABA73B2B", out _);
+        // Live 2026-11-29 (gateway-armourok.log): "Buffer Underflow".
+        var messages = SplitWire("034C00001042756666657220556E646572666C6F77" + "002100ABA73B2B", out _);
 
         Assert.Equal(2, messages.Count);
         Assert.Equal("Buffer Underflow", Poe2ClientMessages.ReadClientError(Convert.FromHexString(messages[0])));
@@ -94,7 +94,7 @@ public class ClientMessagesPoe2Tests
     public void A_friend_answer_is_measured_by_its_wide_string()
     {
         // u8 route, wstr "Bob" (3 one-byte characters), u8, u8; then a 0x1ac.
-        var messages = SplitWire("009D00" + "0003426F62" + "0100" + "01AC00", out _);
+        var messages = SplitWire("00A900" + "0003426F62" + "0100" + "01BE00", out _);
 
         Assert.Equal(["009D000003426F620100", "01AC00"], messages);
         Assert.Equal("Bob", Poe2ClientMessages.ReadFriendAnswer(Convert.FromHexString(messages[0])));
@@ -186,7 +186,7 @@ public class ClientMessagesPoe2Tests
             .Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
 
         var (x, y) = session.Walk.Cell(1);
-        Assert.Contains(InstanceSkillsPoe2.ActionStarted(0x1000, x, y, x, y + 3, 0x102, 0x0400, sequence: 0x8002), starts);
+        Assert.Contains(InstanceSkillsPoe2.ActionStarted(0x1000, x, y, x, y + 3, 0x102, 0x8400, sequence: 0x8002), starts);
     }
 
     static readonly byte[] DodgeUse = Convert.FromHexString("01A500000001030400FF0000000007FFFFFFE8");

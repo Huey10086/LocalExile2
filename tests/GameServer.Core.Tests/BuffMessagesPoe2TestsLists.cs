@@ -54,7 +54,7 @@ public class BuffMessagesPoe2TestsLists
         r.U16();                                                    // the instance
         ushort row = r.U16();
         r.U32(); r.U16();                                           // the source and its skill
-        if (Poe2Build.Is100) r.U16();
+        r.U16();
         ushort flags = r.U16();
         Assert.Equal(0, flags & 1);                                 // the aura source block is never sent
         if ((flags & 0x02) != 0) r.U32();

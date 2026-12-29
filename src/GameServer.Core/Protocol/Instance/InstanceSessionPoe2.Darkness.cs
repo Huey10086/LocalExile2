@@ -14,8 +14,8 @@ public static class DarknessPoe2
     public const byte Pool = 6;
 
     /// <summary>Stats keys: current_darkness and gets_darkness, the server's to send (no table gives gets_darkness).</summary>
-    public static uint CurrentStat => Poe2Build.Stat(0x6f5c);
-    public static uint GetsStat => Poe2Build.Stat(0x6f6c);
+    public static uint CurrentStat => 0x6f60u;
+    public static uint GetsStat => 0x6f70u;
 
     /// <summary>virtual_maximum_darkness (0x1427bd930).</summary>
     public static int Maximum(Func<string, int> stat) => Math.Max(0, (BaseMaximum + stat("maximum_darkness")) * (stat("maximum_darkness_is_doubled") != 0 ? 2 : 1));
@@ -41,7 +41,7 @@ public static class DarknessPoe2
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private double _darkness, _darknessHeldUntil, _darknessFrom = double.NaN;
+    internal double _darkness, _darknessHeldUntil, _darknessFrom = double.NaN;
     private int _darknessTold;                                          // in hundredths, as the client's pool has it
     private bool _darknessGranted;
     private readonly Queue<(double At, int Amount)> _darknessSpent = [], _darknessRemnants = [];
@@ -54,9 +54,9 @@ public sealed partial class InstanceSessionPoe2
 
     private int DarknessStat(string id) => PassiveStatBag().GetValueOrDefault(id);
 
-    private int MaximumDarknessLocked() => GetsDarkness() ? DarknessPoe2.Maximum(DarknessStat) : 0;
+    internal int MaximumDarknessLocked() => GetsDarkness() ? DarknessPoe2.Maximum(DarknessStat) : 0;
 
-    private bool GetsDarkness() => Poe2Build.Is100 && (_gems.Values.Any(g => NamesDarkness(g.Gem.Effect)) || _supports.Values.Any(s => s.Values.Any(g => NamesDarkness(g.Gem.Effect))) || PassiveStatBag().Keys.Any(k => k.Contains("darkness", StringComparison.Ordinal)));
+    private bool GetsDarkness() => (_gems.Values.Any(g => NamesDarkness(g.Gem.Effect)) || _supports.Values.Any(s => s.Values.Any(g => NamesDarkness(g.Gem.Effect))) || PassiveStatBag().Keys.Any(k => k.Contains("darkness", StringComparison.Ordinal)));
 
     private static bool NamesDarkness(Poe2Gems.Effect effect) => effect.Is("CreatesShades")
         || effect.Sets?.Any(s => s.Stats.Keys.Concat(s.Flags).Any(k => k.Contains("darkness", StringComparison.Ordinal))) == true;
@@ -95,8 +95,8 @@ public sealed partial class InstanceSessionPoe2
     // Grim Bargain and Cloak of Darkness: what their buffs (rows 3501, 3502) give the player. Ours: the Guard is for the Darkness really
     // spent, not for what the skill counts as having consumed.
     private IEnumerable<byte[]> DarknessGemsTick(double now) =>
-        [.. GiveDarknessStats(GrimBargainEffect, now, (CountsAsMore, Poe2Build.Stat(0x7078)), (RegenerationAfterCritical, Poe2Build.Stat(0x733f))),
-            .. GiveDarknessStats(CloakOfDarknessEffect, now, (GuardPerDarkness, Poe2Build.Stat(0x707c)), (GuardOfDarknessMs, Poe2Build.Stat(0x707e)))];
+        [.. GiveDarknessStats(GrimBargainEffect, now, (CountsAsMore, 0x707cu), (RegenerationAfterCritical, 0x7345u)),
+            .. GiveDarknessStats(CloakOfDarknessEffect, now, (GuardPerDarkness, 0x7080u), (GuardOfDarknessMs, 0x7082u))];
 
     private IEnumerable<byte[]> GiveDarknessStats(string effect, double now, params (string Id, uint Key)[] stats) =>
         StatsWhileOn(effect) is { } own ? GiveSpiritStats(effect, now, [.. stats.Select(x => (x.Id, x.Key, own.GetValueOrDefault(Granted + x.Id)))]) : GiveSpiritStats(effect, now);

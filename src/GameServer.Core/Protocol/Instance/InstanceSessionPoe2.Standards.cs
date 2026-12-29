@@ -31,7 +31,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>KeywordPopups BloodGround: "lasts 4 seconds by default".</summary>
     public const double BloodGroundSeconds = 4;
 
-    private static readonly (string Standard, string Part, string Buff)[] Standards =
+    internal static readonly (string Standard, string Part, string Buff)[] Standards =
     [
         (MarakethStandard, BannerWhirlwind, "cultural_banner_maraketh_buff"), (KaruiStandard, "CulturalBannerKaruiStonePlayer", "cultural_banner_karui_buff"),
         (VaalStandard, "CulturalBannerVaalBloodPoolPlayer", "cultural_banner_vaal_buff"), (KalguurStandard, "CulturalBannerKalguurRunePlayer", "cultural_banner_kalguur_buff"),
@@ -70,12 +70,12 @@ public sealed partial class InstanceSessionPoe2
             {
                 _standard = on;
                 for (int k = first.GetValueOrDefault("base_cultural_banner_initial_spawned_object_count"); k > 0; k--) sent.AddRange(MakeStandardObject(on, now));
-                (_nextObject, _nextStage) = (now + RepeatSeconds(first), now + StageSeconds(first));
+                (_nextObject, _nextStage) = (now + StandardSeconds(first), now + StageSeconds(first));
             }
         }
         if (_standard is { } standard && StatsWhileOn(standard) is { } stats)
         {
-            for (; now >= _nextObject; _nextObject += RepeatSeconds(stats)) sent.AddRange(MakeStandardObject(standard, now));
+            for (; now >= _nextObject; _nextObject += StandardSeconds(stats)) sent.AddRange(MakeStandardObject(standard, now));
             if (standard == MarakethStandard)
                 for (; now >= _nextStage; _nextStage += StageSeconds(stats)) StageForWhirlwind(now);
         }
@@ -89,8 +89,12 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
+    // cultural_banner_cooldown_speed_+%: from the ride on the Liberator's Chariot (its buff mounted_charge).
+    private double StandardSeconds(Dictionary<string, int> stats, string interval = "base_cooldown_modifiable_repeat_interval_ms", int none = 0) => RepeatSeconds(ChariotStandards is not (> 0 and var faster) ? stats
+        : new(stats) { ["base_cooldown_speed_+%"] = stats.GetValueOrDefault("base_cooldown_speed_+%") + faster }, interval, none);
+
     private double StageSeconds(Dictionary<string, int> stats) =>
-        RepeatSeconds(stats, "base_secondary_cooldown_modifiable_repeat_interval_ms", 1000);
+        StandardSeconds(stats, "base_secondary_cooldown_modifiable_repeat_interval_ms", 1000);
 
     // A free cell somewhere in the banner's area.
     private (int X, int Y) PlaceInBanner(PlacedBanner banner)
@@ -150,7 +154,7 @@ public sealed partial class InstanceSessionPoe2
     private int ChampionStat(Minion m, string stat, double now) => _champions.Count == 0 ? 0
         : _champions.Where(c => c.Key.Id == m.Id && now < c.Value.Until).Sum(c => _championStats[c.Key.Standard].Where(s => s.Id == stat).Sum(s => s.Value));
 
-    private static readonly (string Stat, Poe2SkillKinds.Element Element)[] AllyGains =
+    internal static readonly (string Stat, Poe2SkillKinds.Element Element)[] AllyGains =
     [
         ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2SkillKinds.Element.Physical), ("non_skill_base_all_damage_%_to_gain_as_fire", Poe2SkillKinds.Element.Fire),
         ("non_skill_base_all_damage_%_to_gain_as_cold", Poe2SkillKinds.Element.Cold), ("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2SkillKinds.Element.Lightning),
@@ -185,8 +189,8 @@ public sealed partial class InstanceSessionPoe2
     // One collapsed at its creator's crossing.
     private IEnumerable<byte[]> WhirlwindCollapsed(Whirlwind w, double now) => w.Use.Gem.Effect.Id != BannerWhirlwind ? []
         : MakeChampions(MarakethStandard, w.Use.SkillId,
-            [("base_total_evasion_+", Poe2Build.Stat(0x6d34), PerWornDefence(w.Use.Value(0, "cultural_banner_maraketh_buff_base_total_evasion_+_per_10_base_evasion_rating_on_equipped_armour_items"), evasion: true)),
-             ("non_skill_base_all_damage_%_to_gain_as_cold", Poe2Build.Stat(0x442a), w.Use.Value(0, "cultural_banner_maraketh_buff_damage_%_to_gain_as_cold"))],
+            [("base_total_evasion_+", 0x6d38u, PerWornDefence(w.Use.Value(0, "cultural_banner_maraketh_buff_base_total_evasion_+_per_10_base_evasion_rating_on_equipped_armour_items"), evasion: true)),
+             ("non_skill_base_all_damage_%_to_gain_as_cold", 0x442bu, w.Use.Value(0, "cultural_banner_maraketh_buff_damage_%_to_gain_as_cold"))],
             w.Cell, AreaCells(w.Use.Value(0, BuffRadiusStat)) * w.Use.Modifiers.RadiusMultiplier, w.Use.Value(0, BuffSecondsStat) / 1000.0 * w.Use.Modifiers.DurationMultiplier, now);
 
     // ---- Karui ----
@@ -202,8 +206,8 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(ShowEffect(StandardModels + "Karui_AOE.ao", stone.Cell, now));
             sent.AddRange(AttackArea(use, 0, stone.Cell, SetRadius(use, 0), now));
             sent.AddRange(MakeChampions(KaruiStandard, skill,
-                [("base_total_armour_+", Poe2Build.Stat(0x6d33), PerWornDefence(use.Value(0, "cultural_banner_karui_buff_base_total_armour_+_per_10_base_armour_on_equipped_armour_items"), evasion: false)),
-                 ("non_skill_base_all_damage_%_to_gain_as_fire", Poe2Build.Stat(0x4429), use.Value(0, "cultural_banner_karui_buff_damage_%_to_gain_as_fire"))],
+                [("base_total_armour_+", 0x6d37u, PerWornDefence(use.Value(0, "cultural_banner_karui_buff_base_total_armour_+_per_10_base_armour_on_equipped_armour_items"), evasion: false)),
+                 ("non_skill_base_all_damage_%_to_gain_as_fire", 0x442au, use.Value(0, "cultural_banner_karui_buff_damage_%_to_gain_as_fire"))],
                 stone.Cell, AreaCells(use.Value(0, BuffRadiusStat)) * use.Modifiers.RadiusMultiplier, use.Value(0, BuffSecondsStat) / 1000.0 * use.Modifiers.DurationMultiplier, now));
         }
         return sent;
@@ -234,8 +238,8 @@ public sealed partial class InstanceSessionPoe2
         var combat = part.At(own.Level)?.Combat;
         int Of(string stat) => part.Effect.Stat(combat, 0, stat);
         double lingers = Of(BuffSecondsStat) / 1000.0 * GemModifiers(skill).DurationMultiplier;
-        (string, uint, int)[] stats = [("damage_taken_goes_to_life_over_4_seconds_%", Poe2Build.Stat(0x2272), Of("cultural_banner_vaal_ground_damage_taken_goes_to_life_over_4_seconds_%")),
-            ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2Build.Stat(0x4428), Of("cultural_banner_vaal_ground_damage_%_to_gain_as_physical"))];
+        (string, uint, int)[] stats = [("damage_taken_goes_to_life_over_4_seconds_%", 0x2273u, Of("cultural_banner_vaal_ground_damage_taken_goes_to_life_over_4_seconds_%")),
+            ("non_skill_base_all_damage_%_to_gain_as_physical", 0x4429u, Of("cultural_banner_vaal_ground_damage_%_to_gain_as_physical"))];
         var sent = new List<byte[]>();
         void Look(uint id, (int X, int Y) cell)
         {
@@ -272,7 +276,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(ShowEffect(StandardModels + "Kalguuran_Explosion.ao", cell, now));
         sent.AddRange(AttackArea(use, 1, cell, SetRadius(use, 1), now));
         double radius = AreaCells(use.Value(1, BuffRadiusStat)) * use.Modifiers.RadiusMultiplier, seconds = use.Value(1, BuffSecondsStat) / 1000.0 * use.Modifiers.DurationMultiplier;
-        sent.AddRange(MakeChampions(KalguurStandard, skill, [("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2Build.Stat(0x442b), use.Value(1, "cultural_banner_kalguur_buff_damage_%_to_gain_as_lightning"))],
+        sent.AddRange(MakeChampions(KalguurStandard, skill, [("non_skill_base_all_damage_%_to_gain_as_lightning", 0x442cu, use.Value(1, "cultural_banner_kalguur_buff_damage_%_to_gain_as_lightning"))],
             cell, radius, seconds, now));
         if (_playerLife > 0 && Distance(Walk.Cell(now), cell) <= radius) sent.AddRange(GainGuard(use.Value(1, "cultural_banner_kalguur_buff_grant_X_guard"), seconds, now));
         return sent;

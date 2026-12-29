@@ -22,7 +22,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// is gone.</item>
 /// </list>
 /// Ours, not in the data: the order of the targets (the nearest first), and where the arrows after the first come down
-/// (spread over the skill's secondary radius), and how often a tornado renews its effects. A beam that reaches a rod still charging adds nothing.
+/// (spread over the skill's secondary radius), and how often a tornado renews its effects.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -38,6 +38,7 @@ public sealed partial class InstanceSessionPoe2
         public int ChainsLeft = chains;
         public bool Charging;
         public uint Id;
+        public byte Clone = InstanceSkillsPoe2.FirstDetachedClone;
     }
 
     internal readonly List<GroundRod> _rods = [];
@@ -62,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // What an arrow from the sky leaves where it lands.
-    private void RainLanded(AttackUse use, (int X, int Y) cell, double now)
+    private void RainLanded(AttackUse use, (int X, int Y) cell, double now, byte clone)
     {
         if (HitDebuffs && use.Gem.Effect.Id == ToxicGrowth) { GrowPustule(use, cell, now); return; }
         if (HitDebuffs && use.Gem.Effect.Id == VineArrow) { GrowVines(use, cell, now); return; }
@@ -73,8 +74,8 @@ public sealed partial class InstanceSessionPoe2
         DropRods(_rods.Take(_rods.Count - limit + 1).ToList(), now);
         // The gem's quality: a chance to burst once more where it lands.
         if (use.Own(0, "lightning_rod_%_chance_for_additional_burst_on_landing") is int again && StormRandom.Next(100) < again)
-            Schedule(now, t => AttackArea(use, 0, cell, SetRadius(use, 0), t));
-        _rods.Add(new(use, cell, now, now + seconds, Uses(use, chains)) { Id = PlaceSkillObject(SkillObjectPoe2.LightningRod, cell, now, arrow: QuiverArrowRow()) });
+            Schedule(now, t => [.. ShowRodBurst(use, cell, t), .. AttackArea(use, 0, cell, SetRadius(use, 0), t)]);
+        _rods.Add(new(use, cell, now, now + seconds, Uses(use, chains)) { Clone = clone, Id = PlaceSkillObject(SkillObjectPoe2.LightningRod, cell, now, arrow: QuiverArrowRow()) });
     }
 
     // The arrow a rod is drawn as (its ProjectileOverrides row): the one of the look that the quiver shows, a unique's or a skin's own, else the
@@ -88,16 +89,17 @@ public sealed partial class InstanceSessionPoe2
 
     private List<byte[]> StormMessages()
     {
-        List<byte[]> sent = [.. _stormMessages];
+        List<byte[]> sent = [.. _stormMessages, .. UsesGivenBack()];
         _stormMessages.Clear();
         return sent;
     }
 
     private uint PlaceSkillObject(string type, (int X, int Y) cell, double now, int? arrow = null, IReadOnlyList<(uint, int)>? stats = null,
-        uint? owner = null, string? model = null, int life = 1, float rotation = 0)
+        uint? owner = null, string? model = null, int life = 1, float rotation = 0,
+        float scale = 1, (string, int)? variable = null)
     {
         if (!SkillObjectPoe2.Enabled) return 0;
-        var (id, create) = SpawnObject(type, new SkillObjectPoe2(type, cell.X, cell.Y) { Arrow = arrow, Stats = stats ?? [], Owner = owner, Model = model, Life = life, Rotation = rotation }.Blob(), now);
+        var (id, create) = SpawnObject(type, new SkillObjectPoe2(type, cell.X, cell.Y) { Arrow = arrow, ArrowName = RodStrikes && type == SkillObjectPoe2.LightningRod ? SkillObjectPoe2.RodName : SkillObjectPoe2.NoName, Stats = stats ?? [], Owner = owner, Model = model, Life = life, Rotation = rotation, Scale = scale, Variable = variable }.Blob(), now);
         _stormMessages.Add(create);
         return id;
     }
@@ -111,6 +113,7 @@ public sealed partial class InstanceSessionPoe2
         {
             _rods.Remove(rod);
             if (rod.Id == 0) continue;
+            _stormMessages.AddRange(RodEvent(rod, [1]));     // its action is over
             _stormMessages.Add(InstanceCombatPoe2.LifeUpdate(rod.Id, 0));
             _removals.Add((now + RodGoneSeconds, rod.Id));
         }
@@ -286,7 +289,7 @@ public sealed partial class InstanceSessionPoe2
             yield return new SkillProjectile
             {
                 X = t.Cell.X, Y = t.Cell.Y, Ux = Math.Cos(a), Uy = Math.Sin(a), Release = now, Length = length, Radius = p.Radius,
-                Minimum = (int)Math.Round(p.Minimum * more), Maximum = (int)Math.Round(p.Maximum * more), Stun = p.Stun, FromPlayer = false, Copied = true, CopiedBy = t, FlameWalled = p.FlameWalled,
+                Minimum = (int)Math.Round(p.Minimum * more), Maximum = (int)Math.Round(p.Maximum * more), Stun = p.Stun, FromPlayer = false, Copied = true, CopiedBy = t, FlameWalled = p.FlameWalled, Energised = p.Energised,
                 CollisionRadius = p.CollisionRadius, CellsPerSecond = p.CellsPerSecond, Use = use, Set = p.Set, Follows = p.Follows,
                 PierceLeft = p.PierceLeft, ChainsLeft = p.ChainsLeft, Continuation = continuation, Hits = continuation?.Hits ?? ring.For(use.Has(p.Set, VolleyHitsPoe2.ShotgunFlag)),
             };
@@ -301,7 +304,7 @@ public sealed partial class InstanceSessionPoe2
         bool one = use.Value(0, ExtraBeamTargets) == 0 && use.Id(set) == "GalvanicRoundsBeamPlayer";
         double radius = one ? ProjectileContinuationPoe2.EffectChainRangeCells
             : AreaCells(use.Value(0, "active_skill_base_area_of_effect_radius"), use.Modifiers.RadiusMultiplier) + AreaSlack;
-        int count = one ? 1 : use.Value(0, ExtraBeamTargets), chains = ProjectileContinuationPoe2.BeamChains(use.Modifiers, use.Value(set, "number_of_chains"));
+        int count = one ? 1 : use.Value(0, ExtraBeamTargets) + use.Value(0, VoltaicBeamTargets), chains = ProjectileContinuationPoe2.BeamChains(use.Modifiers, use.Value(set, "number_of_chains"));
         var monsters = new HashSet<int>();
         if (struck is int first) monsters.Add(first);
         var rods = new HashSet<GroundRod>();
@@ -355,7 +358,7 @@ public sealed partial class InstanceSessionPoe2
     private List<(GroundRod? Rod, int Monster, (int X, int Y) Cell)> BeamTargets((int X, int Y) from, double radius, int take,
         HashSet<int> monsters, HashSet<GroundRod> rods, double now)
     {
-        var found = _rods.Concat(_lodged).Where(r => !rods.Contains(r) && r.ChainsLeft > 0 && now < r.Until && Distance(r.Cell, from) <= radius && ChainLineClear(from, r.Cell))
+        var found = _rods.Concat(_lodged).Where(r => !rods.Contains(r) && !(RodStrikes && r.Charging) && r.ChainsLeft > 0 && now < r.Until && Distance(r.Cell, from) <= radius && ChainLineClear(from, r.Cell))
             .OrderBy(r => Distance(r.Cell, from)).Take(take).Select(r => ((GroundRod?)r, -1, r.Cell)).ToList();
         found.AddRange(Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] > 0 && !monsters.Contains(i))
             .Select(i => ((GroundRod?)null, i, MonsterCell(i, now))).Where(t => Distance(t.Item3, from) <= radius + MonsterBody(t.i).TargetingSize && ChainLineClear(from, t.Item3))
@@ -373,8 +376,38 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!RodStopsArrows || p.Use is not { } use || !Enumerable.Range(0, use.Count).Any(set => use.OwnFlag(set, LightningFlag))) return null;
         (int X, int Y) cell = ((int)Math.Round(x), (int)Math.Round(y));
-        return _rods.FirstOrDefault(r => now < r.Until && r.ChainsLeft > 0 && !p.Hits.Objects.Contains(r)
+        return _rods.FirstOrDefault(r => now < r.Until && r.ChainsLeft > 0 && !(RodStrikes && r.Charging) && !p.Hits.Objects.Contains(r)
             && Poe2Projectiles.Touches(cell, size, r.Cell, 0));
+    }
+
+    /// <summary>Whether a struck rod shows it and is left alone while it charges (<c>Game_POE2_ROD_STRIKES=0</c>: as before). Recorded on the
+    /// official server, 28 Dec, 1.0.1 (1,218 strikes on 210 rods): in the strike's frame the hit on the rod, "charging" for its action, off the
+    /// area's list and its trigger clip for 0.1 s; exactly 4 frames later the burst, back on the list, and an effect object for the burst. None of
+    /// the 1,226 arrows and beams that struck a rod struck one that was charging.</summary>
+    public static bool RodStrikes { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROD_STRIKES") != "0";
+
+    /// <summary>The burst's look (MiscAnimated LightningRodRainNova; the recorded object has exactly the length of this path and a size), drawn for a
+    /// radius of 20.</summary>
+    public const string RodBurstModel = "Metadata/Effects/Spells/bow_lightning_rod_rain/lightning_nova.ao";
+    private const double RodBurstRadius = 20, RodBurstSeconds = 1.02;
+
+    private const ushort RodTriggerClip = 10;
+    private const float RodTriggerSeconds = 0.1f;
+
+    private static bool IsRodAction(AttackUse use) => use.Gem.Effect.Id == "LightningRodPlayer";
+
+    // The rod's action on the client, one of the player's: 0 and whether it charges, or 1: it is over (1.0.1: 0x1417aa800).
+    private IEnumerable<byte[]> RodEvent(GroundRod rod, byte[] data) => !RodStrikes || rod.Use.Actor is not null || !IsRodAction(rod.Use) ? []
+        : [InstanceSkillsPoe2.DetachedActionEvent(PlayerId, (ushort)rod.Use.Gem.Effect.Action, rod.Use.SkillId, rod.Use.Sequence, rod.Clone, data)];
+
+    private IEnumerable<byte[]> ShowRodBurst(AttackUse use, (int X, int Y) cell, double now) => !RodStrikes || !SkillObjectPoe2.Enabled || !IsRodAction(use) ? []
+        : [ShowEffect(RodBurstModel, cell, now, RodBurstSeconds, (float)(use.Value(0, "active_skill_base_area_of_effect_radius") * use.Modifiers.RadiusMultiplier / RodBurstRadius))];
+
+    // The burst comes in the first frame that is the delay after the strike's: the server works in whole frames.
+    private static double RodDelay(AttackUse by)
+    {
+        double seconds = by.Value(0, RodBurstDelay) / 1000.0;
+        return RodStrikes ? Math.Ceiling(seconds * 1000 / FrameMs - 1e-9) * FrameMs / 1000.0 : seconds;
     }
 
     // A beam or an arrow (cause) reached the rod: it charges up, then bursts. The lab's log names both moments, so that a burst can be held against what set it off.
@@ -389,12 +422,23 @@ public sealed partial class InstanceSessionPoe2
         rod.Charging = true;
         rod.ChainsLeft--;
         MonsterTrace?.Invoke(FormattableString.Invariant(
-            $"lab-rod {rod.Id} at {rod.Cell.X},{rod.Cell.Y} charged {now:0.000} bursts {now + by.Value(0, RodBurstDelay) / 1000.0:0.000} by {cause} of {by.Gem.Effect.Id}"));
-        Schedule(now + by.Value(0, RodBurstDelay) / 1000.0, t =>
+            $"lab-rod {rod.Id} at {rod.Cell.X},{rod.Cell.Y} charged {now:0.000} bursts {now + RodDelay(by):0.000} by {cause} of {by.Gem.Effect.Id}"));
+        bool shown = RodStrikes && rod.Id != 0;
+        if (shown)
+        {
+            var from = PlayerCellAt(now);
+            _stormMessages.Add(PlayerProjectileHit(by.SkillId, rod.Id, InstanceSkillsPoe2.MeleeHitFlags,
+                InstanceSkillsPoe2.HitAngle(rod.Cell.X - from.X, rod.Cell.Y - from.Y), now, use: by.Sequence));
+            _stormMessages.AddRange(RodEvent(rod, [0, 1]));
+            _stormMessages.Add(InstanceTasksPoe2.ListRod(rod.Id, listed: false));
+            _stormMessages.Add(StunPoe2.ActorAnimation(rod.Id, RodTriggerSeconds, RodTriggerClip));
+        }
+        Schedule(now + RodDelay(by), t =>
         {
             rod.Charging = false;
             int set = RodSet(rod.Use);
-            return AttackArea(rod.Use, set, rod.Cell, SetRadius(rod.Use, set), t);
+            var burst = AttackArea(rod.Use, set, rod.Cell, SetRadius(rod.Use, set), t);
+            return shown ? [.. RodEvent(rod, [0, 0]), InstanceTasksPoe2.ListRod(rod.Id, listed: true), .. burst, .. ShowRodBurst(rod.Use, rod.Cell, t)] : burst;
         });
     }
 }

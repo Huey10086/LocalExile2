@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
     // "Bleeding you inflict deals Fire Damage instead of Physical Damage" (0x1427066d0).
     private bool BleedsFire => _hitBy is null && Keystone("bleed_damage_applies_as_fire_instead_of_physical");
 
-    private bool MonsterIgnited(int i, double now) => _spellDots.Any(d => d.Monster == i && d.Key is "ignite" or ChaosIgnite && now < d.Until);
+    internal bool MonsterIgnited(int i, double now) => _spellDots.Any(d => d.Monster == i && d.Key is "ignite" or ChaosIgnite && now < d.Until);
 
     // "Withered does not expire on Enemies Ignited by you": what was due expires with the ignite.
     private bool WitherLasts(int i, double now) => Keystone("enemies_you_ignite_wither_does_not_expire") && MonsterIgnited(i, now);
@@ -167,7 +167,8 @@ public sealed partial class InstanceSessionPoe2
         PresenceStat(m, "allies_in_presence_non_skill_base_all_damage_%_to_gain_as_chaos", now);
 
     // "Reflects opposite Ring" (Kalandra's Touch): the other ring's stats in the place of its own, none beside another of its kind.
-    // "Can't use other Rings" (Thief's Torment): the other ring gives nothing (inferred: it may still be worn). The ring in the row.
+    // "Can't use other Rings" (Thief's Torment): the others give nothing (inferred: they may still be worn; of two such rings the first
+    // counts). The ring in the row. Inferred: the third ring has no opposite, so it reflects none and none reflects it.
     private (Item Item, Poe2Items.ItemType Type)? RingOf(byte row)
     {
         (Item, Poe2Items.ItemType)? Worn(byte r) => ActiveRows.Contains(r) && Equipment[r].Items.FirstOrDefault() is { } worn
@@ -176,8 +177,9 @@ public sealed partial class InstanceSessionPoe2
             && Poe2ItemProperties.Stats(r.Item, r.Type, _modTable, Poe2Uniques.Current).Any(s => s.Id == stat && s.Value != 0);
         var own = Worn(row);
         if (!Poe2PassiveStats.Enabled || own is null) return own;
-        var other = Worn(row == Poe2Equipment.Ring1Row ? Poe2Equipment.Ring2Row : Poe2Equipment.Ring1Row);
-        if (Has(other, "local_ring_disable_other_ring") && !(row == Poe2Equipment.Ring1Row && Has(own, "local_ring_disable_other_ring"))) return null;
+        var other = row == Poe2Equipment.Ring3Row ? null : Worn(row == Poe2Equipment.Ring1Row ? Poe2Equipment.Ring2Row : Poe2Equipment.Ring1Row);
+        byte alone = new[] { Poe2Equipment.Ring1Row, Poe2Equipment.Ring2Row, Poe2Equipment.Ring3Row }.FirstOrDefault(r => Has(Worn(r), "local_ring_disable_other_ring"));
+        if (alone != 0 && alone != row) return null;
         if (!Has(own, "local_ring_duplicate_other_ring")) return own;
         return Has(other, "local_ring_duplicate_other_ring") || Has(own, "local_ring_disable_other_ring") ? null : other;
     }
@@ -211,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
 
     // "+{0} to Level of all {1} Skills" (Prism of Belief, of which one may be in the tree).
     private static int SpecificSkillLevels(IReadOnlyList<KeyValuePair<string, int>> stats, Poe2Gems.Gem gem) =>
-        Poe2Build.Is100 && Poe2Uniques.Current.SpecificSkills.TryGetValue(stats.FirstOrDefault(s => s.Key == SpecificSkillLevel + "skill").Value, out var gems)
+        Poe2Uniques.Current.SpecificSkills.TryGetValue(stats.FirstOrDefault(s => s.Key == SpecificSkillLevel + "skill").Value, out var gems)
             && gems.Contains(gem.Id, StringComparer.OrdinalIgnoreCase) ? stats.FirstOrDefault(s => s.Key == SpecificSkillLevel + "level").Value : 0;
 
     private bool EitherFlaskSlot => Keystone("life_and_mana_flasks_can_be_equipped_in_either_slot");
@@ -232,13 +234,12 @@ public sealed partial class InstanceSessionPoe2
     };
 
     // "Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by ... Ground", with The Taming's chance of
-    // each. A skill has one element here: of several the first of these. Ours: rolled when the skill is used.
-    private DamageType? CountedGround()
+    // each. Ours: rolled when the skill is used.
+    private IEnumerable<DamageType> CountedGrounds()
     {
         foreach (var (ground, type) in new[] { ("ignited", DamageType.Fire), ("chilled", DamageType.Cold), ("shocked", DamageType.Lightning) })
             if (Keystone($"wind_skills_count_as_empowered_by_{ground}_ground")
-                || Poe2PassiveStats.Enabled && Chance(S(PassiveStatBag(), $"wind_skills_count_as_empowered_by_{ground}_ground_chance_%"))) return type;
-        return null;
+                || Poe2PassiveStats.Enabled && Chance(S(PassiveStatBag(), $"wind_skills_count_as_empowered_by_{ground}_ground_chance_%"))) yield return type;
     }
 
     // A stat of the flasks whose recovery runs ("... during effect").

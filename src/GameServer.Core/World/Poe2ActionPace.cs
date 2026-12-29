@@ -69,10 +69,17 @@ public sealed class Poe2ActionPace
     /// <param name="acceleration">The acceleration stat, % a second.</param>
     /// <param name="lockedPercent">The locked duration stat, 0 without: then only the end lets the share go back.</param>
     public static Poe2ActionPace Action(Poe2ActionPace? before, double start, double contact, double end, double change,
-        int acceleration, int lockedPercent)
+        int acceleration, int lockedPercent) =>
+        ActionFreeFrom(before, start, contact, end, change, acceleration, FreeFrom(start, end, lockedPercent));
+
+    /// <summary>When the share of an action goes back towards 1 with no key held: the locked duration's share of it, its end without one.</summary>
+    public static double FreeFrom(double start, double end, int lockedPercent) =>
+        lockedPercent > 0 ? Math.Min(end, start + (end - start) * lockedPercent / 100) : end;
+
+    /// <summary>The same with the time <paramref name="free"/> from which the share goes back.</summary>
+    public static Poe2ActionPace ActionFreeFrom(Poe2ActionPace? before, double start, double contact, double end, double change, int acceleration, double free)
     {
         double low = Math.Clamp(1 + change / 100.0, 0, 1), rate = Math.Abs(acceleration) / 100.0;
-        double free = lockedPercent > 0 ? Math.Min(end, start + (end - start) * lockedPercent / 100) : end;
         var points = Until(before, start);
         if (contact >= start && contact < end)
         {

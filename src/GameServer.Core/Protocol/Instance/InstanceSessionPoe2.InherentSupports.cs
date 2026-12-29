@@ -8,12 +8,17 @@ public sealed partial class InstanceSessionPoe2
     private Item Socketed(Item innate) => _gemTable.FindHash(innate.TypeHash) is { } gem ? Poe2ModSkills.Current.Socketed(innate, gem.ItemLevel(innate.GemExperience)) : innate;
     private int OpenSockets(Item innate) => _gemTable.FindHash(innate.TypeHash) is { } gem ? Poe2ModSkills.Current.Open(innate, gem.ItemLevel(innate.GemExperience)) : innate.Sockets.Count;
 
-    private IEnumerable<(Poe2Gems.Gem Gem, int Level)> InherentSupports(Item innate)
+    private IEnumerable<(Poe2Gems.Gem Gem, int Level)> InherentSupports(Item innate) => NestedGems(innate).Values;
+
+    // The gems that count in a granted skill's sockets, by socket: supports, and what a meta skill takes, that with its quality.
+    private SortedList<int, (Poe2Gems.Gem Gem, int Level)> NestedGems(Item innate)
     {
         var skill = _gemTable.FindHash(innate.TypeHash);
-        foreach (var socket in innate.Sockets.Take(OpenSockets(innate)))
-            if (socket.Gem is { } nested && _gemTable.FindHash(nested.TypeHash) is { } gem && (gem.Kind == Poe2Gems.SupportKind || skill is not null && SocketsInto(skill, gem)))
-                yield return (gem, ItemGemLevel(gem, nested));
+        var gems = new SortedList<int, (Poe2Gems.Gem Gem, int Level)>();
+        for (int i = 0; i < Math.Min(innate.Sockets.Count, OpenSockets(innate)); i++)
+            if (innate.Sockets[i].Gem is { } nested && _gemTable.FindHash(nested.TypeHash) is { } gem && (gem.Kind == Poe2Gems.SupportKind || skill is not null && SocketsInto(skill, gem)))
+                gems[i] = (gem.Kind == Poe2Gems.SupportKind ? gem : AtQuality(gem, nested), ItemGemLevel(gem, nested));
+        return gems;
     }
 
     private static int ItemGemLevel(Poe2Gems.Gem gem, Item item) =>
@@ -23,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
     // on an invalid index, wrong item, stale host id, or an unsupported grant.
     private IReadOnlyList<byte[]> SocketInherentSupport(InstanceGemsPoe2.SocketClick click, NewSupport? cut = null)
     {
-        var inventory = click.InventoryId == _mainInventory.InventoryId ? _mainInventory : EquipmentOf(click.InventoryId);
+        var inventory = IsBag(click.InventoryId) ? _mainInventory : EquipmentOf(click.InventoryId);
         if (inventory?.Find(click.ItemId) is not { } host || !host.Item.Identified
             || host.Item.SentSkills.ElementAtOrDefault(click.InherentSkill) is not { } innate
             || _gemTable.FindHash(innate.TypeHash) is not { } skill) return [];
@@ -38,12 +43,14 @@ public sealed partial class InstanceSessionPoe2
             if (!slots[index].IsEmpty || index >= OpenSockets(innate) || (cut ?? HeldSupport()) is not { } made
                 || made.Item.StackSize != 1 || !made.Item.Components.Contains("SkillGem")
                 || _gemTable.FindHash(made.Item.TypeHash) is not { } support
-                || support.Kind != Poe2Gems.SupportKind && !SocketsInto(skill, support)
+                || support.Kind != Poe2Gems.SupportKind && !(SocketsInto(skill, support) && MeetsGemRequirements(support, ItemGemLevel(support, made.Item)))
                 || slots.Any(s => s.Gem?.TypeHash == made.Item.TypeHash)) return [];
             int level = ItemGemLevel(support, made.Item);
+            var inside = InherentSupports(innate).ToList();
             if (support.At(level) is not { StatSetRows.Count: > 0 }
-                || support.Kind == Poe2Gems.SupportKind && (!SupportsPoe2.Taken(skill, [.. InherentSupports(innate), (support, level)]).Any(s => s.Gem.Row == support.Row)
-                    || SupportRefused(support, InherentSupports(innate).Select(s => s.Gem)) is not null)
+                || support.Kind == Poe2Gems.SupportKind && (!inside.Select(s => s.Gem).Where(g => g.Kind != Poe2Gems.SupportKind).Prepend(skill)      // a meta skill's support it or a skill in it
+                        .Any(g => SupportsPoe2.Taken(g, [.. inside.Where(s => s.Gem.Kind == Poe2Gems.SupportKind), (support, level)]).Any(s => s.Gem.Row == support.Row))
+                    || SupportRefused(support, inside.Select(s => s.Gem)) is not null)
                 || made.Take() is not { } removed) return [];
             cursor = removed;
             slots[index] = slots[index] with { Gem = made.Item };

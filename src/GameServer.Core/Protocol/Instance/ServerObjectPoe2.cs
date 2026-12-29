@@ -66,9 +66,6 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
          "Actor", "Monster", "Functions", "Transitionable", "StateMachine", "NPC", "MinimapIcon", "InteractionAction",
          "ControlZone", "SectorEvents", "Preload"];
 
-    /// <summary>Components the client does not build (Preload on 0.5.5 only): no bytes, no index.</summary>
-    static HashSet<string> NotBuilt => MonsterObjectPoe2.NotBuilt;
-
     /// <summary>
     /// The room line's fixed height (world z, negative is up; the .arm line's "has fixed height" field, RoomDoodad
     /// FixedHeight), or null to stand on the terrain. The Grelwood's Hooded One in the Tree of Souls is the line
@@ -115,7 +112,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>The path whose hash the 0x2f7 names: the type's own, or for a monster-shaped NPC its type registered by
     /// S→C 0x21 (<see cref="MonsterObjectPoe2.TypePath"/>; the NPCs Id and the MonsterVarieties Id of these NPCs are the
     /// same string: <c>Metadata/Monsters/NPC/BitterGuy</c> is NPCs row 299 and MonsterVarieties row 198).</summary>
-    public string CreationPath => Monster is { } m ? MonsterObjectPoe2.TypePath(TypePath, m.Level) : TypePath;
+    public string CreationPath => Monster is { } m ? MonsterTypeNamesPoe2.Path(TypePath, m.Row, m.Level) : TypePath;
 
     /// <summary>Whether <see cref="Blob"/> can write a monster-shaped NPC with these components: the monster's base list
     /// first (as <see cref="MonsterObjectPoe2.CanSerialize"/> wants it), the rest from <see cref="MonsterSupported"/>.</summary>
@@ -191,16 +188,15 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public bool IsBossCheckpoint { get; init; }
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
-    /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload on 0.5.5) not counted; -1
+    /// index a component update (S→C 0x2f9) names; -1
     /// without it.</summary>
     public int ComponentIndex(string component)
     {
-        if (NotBuilt.Contains(component)) return -1;
         int index = 0;
         foreach (string c in Components)
         {
             if (c == component) return index;
-            if (!NotBuilt.Contains(c)) index++;
+            index++;
         }
         return -1;
     }
@@ -221,6 +217,11 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     /// <summary>The states <see cref="WithHeldState"/> set.</summary>
     public IReadOnlyList<string> HeldStates { get; init; } = [];
+
+    /// <summary>The MinimapIcons row it has instead of its type's. On the wire: row + 1, low byte first (recorded: c4 04 for row 1219).</summary>
+    public ushort? MapIcon { get; init; }
+
+    internal static byte[] MapIconData(ushort row, byte flags) => [flags, (byte)(row + 1), (byte)((row + 1) >> 8)];
 
     /// <summary>The object with one shared state's default and value set; unchanged without that state.</summary>
     public ServerObjectPoe2 WithDefault(string name, int value) =>
@@ -249,7 +250,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     void WriteStateMachine(BlobWriter w)
     {
         w.U8((byte)(SharedStates?.Count ?? 0)).U8((byte)SharedTimers);
-        foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
+        foreach (int v in SharedStates ?? []) w.CompactI(v).U8(StateFlag);
         for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
     }
 
@@ -341,6 +342,12 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// was not used yet (<see cref="World.Poe2SwitchDoors"/>), or the raised force field of a boss's arena (InstanceSessionPoe2.ArenaDoors.cs).</summary>
     public bool Shut { get; init; }
 
+    /// <summary>The server does not let it be clicked yet or any more (its InteractionAction says 0; the ritual altars, <see cref="World.Poe2RitualAltars"/>, and the drained basin, <see cref="World.Poe2BloodBasin"/>).</summary>
+    public bool CannotInteract { get; init; }
+
+    /// <summary>The byte after each shared state's value (2 since wave 27; the official server sends the ritual altars' with 0).</summary>
+    public byte StateFlag { get; init; } = 0x02;
+
     /// <summary>The type's body from the data (server_objects.py's "body"); null in an older file.</summary>
     public World.Poe2QuestBlocking.Keys? Body { get; init; }
 
@@ -363,7 +370,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
         w.U8(0);            // base data entry count
         foreach (string c in Components)
         {
-            if ((Monster is not null || MaximumLife > 0) && WriteMonsterPart(w, c, Monster?.Life ?? MaximumLife)) continue;
+            if ((Monster is not null || MaximumLife > 0) && WriteMonsterPart(w, c, Monster?.Life ?? MaximumLife, Monster?.Attack)) continue;
             switch (c)
             {
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
@@ -379,11 +386,11 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                     break;
                 // The checkpoints' type reads no byte (no_dynamic_serialisation): it stands for the tasks' then.
                 case "InteractionAction":
-                    w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
+                    w.U8(CannotInteract || TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
                     break;
                 case "TriggerableBlockage": if (Shut) w.U8(1).U8(0); else w.U8(0); break;   // on, no section named: all of the model's
                 case "NPC": w.U8(1).U8(0xff); break;
-                case "MinimapIcon": w.U8(0x02); break;
+                case "MinimapIcon": if (MapIcon is { } icon) w.Bytes(MapIconData(icon, 0x03)); else w.U8(0x02); break;
                 case "Buffs": w.U16(0); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
@@ -400,7 +407,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     /// <summary>A monster component of a monster-shaped NPC, in <see cref="MonsterObjectPoe2.Blob"/>'s layout for a
     /// normal monster without skills; false for the components the NPC writes as any server object does.</summary>
-    static bool WriteMonsterPart(BlobWriter w, string component, uint life)
+    static bool WriteMonsterPart(BlobWriter w, string component, uint life, World.Poe2Monsters.Attack? attack)
     {
         switch (component)
         {
@@ -415,7 +422,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
                 return true;
             case "Inventories": w.U8(0).U8(0); return true;
-            case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, []); w.Zeros(14); return true;
+            case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, attack is null ? [] : [World.Poe2Monsters.Skill(attack)]); w.Zeros(14); return true;
             case "Monster": return true;
             default: return false;
         }
@@ -459,7 +466,11 @@ public sealed record MonolithPart(IReadOnlyList<uint> Essences, bool Corrupted =
 /// <c>set_cannot_die</c> (NPCMonsterBase.ot, TormentNPC.ot); the NPC type data names the Life component as the one that
 /// must be alive to talk (<c>0x141da3a20</c>), so the life is sent full.
 /// </summary>
-public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
+public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life)
+{
+    /// <summary>The blow of one that fights (Delwyn in his hunt), which its Actor is then sent with as a monster's is; null: it has no skill.</summary>
+    public World.Poe2Monsters.Attack? Attack { get; init; }
+}
 
 /// <summary>
 /// An NPC's dialogue option, an NPCTalk row (data/poe2/server-objects.json "talk"; PORTING-POE2.md, wave 27). The

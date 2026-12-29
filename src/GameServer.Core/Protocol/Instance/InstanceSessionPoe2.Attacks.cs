@@ -24,7 +24,7 @@ public sealed partial class InstanceSessionPoe2
             return null;
         var supports = InstanceGemsPoe2.SupportValues(SupportsOf((byte)slot)).ToList();
         // As the record has it: with the player's own attack speed and area, not the supports' alone.
-        return (g.Gem, GemCombat(skillId), supports);
+        return (WithSupportQuality(g.Gem, (byte)slot), GemCombat(skillId), supports);
     }
 
     /// <summary>
@@ -89,13 +89,18 @@ public sealed partial class InstanceSessionPoe2
     /// no echo and costs nothing.</summary>
     private bool AttackRefused(uint skillId, double now)
     {
-        if (GemAttackOf(skillId) is not { } g) return false;
+        // With a trap tool in hand her ACT has no blow: the client plays such an action without a clip, never ends it and starts nothing after it.
+        if (skillId == Poe2StartingSkills.PunchId && MainHand?.ClassName == "TrapTool") return true;
+        if (GemAttackOf(skillId) is not { } g) return HandsRefuse(skillId);
+        // Nor does the client throw Weaver's Trap without a socketed trap that has a use left (0x141ca3eb0, 0x141ca3030).
+        if (g.Gem.Effect.Id == TrapsPoe2.Weaver && !SocketedTraps(skillId).Any(id => AttackCast(id, now) is { } trap && _skillCooldowns.UsesLeft(id, CooldownOf(trap), now) > 0)) return true;
         if (AmmoRefused(skillId)) return true;
         if (CadenceDisabled(skillId, observationTime)) return true;
         if (Combo(skillId, now) < ComboNeeded(skillId) && FurtherUses(skillId, now) == 0) return true;
         // A trap the server does not have is not thrown either: it would lie there and do nothing.
         if (g.Gem.Is("ThrowsTrap") && !TrapsPoe2.Throws(g.Gem.Effect.Id)) return true;
-        if (AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
+        // An attack of its own way (Blade Plunge, Flame Breath) needs its weapon as the others do.
+        if (AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null && !(g.Gem.Is("Attack") && Skills.Find(g.Gem.Effect.Id) is not null)) return HandsRefuse(skillId);
         if (g.Gem.Effect.Is("CrossbowAmmoSkill") && NoAmmo(MainHandBase)) return true;
         var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
         int wieldable = skill is null ? 0 : AttackPoe2.WieldableOf(skill);
@@ -107,6 +112,16 @@ public sealed partial class InstanceSessionPoe2
         return !AttacksPoe2.WeaponAllows(g.Gem, wieldable) && !(g.Gem.Is("Grenade") && Poe2PassiveStats.GrenadeWith(PassiveStatBag(), wieldable)) && !FeralAllows(g.Gem, wieldable) && !AsMaceUnarmed(g.Gem);
     }
 
+    /// <summary>Whether a skill without a blow of its own is refused too when no hand fits it, as the client greys it
+    /// (<c>Game_POE2_HANDS_NEEDED=0</c>: only attacks are).</summary>
+    public static bool HandsNeeded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HANDS_NEEDED") != "0";
+
+    private bool Strikes(uint skillId) => GemAttackOf(skillId) is { } g && AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not null;
+
+    // Fortifying Cry without a shield, Walking Calamity without a talisman: no weapon set it may be used with takes it.
+    private bool HandsRefuse(uint skillId) => HandsNeeded && InstanceGemsPoe2.IsGemSkill(skillId) && GemOf(skillId)?.Gem is { Weapons.Count: > 0 } gem
+        && !(SkillKind(skillId) is { } k && IsPersistent(k.Info)) && SetForSkill(skillId) is null && !FeralAllows(gem, WieldedClass()) && !AsMaceUnarmed(gem);
+
     // A hit of an attack skill on its way: it lands at At, on the live monster Target when it is still within Reach cells
     // of the player (a strike on a target), else on the monsters within Radius cells of Centre (the nearest one only when
     // Single). Carry, when set, is where the action has taken the player by then.
@@ -114,6 +129,8 @@ public sealed partial class InstanceSessionPoe2
         int Maximum, int Stun, (int X, int Y)? Carry, double Reach, double? Released = null, AttackUse? Use = null, int Set = 0,
         bool Rain = false, PlayerSwing? Swing = null)
     {
+        // The action's clone whose arrow comes down here (a rain's), as the client numbers them.
+        public byte ArrowClone { get; init; } = InstanceSkillsPoe2.FirstDetachedClone;
         // The area is all within the radius of this line, not of the centre.
         public ((int X, int Y) From, (int X, int Y) To)? Line { get; init; }
 
@@ -138,6 +155,8 @@ public sealed partial class InstanceSessionPoe2
         // Its set stands in the main one's place (an enraged Furious Slam), and the Rage it pays as it lands.
         public bool Leads { get; init; }
         public int Rage { get; init; }
+        // It is one of Cross Slash's two (InstanceSessionPoe2.CrossSlash.cs).
+        public Gouges? Gouges { get; init; }
 
         // Whether what follows the skill's main hit follows it.
         public bool Main => Use is { } use && (Leads || Set == use.SetOfHit(0));
@@ -173,12 +192,18 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<SkillHit> _skillHits = [];
 
+    // Whom the hit that is landing meets: a further dash of its use goes to another ("other Primed targets", "other Cullable targets").
+    // Killing Palm's class goes through all it struck, not the clicked one alone (0x141d5b320), so each of them may call for it.
+    private List<int> _swingMeets = [];
+
     // A projectile of an attack (an arrow, a bolt, a thrown spear): it leaves (X, Y) at Release along (Ux, Uy), flies
     // Length cells, strikes the live monsters it passes (each once), pierces PierceLeft more, then chains ChainsLeft
     // times to the nearest monster not struck yet (its supports may split, fork or chain it: InFlight, ForkedInFlight, ArrowChains); a hit with a Radius also hits the monsters round the one struck.
     private sealed class SkillProjectile
     {
         public double X, Y, Ux, Uy, Release, Flown, Length, Radius;
+        // It has left her hand and flies from the next beat on (ArrowsOnBeats).
+        public bool Waits;
         // Where the player faced at its release (radians, from +x to +y).
         public double Facing;
         public int PierceLeft, ChainsLeft, Minimum, Maximum, Stun;
@@ -187,11 +212,13 @@ public sealed partial class InstanceSessionPoe2
         public AttackUse? Use;
         public int Set;
         public bool Follows, Lands;
+        public bool Explodes;   // where it lands and at whom it meets before (InstanceSessionPoe2.OilBarrage.cs)
         public int Pellets;   // how many a burst bolt fires together (InstanceSessionPoe2.Bolts.cs); 0 for the others
         // Sent out by a tornado, and by which: it is not copied again, but for a vortex's by another vortex (TornadoAt).
         public bool Copied;
         // It has passed a Flame Wall (InstanceSessionPoe2.FlameWallShots.cs).
         public bool FlameWalled;
+        public AttackUse? Energised;   // by which Voltaic Barrier it passed (InstanceSessionPoe2.VoltaicBarrier.cs)
         public readonly HashSet<uint> Conduits = [];                     // those it has passed (InstanceSessionPoe2.ThrownWeapons.cs)
         public Func<(int X, int Y), double, IEnumerable<byte[]>>? Ends;   // what its end sets off
         public GroundTornado? CopiedBy;
@@ -212,6 +239,7 @@ public sealed partial class InstanceSessionPoe2
         // the monster is then (ReleaseAim, InstanceSessionPoe2.Spells.cs).
         public int? Target;
         public int VolleyIndex, VolleyCount = 1;
+        public byte? Clone;      // the action's clone that owns it on the client (HitPlacesPoe2); null for one a fork made
         // The target monster's cell when the attack's action started (AimAtStart; shared by the volley's arrows).
         public StartCell AtStart = new();
         public Spiral? Spiral;   // InstanceSessionPoe2.SpiralVolley.cs
@@ -234,6 +262,32 @@ public sealed partial class InstanceSessionPoe2
         public int CollisionRadius = Poe2Spells.BaseProjectileCollisionRadius;
         // Its speed (cells a second): the Projectiles row's ProjectileSpeed when the row is known, else ours; with the supports'.
         public double CellsPerSecond = ProjectileCellsPerSecond;
+        // The cells of its way (WayPoint), and the way they are of.
+        public (double X, double Y, double Ux, double Uy, double Length) LineOf;
+        public List<(int X, int Y)>? Line;
+    }
+
+    /// <summary>Game_POE2_ARROW_CELLS: a player's projectile meets things in the cells the client steps it through.</summary>
+    public static bool ArrowCells { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ARROW_CELLS") != "0";
+
+    // Where a projectile is after `along` cells of its way: the cell the client has stepped it into (Poe2Projectiles.LineCells, the k-th at k / steps of the
+    // way, as a spell's: SpellFlyCells). The rounded points of the straight way touch cells beside that line too, and with them targets that the drawn
+    // arrow passes.
+    private static (double X, double Y) WayPoint(SkillProjectile p, double along)
+    {
+        if (!ArrowCells || !(p.Length > 0) || !double.IsFinite(p.Length)) return (p.X + p.Ux * along, p.Y + p.Uy * along);
+        (int X, int Y) start = ((int)Math.Round(p.X), (int)Math.Round(p.Y));
+        var of = (p.X, p.Y, p.Ux, p.Uy, p.Length);
+        if (p.Line is null || p.LineOf != of)
+            (p.LineOf, p.Line) = (of, Poe2Projectiles.LineCells(start, ((int)Math.Round(p.X + p.Ux * p.Length), (int)Math.Round(p.Y + p.Uy * p.Length))));
+        int k = Math.Min(p.Line.Count, (int)Math.Floor(along / p.Length * p.Line.Count + 1e-9));
+        return k <= 0 ? start : p.Line[k - 1];
+    }
+
+    private static (int X, int Y) WayCell(SkillProjectile p, double along)
+    {
+        var (x, y) = WayPoint(p, along);
+        return ((int)Math.Round(x), (int)Math.Round(y));
     }
 
     /// <summary>An attack gem's projectile speed in cells a second: its Projectiles row's ProjectileSpeed (world units a
@@ -250,7 +304,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>1.0's arrow_speed_+% and projectile_speed_+%.</summary>
     internal const uint ArrowSpeedStat = 0x124;
-    internal static uint ProjectileSpeedStat => Poe2Build.Stat(0x56a);
+    internal static uint ProjectileSpeedStat => 0x56bu;
 
     // The projectile speed of a skill's supports and of the player, as the client folds them into projectile_speed_+%
     // (0x142716200 the increases, 0x1427167d0 the finals), at least 1 % (0x141c506c0).
@@ -428,6 +482,7 @@ public sealed partial class InstanceSessionPoe2
             // "Fire all loaded bolts into the sky".
             fired = shot.Id == CrossbowRainPoe2.Hailstorm ? Math.Max(1, _bolts[skillId]) : 1;
             if (now >= _boltsKeptUntil && now >= _freeBolts.GetValueOrDefault(skillId) && !KeepsBolt(skillId, now) && !LifeForLastBolt(skillId, now)) _bolts[skillId] -= fired;
+            else TellBolts(skillId);
             _ammunitionFiredAt[skillId] = now;
             finalBolt = _bolts[skillId] <= 0;
             emergency = TakeEmergency(skillId, fired, now);
@@ -442,9 +497,12 @@ public sealed partial class InstanceSessionPoe2
         }
         var modifiers = GemModifiers(skillId).Copy();   // this use adds its own
         var (boost, cascades) = CountSlam(g.Gem, TakeAncestralBoost(skillId, g.Gem, modifiers, now));
+        // "Ancestrally Boosted Strikes summon two ancestral spirits"; only "Other Ancestrally Boosted Skills have 30% more damage and 25% increased area" (KeywordPopups AncestralBoost).
+        bool boostedStrike = boost > 0 && g.Gem.Is("Strike") && !g.Gem.Is("Slam");
+        if (boostedStrike) boost = 0;
         bool unique = !ammo && UniqueBoosts(g.Gem, now), called = !ammo && TakeAncestralCall(skillId, modifiers, now),
-            finale = !ammo && shape == AttackShapePoe2.Strike && modifiers.Stat(FinalBoosted) != 0 && NextComboStrike(new AttackUse(skillId, gem, combat, weapon, modifiers, ammo), Math.Max(now, _attackFreeAt), _approach is not null) is { Final: true };
-        bool echoes = (unique || called) && CreatesBells(g.Gem), spirits = (unique || called || finale) && !echoes && g.Gem.Is("Strike");
+            finale = !ammo && shape == AttackShapePoe2.Strike && modifiers.Stat(FinalBoosted) != 0 && NextComboStrike(new AttackUse(skillId, gem, combat, weapon, modifiers, ammo), Math.Max(now, _attackFreeAt), now) is { Final: true };
+        bool echoes = (unique || called || boostedStrike) && CreatesBells(g.Gem), spirits = (unique || called || finale || boostedStrike) && !echoes && g.Gem.Is("Strike");
         if (boost == 0 && unique && !echoes && !spirits) boost = 1;
         boost *= AncestralBoostEffect();
         int wider = (int)(AncestralBoostArea * boost) + _readiedArea + AreaOfCombo(skillId, modifiers);
@@ -463,6 +521,7 @@ public sealed partial class InstanceSessionPoe2
         int reckoning = ammo ? 0 : TakeReckoning(g.Gem);
         int minion = ammo ? 0 : SacrificeForArrows(g.Gem, now);
         var tempest = ammo ? default : TempestForAttack(gem, combat);
+        var (readiedEchoes, echoMore) = ammo ? (0, 1) : TakeEchoes(g.Gem, modifiers, now);
         var use = WithPlayerDamage(new AttackUse(skillId, gem, combat, weapon, modifiers, ammo)
         {
             WeaponSet = _weaponSet, Mantra = mantra, Overgrown = !ammo && _overgrownUse == skillId,
@@ -479,7 +538,7 @@ public sealed partial class InstanceSessionPoe2
             Aftershocks = _empoweredUse ? (_empowerAftershocks, _empowerAftershockMore) : default, Way = OpenUseWay(skillId, now), Runic = !ammo && _runicBoosted.Contains(skillId),
             EmpoweredBreaks = _empoweredUse ? _empowerBreaks : 0, EmpoweredDamage = _empoweredUse ? _empowerDamage : 0,
             PhysicalGain = minion, Reckoning = reckoning, Chords = ammo ? default : PlayChord(gem, now), PhysicalAdded = ammo || gem != g.Gem ? 0 : FlaskForArrows(gem),
-            Boost = strikeBoost, Spirits = spirits, Echoes = StanceEchoes(modifiers, UpcomingSequence(PlayerId)), FinalBolt = finalBolt,
+            Boost = strikeBoost, Spirits = spirits, Echoes = StanceEchoes(modifiers, UpcomingSequence(PlayerId)) + readiedEchoes, EchoMore = echoMore, FinalBolt = finalBolt,
         }, now);
         if (!ammo) _countsEmpowered = use.Empowered ? skillId : 0;
         use = InHand(use, now);
@@ -549,15 +608,18 @@ public sealed partial class InstanceSessionPoe2
         int ambush = shape == AttackShapePoe2.Strike && use.Ambushing && !_usedReadied ? AmbushSet(g.Gem.Effect) : 0;
         if (ambush > 0) hitReach += SetRange(use, ambush) - weapon.Range;
         if (dashed is not null) use = use with { Dashes = true };
+        if (shape == AttackShapePoe2.Strike && use.Value(0, MoreByDistance) != 0) use = use with { DashedFrom = from };
         // Out of a walk a weapon's own strike has another clip, which carries her some ten cells further (the real client, 2026-12-27, after a walk up).
         // That one with a direction held and the enemy in reach already has it too is inferred (moving_animation asks only whether she moves); not away from him.
         // Standing too, when what he strikes at is farther than the reach without the step (0x141c20aa0): a held swing at nothing goes on stepping.
-        _strikeClip = (g.Gem.Effect.Id, StrikeClip(use) ?? (walked || Walk.Walking && !HeldAwayFrom((from.X + aim.X, from.Y + aim.Y), from)
+        _strikeClip = (g.Gem.Effect.Id, StrikeClip(use) ?? ((walked || Walk.Walking && !HeldAwayFrom((from.X + aim.X, from.Y + aim.Y), from))
+            && (SlamMovingClip || !FasterOutOfAWalk.Contains(g.Gem.Effect.Id))
+            || SlamPlaysItsMovingClip(g.Gem.Effect.Id, skillId, weapon, combat, from, aim, monster)
             || shape == AttackShapePoe2.Strike && StepsWhileStanding(skillId, weapon, combat, Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y), monster) ? Poe2PlayerClips.MovingSuffix : null));
         // The next strike of a sequence has its own set and speed (InstanceSessionPoe2.ComboStrikes.cs).
-        var combo = shape == AttackShapePoe2.Strike ? NextComboStrike(use, swing, _approach is not null) : null;
+        var combo = shape == AttackShapePoe2.Strike ? NextComboStrike(use, swing, now) : null;
         if (combo is { Final: true }) use = use with { Final = true };
-        else if (finale && !unique && !called) use = use with { Spirits = false };   // the way to the target broke the sequence
+        else if (finale && !unique && !called && !boostedStrike) use = use with { Spirits = false };   // the way to the target broke the sequence
         if (combo is { } step && AtComboSpeed(use, step.Part, step.Set) is var strikeCombat && strikeCombat != use.Combat)
         {
             clock = PlayerAttackClock(skillId, weapon, strikeCombat);
@@ -578,7 +640,9 @@ public sealed partial class InstanceSessionPoe2
         string clip = empowered > 0 ? EmpoweredClip(effectId) : effectId == FlickerStrike ? FirstFlickerClip() : effectId;
         int? played = combo?.Part ?? ClipPart(clip, swing, now);
         PlaysClipPart(clip, played, swing, seconds, now);
-        var contacts = PlayerContacts(clip, skillId, seconds, clock.ByHand, played);
+        var contacts = PlayerContacts(clip, skillId, seconds, clock.ByHand, played, swing);
+        bool reckoned = ContactsAhead && contacts is not null && _timedEnd is null;       // with what the client is ahead
+        if (shoots) _boltTakenAt = swing + (contacts is [var taken, ..] ? taken : seconds);
         if (_timedEnd is { } ended) (seconds, contacts) = (ended.Seconds, effectId == ChargedShot ? [0] : TimedContacts(effectId, ended));
         double contact = swing + (contacts is [var first, ..] ? first
             : (shape == AttackShapePoe2.Leap ? LandsByClip(effectId, seconds) : null) ?? seconds * ContactPoint);
@@ -653,7 +717,7 @@ public sealed partial class InstanceSessionPoe2
             case AttackShapePoe2.Strike when effectId == PerfectStrike && use.Perfect && use.Count > 1:
             {
                 var (min, max) = use.Damage(1);
-                _skillHits.Add(new(HitTime(contacts, 0, 1, swing, seconds, effectId), Toward(from, aim, reach), null, StrikeRadius + AreaSlack, false, min, max,
+                _skillHits.Add(new(HitTime(contacts, 0, 1, swing, seconds, effectId), Toward(from, aim, reach), null, StrikeRadius + StrikeSlack, false, min, max,
                     hits[0].Stun, dashed, 0, Use: use, Set: 1, Swing: SwingOf(effectId + "|perfect", seconds, aim, SetRange(use, 1), 0, 1)));
                 break;
             }
@@ -665,8 +729,8 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var (min, max) = use.Damage(next.Set);
                     _skillHits.Add(new(contacts is { } at && at.Length > k ? swing + at[k] : swing + seconds * (k + 1) / (strikes + 1), Toward(from, aim, reach), monster,
-                        StrikeRadius + AreaSlack, true, min, max, hits[0].Stun, k == 0 ? dashed : null, hitReach + AreaSlack, Use: use, Set: next.Set,
-                        Swing: monster is null || use.Id(next.Set) == StagFinal ? SwingOf(effectId, seconds, aim, SetRange(use, next.Set), k, strikes, next.Part) : null));
+                        StrikeRadius + StrikeSlack, true, min, max, hits[0].Stun, k == 0 ? dashed : null, hitReach + StrikeSlack, Use: use, Set: next.Set,
+                        Swing: SwingOf(effectId, seconds, aim, SetRange(use, next.Set), k, strikes, next.Part)));
                 }
                 break;
             case AttackShapePoe2.Strike when effectId == EviscerateEffect && HitDebuffs:
@@ -679,8 +743,9 @@ public sealed partial class InstanceSessionPoe2
                 {
                     int set = k == RapidStabs - 1 ? 1 : 0;
                     var (min, max) = use.Damage(set);
-                    _skillHits.Add(new(HitTime(contacts, k, RapidStabs, swing, seconds, effectId), Toward(from, aim, reach), monster, StrikeRadius + AreaSlack,
-                        true, min, max, hits[0].Stun, k == 0 ? dashed : null, hitReach + AreaSlack, Use: use, Set: set));
+                    _skillHits.Add(new(HitTime(contacts, k, RapidStabs, swing, seconds, effectId), Toward(from, aim, reach), monster, StrikeRadius + StrikeSlack,
+                        true, min, max, hits[0].Stun, k == 0 ? dashed : null, hitReach + StrikeSlack, Use: use, Set: set,
+                        Swing: SwingOf(effectId, seconds, aim, SetRange(use, set), k, RapidStabs)));
                 }
                 break;
             case AttackShapePoe2.Strike when ambush > 0 && effectId == BladeOfNight:
@@ -691,16 +756,18 @@ public sealed partial class InstanceSessionPoe2
                 // Bloodied Blade: "perform two slashing Strikes", three with a sword in each hand (display_hits_X_additional_times_while_dual_wielding 1):
                 // as many contacts its clips have.
                 int slashed = effectId == BloodiedBlade && contacts is { Length: > 0 } slashes ? slashes.Length : hits.Count;
+                // A channel let go of strikes with its release's clip.
+                string swung = _timedEnd is not null && PlayerClips.Knows(clip + "|end") ? clip + "|end" : clip;
                 for (int n = 0; n < slashed; n++)
                 {
                     int k = Math.Min(n, hits.Count - 1), set = readied > 0 ? readied : use.SetOfHit(k);
                     var (min, max) = readied > 0 ? use.Damage(set) : use.Damage(set, hits[k].Multiplier);
                     // Shattering Palm's radius is its shards'.
                     int wide = effectId == ShatteringPalm ? 0 : hits[k].Radius;
-                    double radius = wide > 0 ? AreaCells(wide) : StrikeRadius;
-                    _skillHits.Add(new(HitTime(contacts, n, slashed, swing, seconds, effectId), Toward(from, aim, reach), monster, radius + AreaSlack,
-                        wide == 0, min, max, hits[k].Stun, n == 0 ? dashed : null, hitReach + AreaSlack, Use: use, Set: set,
-                        Swing: monster is null || effectId == Rend ? SwingOf(clip, seconds, aim, readied > 0 ? SetRange(use, set) : weapon.Range, n, slashed) : null)
+                    double radius = HitRadius(wide);
+                    _skillHits.Add(new(HitTime(contacts, n, slashed, swing, seconds, effectId), Toward(from, aim, reach), monster, radius,
+                        wide == 0, min, max, hits[k].Stun, n == 0 ? dashed : null, hitReach + StrikeSlack, Use: use, Set: set,
+                        Swing: SwingOf(swung, seconds, aim, readied > 0 ? SetRange(use, set) : weapon.Range, n, slashed, played))
                         { Began = HitDebuffs && monster is null && effectId == Boneshatter ? from : null });
                 }
                 if (effectId == FlickerStrike)
@@ -718,7 +785,7 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case AttackShapePoe2.Slam:
             {
-                if (AddSpears(use, from, aim, swing, contact) || AddShieldWall(use, from, aim, contact, seconds) || AddForgeHammer(use, hits, from, aim, contact, recall) || WithHim(AddCascade(use, from, aim, contact), ownHits, from) || WithHim(AddFissure(use, from, aim, contact), ownHits, from) || WithHim(AddSunder(use, from, aim, contact), ownHits, from) || AddFissures(use, from, aim, SlamReach(use, SlamClip(effectId), seconds), contact) || AddFall(use, hits, from, aim, contact)) break;
+                if (AddCrossSlash(use, from, aim, contacts, swing, seconds, hits[0].Stun) || AddSpears(use, from, aim, swing, contact) || AddShieldWall(use, from, aim, contact, seconds) || AddVoltaicBarrier(use, from, aim, contact) || AddForgeHammer(use, hits, from, aim, contact, recall) || WithHim(AddCascade(use, from, aim, contact), ownHits, from) || WithHim(AddFissure(use, from, aim, contact), ownHits, from) || WithHim(AddSunder(use, from, aim, contact), ownHits, from) || AddFissures(use, from, aim, SlamReach(use, SlamClip(effectId), seconds), contact) || AddFall(use, hits, from, aim, contact)) break;
                 // As wave 30's: the first area at the weapon's reach, the later ones at the reach plus the gem's action
                 // distance plus a roll, where the player ends.
                 // A clip whose root's way alone is in the data (a file without the glides, which GlideByClip follows; with ClipMoves off nothing
@@ -738,7 +805,7 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var (min, max) = use.Damage(use.SetOfHit(k), hits[k].Multiplier);
                     bool last = k == hits.Count - 1 && hits.Count > 1;
-                    double radius = (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack;
+                    double radius = HitRadius(hits[k].Radius);
                     double at = HitTime(contacts, k, hits.Count, swing, seconds, effectId);
                     if (last && !rolls) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weaponReach)), at, swing + seconds);
                     var centre = effectId == TempestBell ? BellCell(from, aim) : !HitDebuffs ? Toward(from, aim, k == 0 ? weaponReach : far)
@@ -778,9 +845,11 @@ public sealed partial class InstanceSessionPoe2
                 if (turns is { } inTurn) (shots, seconds) = inTurn;
                 var sought = new HashSet<(int X, int Y)>();
                 int ownFirst = _skillProjectiles.Count;
+                double ahead = swing <= now && !reckoned ? PlayedAhead(now) : 0;
                 for (int n = 0; n < shots.Length; n++)
                 {
                     var (shot, release) = (n == 0 ? use : repeated, shots[n]);
+                    if (gemProjectile && ProjectileGeometry && ThrowMagma(shot, g.Gem, hits, weapon, aim, release, clock.Seconds)) continue;
                     if (gemProjectile && ProjectileGeometry && GroundShot(shot, g.Gem, hits, weapon, from, aim, release, clock.Seconds, n > 0 ? sought : null)) continue;
                     foreach (var hit in hits.Take(1))
                     {
@@ -796,24 +865,26 @@ public sealed partial class InstanceSessionPoe2
                         TakeStartCell(monster, swing, now, (from.X + aim.X, from.Y + aim.Y), atStart);
                         int before = _skillProjectiles.Count;
                         var together = new VolleyHitsPoe2();
+                        int variation = SpeedVariationOf(x => shot.Value(volleySet, x), shot.Modifiers, volley.Count);
                         for (int k = 0; k < volley.Count; k++)
                         {
                             // Fragments merge by their use (CrossbowShots.Merge): only an arrow with an effect of its own gets a copy.
                             var flies = !ammo && ArrowOf(shot.Gem) is not Arrows.None and var arrow ? shot with { Arrow = arrow } : shot;
                             var thrower = ThrowerOf(flies, k);
                             var (low, high) = ReferenceEquals(thrower, flies) ? (min, max) : volleySet == shot.SetOfHit(0) ? thrower.Damage(volleySet, hit.Multiplier) : thrower.Damage(volleySet);
-                            shot.Clones.Next();
+                            byte number = shot.Clones.Next();
                             var continuation = ammo ? null : AttackContinuation(thrower, hit, now)?.Join(together.Launch(shot.Gem.Effect.Id));
                             _skillProjectiles.Add(new SkillProjectile
                             {
-                                Ux = volley[k].X, Uy = volley[k].Y, Release = release, Length = length, Lands = lands,
+                                Ux = volley[k].X, Uy = volley[k].Y, Release = release - ahead, Length = length, Lands = lands,
                                 Use = thrower, Set = volleySet, Follows = true, Pellets = pellets?.Count ?? 0,
                                 Radius = shot.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains + (continuation is null ? AddedChains(shot, now) : 0),
                                 Minimum = low, Maximum = high, Stun = hit.Stun,
-                                Target = monster, VolleyIndex = k, VolleyCount = volley.Count, AtStart = atStart,
+                                Target = monster, VolleyIndex = k, VolleyCount = volley.Count, Clone = number, AtStart = atStart,
                                 AimCell = (from.X + aim.X, from.Y + aim.Y), UseFrom = from, Geometry = geometry,
                                 CollisionRadius = Poe2Spells.ProjectileRows.GetValueOrDefault(effectId)?.CollisionRadius ?? Poe2Spells.BaseProjectileCollisionRadius,
                                 CellsPerSecond = (ProjectileGeometry ? ByAttackTime(shot) ?? AttackProjectileSpeed(effectId) : ProjectileCellsPerSecond) * ProjectileSpeedFactor(skillId)
+                                    * SpeedVariation(variation, shot.Sequence, number, shot.Actor ?? PlayerId)
                                     * (IsSpectralKnife(shot, volleySet) ? 1 + shot.Value(volleySet, "active_skill_projectile_speed_+%_final") / 100.0 : 1),
                                 Continuation = continuation, Hits = continuation?.Hits ?? together.Launch(shot.Gem.Effect.Id).For(shot.Has(shot.SetOfHit(0), VolleyHitsPoe2.ShotgunFlag)),
                             });
@@ -849,7 +920,7 @@ public sealed partial class InstanceSessionPoe2
                         if (shot.Own(0, TornadoHits) is not null)
                         {
                             foreach (var (cell, late) in TornadoShots(shot, centre, AttackProjectileCount(skillId, hit.Projectiles, shot.Sequence)))
-                                _skillHits.Add(new(release + RainLands(shot, seconds) + late, cell, null, Math.Max(StrikeRadius, AreaCells(hit.Radius)) + AreaSlack,
+                                _skillHits.Add(new(release + RainLands(shot, seconds) + late, cell, null, HitRadius(hit.Radius),
                                     false, min, max, hit.Stun, null, 0, release, shot, shot.SetOfHit(k), Rain: true));
                             continue;
                         }
@@ -858,8 +929,9 @@ public sealed partial class InstanceSessionPoe2
                         int arrows = shot.Own(0, RodChains) is null && !(HitDebuffs && effectId is (ToxicGrowth or VineArrow)) ? 1 : AttackProjectileCount(skillId, hit.Projectiles, shot.Sequence);
                         for (int arrow = 0; arrow < arrows; arrow++)
                             _skillHits.Add(new(release + RainLands(shot, seconds), RainCell(shot, centre, arrow), null,
-                                Math.Max(StrikeRadius, AreaCells(hit.Radius)) + AreaSlack,
-                                false, min, max, hit.Stun, null, 0, release, shot, shot.SetOfHit(k), Rain: true));
+                                HitRadius(hit.Radius),
+                                false, min, max, hit.Stun, null, 0, release, shot, shot.SetOfHit(k), Rain: true)
+                                { ArrowClone = (byte)Math.Min(byte.MaxValue, InstanceSkillsPoe2.FirstDetachedClone + n * arrows + arrow) });
                     }
                 }
                 break;
@@ -874,6 +946,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 // The jump lands at the contact, where the slam hits.
                 LandsAgile(g.Gem, contact);
+                if (effectId == Pounce) WolvesMayLeap();
                 // Leap Slam's own reach; else as far as the client's action reaches when the gem says how far (inferred: aimed at the ground too), else ours.
                 var land = PlayerMoveEnd(from, aim, LeapsByDistance(effectId) ? LeapSlamReach(use)
                     : effectId == Pounce ? PounceCells
@@ -981,7 +1054,7 @@ public sealed partial class InstanceSessionPoe2
             var (min, max) = use.Damage(use.SetOfHit(k), hits[k].Multiplier);
             double at = swing + contacts[k];
             _skillHits.Add(new(at, SlamCentre(_slamTravel, motion, at), null,
-                (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack, false, min, max, hits[k].Stun, null, 0,
+                HitRadius(hits[k].Radius), false, min, max, hits[k].Stun, null, 0,
                 Use: use, Set: use.SetOfHit(k)));
         }
     }
@@ -997,7 +1070,7 @@ public sealed partial class InstanceSessionPoe2
         for (int k = 0; k < hits.Count; k++)
         {
             var (min, max) = use.Damage(use.SetOfHit(k), hits[k].Multiplier);
-            _skillHits.Add(new(at, centre, null, Math.Max(StrikeRadius, AreaCells(hits[k].Radius)) + AreaSlack, false, min, max,
+            _skillHits.Add(new(at, centre, null, HitRadius(hits[k].Radius), false, min, max,
                 hits[k].Stun, k == 0 ? carry : null, 0, released, use, use.SetOfHit(k)) { Down = down });
         }
     }
@@ -1054,6 +1127,7 @@ public sealed partial class InstanceSessionPoe2
             if (hit.Carry is { } carry) CarryPlayer(hit.Use?.Way, carry, now);
             foreach (var msg in Enrage(hit, now)) yield return msg;
             var player = Walk.Cell(now);
+            hit = WithDistance(hit with { Swing = Follows(hit.Swing, hit.Target, player, now) }, player);
             bool landedOne = false;
             if (SalvoExplodes(hit, now) is { } blast)
             {
@@ -1066,6 +1140,7 @@ public sealed partial class InstanceSessionPoe2
             bool melee = hit.Use is not { } by || IsMelee(by.Gem);
             List<int> meets = hit.Use is { } locus && OnlyPutsDown(locus) ? [] : [.. Struck(hit, player, now)];
             if (hit.Began is { } began && began != player && hit.Use is { } gone && !OnlyPutsDown(gone)) meets = [.. meets.Union(Struck(due, began, now))];
+            _swingMeets = meets;
             foreach (int i in meets)
             {
                 if (hit.Once?.Add(i) == false || hit.Pattern?.Before.Any(p => p.Contains(i)) == true) continue;
@@ -1077,7 +1152,8 @@ public sealed partial class InstanceSessionPoe2
                     yield return msg;
                 }
             }
-            if (hit is { Rain: false, Use: { } boosted } && (boosted.Ancestral || boosted.Echoes > 0) && !OnlyPutsDown(boosted))
+            _swingMeets = [];
+            if (hit is { Rain: false, Use: { } boosted } && (boosted.Ancestral || boosted.Echoes > 0 || FinalTargets(boosted, hit.Set) > 0) && !OnlyPutsDown(boosted))
                 foreach (var msg in SpiritsEcho(boosted, hit.Set, (hit.Minimum, hit.Maximum), hit.Stun, hit.Target is int own ? MonsterCell(own, now) : hit.Centre, hit.Target, player, now)) yield return msg;
             if (hit.Use is { } wave) foreach (var msg in SunderShockwaves(wave, hit, reached, now)) yield return msg;
             if (hit.Use is { } splashing)
@@ -1088,14 +1164,18 @@ public sealed partial class InstanceSessionPoe2
             {
                 StrikeByConduit(swung, player, now);
                 StrikeForged(swung, player, hit.Centre, now);
+                StrikeHonourbound(swung, player, hit.Centre, now);
                 EchoStrike(hit, struck, player, now);
             }
             hit.Pattern?.Struck.UnionWith(struck);
+            foreach (var msg in AfterGouge(hit, struck, now)) yield return msg;
             foreach (var msg in AfterMonkStrike(hit, struck, now)) yield return msg;
+            if (hit.Use is { } pounced) MarkPrey(pounced, hit.Set, struck, now);
             // A strike begun with the other weapon set gives this one's skills no Combo.
             if (landedOne && hit.Use is { } strike && (strike.WeaponSet is not byte begun || begun == _weaponSet || BagStat("share_combo_across_weapon_sets_and_weapon_types") != 0)) foreach (var msg in GainCombo(strike, hit.At, now)) yield return msg;
-            if ((hit.Target is null || !hit.Single) && !(hit.Use is { } none && OnlyPutsDown(none)))
-                foreach (var msg in HitStanding(hit.Use, hit.Set, hit.Minimum, hit.Maximum, player, (cell, size) => Swings(hit.Swing, player, cell, size) || Reaches(hit, cell, size), projectile: false, now)) yield return msg;
+            bool atOne = hit is { Target: not null, Single: true };
+            if ((!atOne || hit.Swing is not null) && !(hit.Use is { } none && OnlyPutsDown(none)))
+                foreach (var msg in HitStanding(hit.Use, hit.Set, hit.Minimum, hit.Maximum, player, (cell, size) => Swings(hit.Swing, player, cell, size) || !atOne && Reaches(hit, cell, size), projectile: false, now)) yield return msg;
             PoisonPustules(hit.Use, hit.Set, cell => Reaches(hit, cell, 0), now);
             if (hit is { Main: true, Use: { } puts })
             {
@@ -1104,10 +1184,10 @@ public sealed partial class InstanceSessionPoe2
                 if (puts.Gem.Is("Melee")) RaiseWhirlwind(puts, player, now);
             }
             if (hit.Use is { } strikes)
-                foreach (var msg in ChargeBlades(strikes, hit.Set, hit.Centre, hit.Radius, now)) yield return msg;
-            if (hit is { Rain: true, Use: { } rain }) RainLanded(rain, hit.Centre, now);
-            if (_volcanoes.Count > 0 && hit.Use?.Gem.Effect.Is("Slam") == true) SlamVolcanoes(hit.Centre, hit.Radius, now);
-            if (_moltenFissures.Count > 0 && hit.Use is { } slams && slams.Gem.Effect.Is("Slam")) SlamFissures(slams, hit.Centre, hit.Radius, now);
+                foreach (var msg in ChargeBlades(strikes, hit.Set, hit.Centre, hit.Radius, SwingCharges ? cell => Swings(hit.Swing, player, cell, BladeSize) : null, now)) yield return msg;
+            if (hit is { Rain: true, Use: { } rain }) RainLanded(rain, hit.Centre, now, hit.ArrowClone);
+            if (_volcanoes.Count > 0 && hit.Use is { } erupts && SetsOffAsSlam(erupts)) SlamVolcanoes(hit.Centre, hit.Radius, now);
+            if (_moltenFissures.Count > 0 && hit.Use is { } slams && SetsOffAsSlam(slams)) SlamFissures(slams, hit.Centre, hit.Radius, now);
             if (hit is { Main: true, Use: { ChillsSeconds: > 0 } chills })
                 foreach (var msg in SlamLeavesChill(chills, hit.Centre, hit.Radius, now)) yield return msg;
             if (hit.Use is { } slam) AfterSlam(slam, hit, player, now);
@@ -1130,18 +1210,24 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether an area hits the i-th monster: its cell within the radius + its targeting size of the centre, as the
     /// client collects a shape's targets (0x14199c890, its circle |d|² ≤ (r + T)²; PORTING-POE2.md, "The collection").</summary>
     internal bool InArea(int i, (int X, int Y) centre, double radius, double now) =>
-        Distance(MonsterCell(i, now), centre) <= radius + MonsterBody(i).TargetingSize;
+        !IsAway(i) && ReachedNow(Distance(MonsterCell(i, now), centre) <= radius + MonsterBody(i).TargetingSize, i, centre.X, centre.Y, radius, now);
 
     // The monsters a hit lands on.
     private IEnumerable<int> Struck(SkillHit hit, (int X, int Y) player, double now)
     {
         var centre = hit.Centre;
-        // A strike without a target lands on every monster its swing covers (Poe2PlayerSwing); a strike with an area of its
-        // own on those within it too.
+        // A strike lands on every monster its swing covers (Poe2PlayerSwing), clicked or not; a strike with an area of its
+        // own on those within it too. The clicked one counts by the reach she walked up for, as without the swing's data.
         if (hit.Swing is { } swing)
         {
+            int? clicked = hit.Target is int own && _monsterLife[own] > 0 && Distance(player, MonsterCell(own, now)) <= hit.Reach ? own : null;
+            if (clicked is int first)
+            {
+                centre = MonsterCell(first, now);
+                yield return first;
+            }
             for (int i = 0; i < _monsters.Count; i++)
-                if (_monsterLife[i] > 0 && (Swings(swing, player, i, now) || !hit.Single && InArea(i, centre, hit.Radius, now)))
+                if (i != clicked && _monsterLife[i] > 0 && (Swings(swing, player, i, now) || !hit.Single && InArea(i, centre, hit.Radius, now)))
                     yield return i;
             yield break;
         }
@@ -1166,7 +1252,7 @@ public sealed partial class InstanceSessionPoe2
         }
         for (int i = 0; i < _monsters.Count; i++)
             if (i != hit.Target && _monsterLife[i] > 0
-                && Reaches(hit with { Centre = centre }, MonsterCell(i, now), MonsterBody(i).TargetingSize)) yield return i;
+                && ReachedNow(Reaches(hit with { Centre = centre }, MonsterCell(i, now), MonsterBody(i).TargetingSize), i, centre.X, centre.Y, hit.Radius, now)) yield return i;
     }
 
     // Whether a hit's area reaches what stands at a cell and is so large.
@@ -1186,13 +1272,20 @@ public sealed partial class InstanceSessionPoe2
             yield break;
         }
         foreach (var m in Strike(use?.OffHand == true, HitMonsterOnce(i, minimum, maximum, stun, from, melee, now, use, set, by))) yield return m;
-        if (lifeBefore > 0 && MonsterTrace is { } labHit)
-        {
-            var (at, her) = (MonsterCell(i, now), PlayerCellAt(now));
-            labHit($"lab-hit {MonsterId(i)} by {use?.Id(set) ?? "plain"} actor {use?.Actor ?? PlayerId} from {from.X},{from.Y} at {at.X},{at.Y} her {her.X},{her.Y} life {lifeBefore}->{_monsterLife[i]}");
-        }
+        Told(use);
         if (OffHandHit(use, set, maximum) is not var (other, low, high)) yield break;
+        lifeBefore = _monsterLife[i];
         foreach (var m in Strike(other.OffHand, HitMonsterOnce(i, low, high, stun, from, melee, now, other, set, by))) yield return m;
+        Told(other);
+
+        // Lab only: the line of each hand's blow.
+        void Told(AttackUse? blow)
+        {
+            if (lifeBefore <= 0 || MonsterTrace is not { } labHit) return;
+            var (at, her) = (MonsterCell(i, now), PlayerCellAt(now));
+            TraceArea(i, now);
+            labHit($"lab-hit {MonsterId(i)} by {blow?.Id(set) ?? "plain"} actor {blow?.Actor ?? PlayerId} from {from.X},{from.Y} at {at.X},{at.Y} her {her.X},{her.Y} life {lifeBefore}->{_monsterLife[i]}");
+        }
     }
 
     private IEnumerable<byte[]> HitMonsterOnce(int i, int minimum, int maximum, int stun, (int X, int Y) from, bool melee, double now,
@@ -1210,6 +1303,7 @@ public sealed partial class InstanceSessionPoe2
         if (use is { Ammo: false, Count: > 0 } && use.Value(set, "active_skill_hit_damage_stun_multiplier_+%_final") is not 0 and var ofSet)
             stun = StunIsFreeze(use.FlagsOf(set), now) ? 0 : ofSet;   // Parry's goes over to the freeze buildup
         bool flew = _hitFlown is not null;
+        bool meleeHit = melee || by is null && !flew && MeleeOf(use, set);    // `melee` itself is only the form of the message
         uint skill = use?.SkillId ?? _attackSkillInFlight;
         Provoke(i);
         var to = MonsterCell(i, now);
@@ -1225,13 +1319,15 @@ public sealed partial class InstanceSessionPoe2
         if (ends is { } picked) damage = WholeHit(picked.Total);
         double at = RollShare(damage, minimum, maximum);
         int uncritical = damage;
+        double unrounded = Unrounded(use, set, ends, uncritical, at, minimum, maximum);
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
         _hitFinal = by is null && use is { Final: true };
         _hitRangePenalty = use?.Value(set, "accuracy_range_penalty_+%") ?? 0;
         AttackRoll? roll;
         _hitByBallista = use?.ByBallista == true;
+        _hitByTrap = by is null && use?.Gem.Is("TriggeredByTrap") == true ? use : null;
         try { roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage, use?.OffHand == true, ofWeapon, always: use?.Has(set, "global_always_hit") == true) : null; }
-        finally { _hitByBallista = false; }
+        finally { (_hitByBallista, _hitByTrap) = (false, null); }
         _hitRangePenalty = 0;
         if (CombatRules && roll is null) yield break;
         NoteHitSkill(i, skill);   // wave 95: only a hit that lands earns the kill's and stun's charges
@@ -1245,7 +1341,7 @@ public sealed partial class InstanceSessionPoe2
                 by is not { } own ? mirrored ? NoActionSequence : use is { Unbound: true } ? null : (ushort?)_clientSequence : _actionSequences.TryGetValue(own, out ushort n) ? ActionSequence(n) : NoActionSequence, knockback: push)
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
                 // The mirage's hit names the mirage: its sequences overlap with the player's, whose action the client would take.
-                ? use is { Actor: { } actor } ? InstanceSkillsPoe2.ProjectileHit(actor, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, push, use.Sequence)
+                ? use is { Actor: { } actor } ? ShotHit(actor, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, push, use.Sequence)
                     : PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now, push, use?.Sequence)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null, knockback: push), i, now);
         foreach (var m in TakeEasyTarget(i, use, flew)) yield return m;
@@ -1267,12 +1363,15 @@ public sealed partial class InstanceSessionPoe2
             if (roll is { } either) roll = either with { Damage = damage };
         }
         if (use?.GainedFlat is { } flat && _hitConditions is not null)
+        {
+            double rolledTotal = types.Total * unrounded;     // each is added to the hit itself, not to what another one has added
             foreach (var added in AddedByWay(use.Modifiers).ToList())
             {
                 var (had, gains2) = (types, flat(set, added, at));
-                types = DamagePoe2.From(e => had[e] + had.Total * gains2[e]);
+                types = DamagePoe2.From(e => had[e] + (TypesRoundedDown ? rolledTotal : had.Total) * gains2[e]);
                 if (roll is { } further) roll = further with { Damage = WholeHit(types.Total) };
             }
+        }
         if (use is { Modifiers.IsEmpty: false }) types = SupportedTypes(use, i, types);
         double lightning = types.Lightning;
         if (by is null) types = LuckyLightning(i, types, rolledDamage, minimum, maximum, now);
@@ -1288,7 +1387,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (use?.Growth is not null)
         {
-            types = GrownHit(use, set, i, now, types, at);
+            types = GrownHit(use, set, i, now, types, at, unrounded);
             damage = WholeHit(types.Total);
             if (roll is { } grownHit) roll = grownHit with { Damage = damage };
         }
@@ -1299,7 +1398,7 @@ public sealed partial class InstanceSessionPoe2
         if (onTarget.Count > 0 && use?.Gained is { } gains)
         {
             var (share, without) = (gains(set, onTarget), types);
-            types = DamagePoe2.From(e => without[e] + without.Total * share[e]);
+            types = DamagePoe2.From(e => without[e] + without.Total * unrounded * share[e]);
             damage = WholeHit(types.Total);
             if (roll is { } gainedHit) roll = gainedHit with { Damage = damage };
         }
@@ -1395,15 +1494,16 @@ public sealed partial class InstanceSessionPoe2
             if (by is null && LastAttackCritical) ManaRemnantOnCritical(i, now);
             if (by is null && LastAttackCritical) foreach (var m in BlazingCritical(skill, now)) yield return m;
             if (by is null && LastAttackCritical) GainEnergy(EnergyOnCrit, PowerOf(i) * ThresholdShare(whole, MonsterAilmentThreshold(i)), skill, i, now);
-            if (by is null && use?.Actor is null && LastAttackCritical) OnOwnCritical(skill, i, melee, now);
+            if (by is null && use?.Actor is null && LastAttackCritical) OnOwnCritical(skill, i, meleeHit, now);
         }
+        TraceParts(i, types, by is null && roll is not null && LastAttackCritical);
         int before = _monsterLife[i];
         _hitCritical = by is null && roll is not null && LastAttackCritical;
         int ambushBlood = use is { Ambushing: true, Actor: null } ? BagStat("ambushing_strikes_inflict_corrupted_blood_%_damage_dealt")
             + (by is null ? AmbushingLocal(use, set, "local_ambushing_strikes_inflict_corrupted_blood_%_damage_dealt") : 0) : 0;
         var blow = ofWeapon ? BlowOf(i, now) : default;
         _hitOpens = blow.Stuns;
-        _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
+        _stunHitMelee = meleeHit;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         _hitStunIncrease = use is { StunsNot: true } ? NoStunBuildup : StunIncrease(use, set, projectile: !melee && flew, now)            + (HitStats && MetresTo(i, now) <= 2 ? S(CombatStatsLocked(now), "hit_damage_stun_multiplier_+%_vs_enemies_at_close_range") : 0)   // by its text
             + (EmpoweredHit(skill) ? S(PassiveStatBag(), "empowered_attack_hit_damage_stun_multiplier_+%") : 0);
         _hitImmobilisation = HitStats ? UsesImmobilisation(use, set, now) : 0;
@@ -1422,8 +1522,8 @@ public sealed partial class InstanceSessionPoe2
         try
         {
             _hitOfWeapon = ofWeapon;
-            var dealtNow = WithChaosShare(types.Chaos, whole, () => DamageMonster(i, damage, now, stun, mitigated: roll is not null,
-                keepsBlood: ambushBlood > 0 || use is not null && by is null && (types.Physical > 0 && WeaponCorrupts > 0 || SkillCorrupts(use, set) > 0))).ToList();
+            var dealtNow = WithChaosShare(types.Chaos, whole, () => WithParts(types, () => DamageMonster(i, damage, now, stun, mitigated: roll is not null,
+                keepsBlood: ambushBlood > 0 || use is not null && by is null && (types.Physical > 0 && WeaponCorrupts > 0 || SkillCorrupts(use, set) > 0))), cold: types.Cold).ToList();
             _hitOfWeapon = false;
             foreach (var m in dealtNow) yield return m;
             stunnedHeavily = _hitStunnedHeavily;
@@ -1438,12 +1538,13 @@ public sealed partial class InstanceSessionPoe2
         if (use is null || use.Modifiers.IsEmpty)
             foreach (var m in LeechFromHit(null, i, DealtTo(i, before), physicalShare, now)) yield return m;
         if (by is null) NoteDealt(_hitsDealt, now);
-        if (use?.Actor is null && by is null) NoteHitKind(melee, flew, DealtTo(i, before), now);
+        if (use?.Actor is null && by is null) NoteHitKind(meleeHit, flew, DealtTo(i, before), now);
         if (use is { Modifiers.IsEmpty: false })
             foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, physicalShare)) yield return m;
         _vampiricLeech = 0;
         if (use is not null && by is null) foreach (var m in WeaponCull(i, before, now)) yield return m;
         if (by is null) foreach (var m in SpiritAfterHit(i, before, now)) yield return m;
+        if (use?.ByTotem == true) foreach (var m in TotemHit(i, now)) yield return m;
         if (by is null && use is not null)
         {
             foreach (var m in UniqueAfterHit(i, before, attack: true, skill, now, blow.Broken, wasFrozen)) yield return m;
@@ -1457,7 +1558,7 @@ public sealed partial class InstanceSessionPoe2
         if (ofWeapon) WeaponAggravates(i);
         if (by is null && use is not null && IsMelee(use.Gem)) GainEnergy(EnergyOnMeleeHit, PowerOf(i), use.SkillId, i, now);
         foreach (var m in extracted) yield return m;
-        if (by is null) foreach (var m in ImpaleMonster(i, cut, impales, skill, now, weapon: use is not null)) yield return m;
+        if (by is null) foreach (var m in ImpaleMonster(i, cut, impales, skill, now, stats: TriggeredMagnitude(use, set, skill, impaling), weapon: use is not null)) yield return m;
         foreach (var m in AfterExtraction(i, skill, impaled, poisoned, now)) yield return m;
         if (by is null && use?.Has(set, "cannot_apply_wind_blade") != true) foreach (var m in InflictWindBlades(i, physicalCut, skill, use?.SkillId == skill ? use.Modifiers : GemModifiers(skill), now, OwnWindBlades(use, set) + SwordBlades(skill, use, now))) yield return m;
         if (by is null && wasShocked) foreach (var m in Fulminate(i, skill, (object?)use ?? now, dealt, now)) yield return m;
@@ -1485,14 +1586,16 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterTargetable(i, now) && by is null) foreach (var m in BreakStance(use, set, i, cut, now)) yield return m;
         if (by is null) foreach (var m in DetonateSpearheads(use.Gem, i, now)) yield return m;
         if (MonsterTargetable(i, now)) foreach (var m in StickSpearhead(use, set, i, now)) yield return m;
-        if (stunnedHeavily && by is null) foreach (var m in AfterPalmStun(use, set, i, now).Concat(AfterBoneshatter(use, set, i, now))) yield return m;
+        if (stunnedHeavily && by is null) EarnStance(use, sand: true);
+        if (stunnedHeavily && by is null) foreach (var m in AfterPalmStun(use, set, i, now).Concat(AfterBoneshatter(use, set, i, now)).Concat(AfterWingBlast(use, set, i, now))) yield return m;
         if (by is null) foreach (var m in KaomErupts(use, i, now)) yield return m;
         if (rives && MonsterTargetable(i, now)) foreach (var m in RiveArmour(use, i, cut, now)) yield return m;
         if (by is null) NotePowerHit(i, now);
         foreach (var m in ShockingLeap(use, i, now)) yield return m;
-        if (melee && wasBleeding && before > 0 && _monsterLife[i] <= 0) LeaveBloodRemnant(use, i, now);
+        if (meleeHit && wasBleeding && before > 0 && _monsterLife[i] <= 0) LeaveBloodRemnant(use, i, now);
         if (by is null && before > 0 && _monsterLife[i] <= 0) PurifyCorpse(use, i, now);
         if (MonsterTargetable(i, now)) foreach (var m in AttachArrowRod(use, set, i, now)) yield return m;
+        if (poisoned && by is null) LureSerpent(use, set, i, now);
         if (MonsterTargetable(i, now) && set == 0 && poisoned) foreach (var m in TransformPoisons(use, i, now)) yield return m;
         if (MonsterTargetable(i, now) && use.Has(set, "inflict_all_exposure_on_hit")) foreach (var m in ExposeMonster(i, ExposureSeconds, now, skillId: use.SkillId)) yield return m;
         if (MonsterTargetable(i, now)) foreach (var m in OpenToElectrocution(use, set, i, now)) yield return m;
@@ -1502,7 +1605,7 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] > 0 && ofWeapon) foreach (var m in UniqueWeaponHit(skill, i, blow, types, now)) yield return m;
         if (freezes) foreach (var m in FreezePrimed(i, use.SkillId, now)) yield return m;
         if (MonsterTargetable(i, now) && HitDebuffs && use.Value(set, "inflict_exposure_on_hit_%_chance") is > 0 and var exposes && Roll(exposes))
-            foreach (var m in ExposeMonster(i, ExposureSeconds, now)) yield return m;
+            foreach (var m in ExposeMonster(i, ExposureSeconds, now, skillId: use.SkillId)) yield return m;
         if (MonsterTargetable(i, now)) foreach (var m in MaimOnHit(use, i, now)) yield return m;
         if (MonsterTargetable(i, now)) foreach (var m in WeaponDebuffs(use.SkillId, !use.Has(set, "cannot_daze"), i, now)) yield return m;
         foreach (var m in ExposeAndWitherOnHit(i, use.SkillId, now)) yield return m;
@@ -1532,7 +1635,7 @@ public sealed partial class InstanceSessionPoe2
         if (by is null && use.Actor is null && IsMelee(use.Gem)) foreach (var m in CallMoonbeams(use, i, now)) yield return m;
         GainGlory(i, now);
         GainGemGlory(GloryPerAttackHit, i, now);
-        foreach (var m in RageOnAttackHit(use, melee, wasBleeding, now)) yield return m;
+        foreach (var m in RageOnAttackHit(use, meleeHit, wasBleeding, now)) yield return m;
         if (by is null) foreach (var m in GainFury(use, now)) yield return m;
         if (!use.Gem.Effect.Is("Herald"))
             foreach (var m in HeraldsAfterHit(i, to, before > 0, wasShocked, wasFrozen, overkill, now)) yield return m;
@@ -1548,6 +1651,7 @@ public sealed partial class InstanceSessionPoe2
             if (now < p.Release) continue;
             if (p.FromPlayer)
             {
+                p.Waits = ArrowsOnBeats;
                 // It leaves from where the player is at its release.
                 var origin = Walk.Cell(p.Release);
                 (p.X, p.Y, p.FromPlayer) = (origin.X, origin.Y, false);
@@ -1555,7 +1659,7 @@ public sealed partial class InstanceSessionPoe2
                 // (AimAtStart: the client's fire reads the action's +0x150, set from the target object at the start);
                 // with Game_POE2_AIM_AT_START=0, where it is at the release (ReleaseAim).
                 bool onMonster = p.Target is int t && t >= 0 && t < _monsters.Count;
-                var aimCell = !onMonster ? p.AimCell
+                var aimCell = !onMonster ? TurnedAim(p.AimCell, p.Release) ?? p.AimCell
                     : AimsAtStart && p.AtStart.Cell is { } started ? started : MonsterCell(p.Target!.Value, p.Release);
                 p.Facing = aimCell == origin ? Math.Atan2(p.Uy, p.Ux) : Math.Atan2(aimCell.Y - origin.Y, aimCell.X - origin.X);
                 if (p.Spiral is not null) (p.Ux, p.Uy) = SpiralWay(p, origin);
@@ -1573,6 +1677,8 @@ public sealed partial class InstanceSessionPoe2
                     (p.Ux, p.Uy) = Poe2Projectiles.RandomDirection((ushort)sown.Sequence, p.VolleyIndex, PlayerId);
                 TraceShot(p.Use?.Id(0) ?? "plain", p.X, p.Y, p.Ux, p.Uy, p.CellsPerSecond, now - p.Release);
             }
+            if (ArrowsOnBeats && !_onBeat) continue;
+            if (p.Waits) (p.Release, p.Waits) = (now, false);
             double reach = Math.Min(p.Length, (now - p.Release) * p.CellsPerSecond);
             bool done = reach >= p.Length, burst = false;
             double? wall = null;
@@ -1583,13 +1689,13 @@ public sealed partial class InstanceSessionPoe2
             var open = ShotOpen(p.CollisionRadius);
             for (double along = p.Flown; along <= reach; along = along >= reach ? double.PositiveInfinity : Math.Min(reach, along + FlightStep))
             {
-                double bx = p.X + p.Ux * along, by = p.Y + p.Uy * along;
+                var (bx, by) = WayPoint(p, along);
                 if (along >= 1 && open?.Invoke((int)Math.Round(bx), (int)Math.Round(by)) == false)
                 {
                     if (p.Continuation is { TerrainChainsLeft: > 0 } bounces)
                     {
                         double before = Math.Max(0, along - FlightStep);
-                        var foot = ((int)Math.Round(p.X + p.Ux * before), (int)Math.Round(p.Y + p.Uy * before));
+                        var foot = WayCell(p, before);
                         if (ChainCandidate(bounces, foot, foot, now) is int off)
                         {
                             bounces.ChainAtWall();
@@ -1602,9 +1708,13 @@ public sealed partial class InstanceSessionPoe2
                     (wall, done) = (Math.Max(0, along - FlightStep), true);
                     break;
                 }
+                if (_residues.Count > 0 && p.Use is { Coat: null } bare && CoatAt(((int)Math.Round(bx), (int)Math.Round(by)), p.Release + along / p.CellsPerSecond) is { } coat)
+                    p.Use = bare with { Coat = coat };
+                if (p.Energised is null && _barriers.Count > 0)
+                    p.Energised = BarrierAt(((int)Math.Round(bx), (int)Math.Round(by)), p.CollisionRadius, p.Release + along / p.CellsPerSecond);
                 if (!p.FlameWalled && _flameGates.Count > 0
                     && FlameWallAt(((int)Math.Round(bx), (int)Math.Round(by)), p.CollisionRadius, p.Release + along / p.CellsPerSecond) is { } flames) TakeFlameWall(p, flames);
-                if (_gasClouds.Count + _minionGas.Count + _spellGas.Count + _oil.Count + _oiled.Count + _spears.Count + _lodged.Count + _trapBombs.Count + _plannedGrenades.Count > 0 && IsDetonator(p.Use?.Gem))   // "explode on contact"
+                if (_gasClouds.Count + _minionGas.Count + _spellGas.Count + _oil.Count + _oiled.Count + _spears.Count + _explosiveSpears.Count + _lodged.Count + _trapBombs.Count + _plannedGrenades.Count > 0 && IsDetonator(p.Use?.Gem))   // "explode on contact"
                     foreach (var msg in DetonateAround(((int)Math.Round(bx), (int)Math.Round(by)), 0, now)) yield return msg;
                 if (_tornados.Count > 0 && TornadoAt(p, bx, by, now) is { } tornado)
                 {
@@ -1663,6 +1773,16 @@ public sealed partial class InstanceSessionPoe2
                     (wall, done) = (along, true);
                     break;
                 }
+                if (size is int wide && p.Use is { } venomous && PustuleMet(((int)Math.Round(bx), (int)Math.Round(by)), wide, p.Hits.Objects) is { } pustule)
+                {
+                    p.Hits.Objects.Add(pustule);
+                    if (pustule.Use.Gem.Effect.Id != venomous.Gem.Effect.Id) PoisonObjects(venomous, p.Set, [pustule], now);
+                    var step = p.Continuation?.Next(false) ?? (p.PierceLeft-- > 0 ? ProjectileContinuationPoe2.Step.Pierce : ProjectileContinuationPoe2.Step.Stop);
+                    if (step == ProjectileContinuationPoe2.Step.Pierce) continue;
+                    if (step == ProjectileContinuationPoe2.Step.Fork) { forked.AddRange(ForkFrom(p, p.Continuation!, pustule.Cell, along, now)); made = true; }
+                    (wall, done) = (along, true);
+                    break;
+                }
                 int? struck = null;
                 for (int i = 0; size is not null && i < _monsters.Count && struck is null; i++)
                 {
@@ -1686,18 +1806,24 @@ public sealed partial class InstanceSessionPoe2
                 int pierced = p.Continuation?.PiercedEnemies ?? 0;
                 bool ignited = HasBuff(MonsterId(hit), "ignited", now), frozen = IsMonsterFrozen(hit, now);   // as the projectile finds it
                 bool wasBroken = MonsterArmourFullyBroken(hit, now);
-                _hitFlown = p.Before + along;
+                bool feeds = p.Continuation is { PoisonedChains: > 0 } hungry && Poisoned(MonsterId(hit), now) && hungry.MeetPoisoned(PoisonsToCarry(hit, now));
+                (_hitFlown, _hitClone) = (p.Before + along, p.Clone);
                 if (p.Use?.Gem.Is("Merging") == true) Merge(p, hit, source, p.Before + along);
                 else foreach (var msg in WithHitConditions(met, pierced, () => HitMonster(hit, p.Minimum, p.Maximum, p.Stun, source, melee: false, now, p.Use, p.Set))) yield return msg;
-                _hitFlown = null;
+                (_hitFlown, _hitClone) = (null, null);
+                if (p.Energised is { } barrier) foreach (var msg in VoltaicBeams(barrier, hit, point, now)) yield return msg;
+                if (!feeds && p.Continuation is { Carried.Count: > 0 } carrier)
+                    foreach (var msg in SpreadCarried(carrier.Carried, hit, now)) yield return msg;
                 foreach (var msg in ComboOfAnyHit(p.Use, 0, now)) yield return msg;
+                _hitClone = p.Clone;
                 if (p.Radius > 0)
                     foreach (int i in ProjectileArea(p, point, now).Take(p.Use?.ExtraTargets() ?? int.MaxValue).ToList())
                     {
                         p.Own.Add(i);
                         foreach (var msg in WithHitConditions(met, pierced, () => HitMonster(i, p.Minimum, p.Maximum, p.Stun, point, melee: false, now, p.Use, p.Set))) yield return msg;
                     }
-                if (p is { Follows: true, Lands: false, Use: { } use })
+                _hitClone = null;
+                if (p is { Follows: true, Use: { } use } && (!p.Lands || p.Explodes))
                 {
                     burst = p.Burst = true;
                     _finalTarget = FinalTarget(p);
@@ -1732,6 +1858,12 @@ public sealed partial class InstanceSessionPoe2
                         made = true;
                     }
                     else if (step != ProjectileContinuationPoe2.Step.Split) endedAt = point;
+                    if (step == ProjectileContinuationPoe2.Step.Chain && chainTo is null)
+                    {
+                        ChainNowhere(p, cont, point, along, now);
+                        (reach, done) = (-1, false);
+                        break;
+                    }
                     if (step == ProjectileContinuationPoe2.Step.Chain && chainTo is int chained)
                     {
                         ChainOn(p, point, chained, along, now);
@@ -1766,13 +1898,13 @@ public sealed partial class InstanceSessionPoe2
             if (p.Use is { Surges.Count: > 0 } surged && !p.Copied && p.Continuation is not { Forked: true })
             {
                 double far = wall ?? p.Flown;
-                foreach (var msg in SurgingBlasts(surged, impact ?? ((int)Math.Round(p.X + p.Ux * far), (int)Math.Round(p.Y + p.Uy * far)), now)) yield return msg;
+                foreach (var msg in SurgingBlasts(surged, impact ?? WayCell(p, far), now)) yield return msg;
             }
             // It struck nothing that set its further sets off: they follow at the wall, or where it lands.
-            if (p is { Follows: true, Use: { } landed } && !p.Burst && !burst && (wall is not null || p.Lands))
+            if (p is { Follows: true, Use: { } landed } && (!p.Burst && !burst && (wall is not null || p.Lands) || WallBursts && wall is not null && BurstsAtWalls(landed)))
             {
                 double at = wall ?? p.Flown;
-                var cell = ((int)Math.Round(p.X + p.Ux * at), (int)Math.Round(p.Y + p.Uy * at));
+                var cell = WayCell(p, at);
                 if (p.Radius > 0 && p.Lands)
                     foreach (int i in ProjectileArea(p, cell, now).ToList())
                         foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, cell, melee: false, now, p.Use, p.Set)) yield return msg;
@@ -1780,18 +1912,18 @@ public sealed partial class InstanceSessionPoe2
             }
             if (!made && (ended is not null || !burst) && TurnsBack(p, ended, wall, now)) continue;
             if (p.Use is { } flown && (endedAt is not null || !burst))
-                DropSupportCaltrop(flown, endedAt ?? ((int)Math.Round(p.X + p.Ux * (wall ?? p.Flown)), (int)Math.Round(p.Y + p.Uy * (wall ?? p.Flown))), now);
+                DropSupportCaltrop(flown, endedAt ?? WayCell(p, wall ?? p.Flown), now);
             if (p.Continuation is { } finished) p.Hits.Aimed.Remove(finished);
             if (p.Ends is { } ends)
             {
                 double stop = wall ?? p.Flown;
-                foreach (var msg in ends(endedAt ?? ((int)Math.Round(p.X + p.Ux * stop), (int)Math.Round(p.Y + p.Uy * stop)), now)) yield return msg;
+                foreach (var msg in ends(endedAt ?? WayCell(p, stop), now)) yield return msg;
             }
             _skillProjectiles.RemoveAt(k--);
             if (p.Surges is not null && !(made && ended is null))
             {
                 double far = wall ?? ended?.Along ?? p.Flown;
-                foreach (var msg in WeaponSurgingBlasts(p, ((int)Math.Round(p.X + p.Ux * far), (int)Math.Round(p.Y + p.Uy * far)), now)) yield return msg;
+                foreach (var msg in WeaponSurgingBlasts(p, WayCell(p, far), now)) yield return msg;
             }
         }
         foreach (var msg in MergedHits(now)) yield return msg;
@@ -1828,7 +1960,7 @@ public sealed partial class InstanceSessionPoe2
                 Facing = p.Facing, VolleyIndex = p.VolleyIndex,
                 Minimum = p.Minimum, Maximum = p.Maximum, Stun = p.Stun, FromPlayer = false,
                 CollisionRadius = p.CollisionRadius, CellsPerSecond = p.CellsPerSecond,
-                Use = p.Use, Set = p.Set, Follows = p.Follows, Lands = p.Lands, FlameWalled = p.FlameWalled, Hunts = p.Hunts, Copied = p.Copied, CopiedBy = p.CopiedBy,
+                Use = p.Use, Set = p.Set, Follows = p.Follows, Lands = p.Lands, Explodes = p.Explodes, FlameWalled = p.FlameWalled, Energised = p.Energised, Hunts = p.Hunts, Copied = p.Copied, CopiedBy = p.CopiedBy,
                 Continuation = child, Hits = child.Hits, Own = [.. p.Own],
             };
             made.Add(one);
@@ -1850,7 +1982,7 @@ public sealed partial class InstanceSessionPoe2
                 X = point.X, Y = point.Y, Ux = way.X, Uy = way.Y, Release = now, Length = p.Length, Radius = p.Radius, Before = p.Before + along,
                 Facing = p.Facing, VolleyIndex = p.VolleyIndex, Minimum = p.Minimum, Maximum = p.Maximum, Stun = p.Stun, FromPlayer = false,
                 CollisionRadius = p.CollisionRadius, CellsPerSecond = p.CellsPerSecond,
-                Use = p.Use, Set = p.Set, Follows = p.Follows, Lands = p.Lands, FlameWalled = p.FlameWalled, Hunts = p.Hunts, Copied = p.Copied, CopiedBy = p.CopiedBy,
+                Use = p.Use, Set = p.Set, Follows = p.Follows, Lands = p.Lands, Explodes = p.Explodes, FlameWalled = p.FlameWalled, Energised = p.Energised, Hunts = p.Hunts, Copied = p.Copied, CopiedBy = p.CopiedBy,
                 Continuation = child, Hits = child.Hits, Own = [.. p.Own],
             });
         }
@@ -1866,6 +1998,30 @@ public sealed partial class InstanceSessionPoe2
         if (p.Continuation is { } cont) p.Hits.Aimed[cont] = to;
         (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.X, point.Y, dx / d, dy / d, now, 0, Math.Max(left, d + 2));
         p.Turned = true;
+    }
+
+    // With no one to chain to: the client turns the projectile's own facing (0x141d144e5), from the target it struck.
+    private void ChainNowhere(SkillProjectile p, ProjectileContinuationPoe2 cont, (int X, int Y) point, double along, double now)
+    {
+        double turn = cont.RandomTurn(p.Use?.Sequence ?? 0, (byte)(2 + p.VolleyIndex), PlayerId), c = Math.Cos(turn), s = Math.Sin(turn), left = p.Length - along;
+        p.Before += along;
+        p.Hits.Aimed.Remove(cont);
+        (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.X, point.Y, p.Ux * c - p.Uy * s, p.Ux * s + p.Uy * c, now, 0, left);
+        p.Turned = true;
+    }
+
+    // Cobra Lash: "spreads that target's non-Necrotic Poison to each subsequent target Hit", each poison to none it has been on.
+    internal sealed record CarriedPoison(double PerSecond, double Seconds, int Limit, HashSet<int> Had);
+
+    private List<CarriedPoison> PoisonsToCarry(int i, double now) =>
+        [.. _spellDots.Where(d => d.Monster == i && d.Until > now && PlainPoison(d)).Select(d => new CarriedPoison(d.Inflicted, d.Seconds, d.Limit, [.. d.Had, i]))];
+
+    private IEnumerable<byte[]> SpreadCarried(List<CarriedPoison> carried, int to, double now)
+    {
+        var sent = new List<byte[]>();
+        foreach (var poison in carried)
+            if (MonsterAlive(to) && poison.Had.Add(to)) sent.AddRange(AddPoison(to, "poison", poison.PerSecond, poison.Seconds, poison.Limit, poison.Had, now));
+        return sent;
     }
 
     // With which size of its own a projectile asks who it meets in a cell of its way: its row's CollisionRadius in each it steps into, none in the
@@ -1919,11 +2075,13 @@ public sealed partial class InstanceSessionPoe2
         }) + (n == "projectile_base_number_of_targets_to_pierce" && use.Gem.Effect.Is("Bow") ? S(CombatStatsLocked(now), "arrow_base_number_of_targets_to_pierce") : 0)
             + (n == ProjectileContinuationPoe2.ForkChance ? S(PassiveStatBag(), n) : 0)
             + (n == "number_of_additional_forks_base" ? ForksAfterMelee(now) : 0);
-        bool Flag(string n) => flags.Contains(n) || n == "always_pierce" && (hit.Pierce == Poe2Gems.PierceAll || (use.Chords & Chords.Pierce) != 0 || use.Arrow == Arrows.Reversing);
-        return ProjectileContinuationPoe2.Of(use.Modifiers, Stat, Flag, () => _random.Next(100), TerrainRoll(use.Sequence), Gamble(use.Sequence), chainRange,
+        bool Flag(string n) => flags.Contains(n) || use.Electric && use.Has(ElectricOilSet, n) || n == "always_pierce" && (hit.Pierce == Poe2Gems.PierceAll || (use.Chords & Chords.Pierce) != 0 || use.Arrow == Arrows.Reversing);
+        var made = ProjectileContinuationPoe2.Of(use.Modifiers, Stat, Flag, () => _random.Next(100), TerrainRoll(use.Sequence), Gamble(use.Sequence), chainRange,
             () => ProjectileContinuationPoe2.ForkRoll(use.Sequence, PlayerId),
             use.Gem.Is("Bow") && S(CombatStatsLocked(now), "arrows_always_pierce_after_forking") != 0,
             splits: use.Arrow == Arrows.Splinter ? ArrowSplits : 0);
+        (made.PoisonedChains, made.AnyWay) = (use.Value(0, ProjectileContinuationPoe2.PoisonedChainsStat), Flag(ProjectileContinuationPoe2.AnyWayFlag));
+        return made;
     }
 
     // The release geometry of a gem attack's volley (an arrow, a thrown spear, a grenade): the effect's main stat set's

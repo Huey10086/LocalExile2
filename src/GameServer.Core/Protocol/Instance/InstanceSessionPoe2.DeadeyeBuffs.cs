@@ -32,9 +32,9 @@ public sealed partial class InstanceSessionPoe2
 
     private static uint StatKeyOf(string id) => id switch
     {
-        "is_mounted" => Poe2Build.Stat(0x51c5), RhoaPenaltyStat => Poe2Build.Stat(0x56e7), "base_movement_velocity_+%" => 173, "skill_speed_+%" => Poe2Build.Stat(19624), "evasion_rating_+%" => 115, "base_damage_%_deflected" => Poe2Build.Stat(17278),
-        "attack_speed_+%" => 71, "base_cast_speed_+%" => 215, "attack_and_cast_speed_+%" => Poe2Build.Stat(1872), "attack_area_of_effect_+%" => Poe2Build.Stat(4652), "base_skill_area_of_effect_+%" => 425, "accuracy_rating_+%" => 85,
-        "base_mana_cost_efficiency_+%" => Poe2Build.Stat(22615), "base_attack_skill_cost_efficiency_+%" => Poe2Build.Stat(22639), "base_cost_+%" => Poe2Build.Stat(12884),
+        "is_mounted" => 0x51c7u, RhoaPenaltyStat => 0x56e8u, "base_movement_velocity_+%" => 173, "skill_speed_+%" => 19626u, "evasion_rating_+%" => 115, "base_damage_%_deflected" => 17279u,
+        "attack_speed_+%" => 71, "base_cast_speed_+%" => 215, "attack_and_cast_speed_+%" => 1873u, "attack_area_of_effect_+%" => 4653u, "base_skill_area_of_effect_+%" => 425, "accuracy_rating_+%" => 85,
+        "base_mana_cost_efficiency_+%" => 22616u, "base_attack_skill_cost_efficiency_+%" => 22640u, "base_cost_+%" => 12885u,
         "base_resist_all_elements_%" => 137, "base_critical_strike_multiplier_+" => 96, "critical_strike_chance_+%" => 544, _ => 0,
     };
 
@@ -151,12 +151,16 @@ public sealed partial class InstanceSessionPoe2
     {
         var sent = new List<byte[]>();
         sent.AddRange(ConditionalSpeedTick(now));
+        sent.AddRange(ChariotTick(now));
         sent.AddRange(BannerTick(now));
         sent.AddRange(RageTick(now));
         sent.AddRange(DarknessTick(now));
         sent.AddRange(InfusionTick(now));
         sent.AddRange(ArchonTick(now));
         sent.AddRange(ShrineTick(now));
+        sent.AddRange(SpiritTick(now));
+        sent.AddRange(DelwynTick(now));
+        sent.AddRange(FungalTick(now));
         sent.AddRange(HoldPuppets(now));
         sent.AddRange(PlayerDebuffTick(now));
         LoseGlory(now);

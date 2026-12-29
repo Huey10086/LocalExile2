@@ -9,9 +9,12 @@ namespace GameServer.Core.Protocol.Instance;
 /// moves the existing Whirlwind and grants it a stage, making it larger and more damaging. A Whirlwind that overlaps an
 /// Elemental Ground Surface" gains its element. The numbers are the storm set's: the radius and
 /// <c>sandstorm_swipe_storm_radius_+_per_stage</c>, <c>sandstorm_swipe_storm_damage_+%_final_per_stage</c> ("per additional
-/// stage": the first has neither), <c>sandstorm_swipe_max_stages</c>, <c>windstorm_base_maximum_number_of_storms</c>. A set
+/// stage": the first has neither), <c>whirling_slash_knockback_distance_+%_final_per_stage</c> (taken the same way: inferred, as the client does not read it), <c>sandstorm_swipe_max_stages</c>, <c>windstorm_base_maximum_number_of_storms</c>. A set
 /// without a duration (Whirling Slash) stands until its creator leaves it.
-/// Not here: Blood Ground, and the knockback's distance by stage.
+/// The collapse reaches further than the storm, by <c>sandstorm_swipe_nova_radius_+</c> and its own part for each additional stage (0x141dc9e00).
+/// "A Whirlwind can take on all Element Types at once" and applies "the Ground Surface's debuff to enemies inside the Whirlwind for 8 seconds"; on Blood
+/// Ground both skills' whirlwinds gain 50 % of damage as physical (KeywordPopups Whirlwind, BloodGroundBoost: the number is in no stat).
+/// Inferred: ignited ground's debuff, which is no buff of a duration, is what it does to who stands in it, as long as the whirlwind is over him.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -20,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How often a whirlwind renews its effects on what stands in it, and how long they last outside (seconds, ours).</summary>
     public const double WhirlwindTickSeconds = 0.2, WhirlwindLingerSeconds = 0.4;
 
-    private sealed class Whirlwind(AttackUse use, int set, (int X, int Y) cell, double until)
+    internal sealed class Whirlwind(AttackUse use, int set, (int X, int Y) cell, double until)
     {
         public AttackUse Use = use;
         public int Set { get; } = set;
@@ -28,11 +31,15 @@ public sealed partial class InstanceSessionPoe2
         public double Until = until, Next;
         public int Stages = 1;
         public bool Inside;
-        public DamageType? Element;
+        public readonly Dictionary<DamageType, Ground?> Boosts = [];   // what it has taken on, Physical for Blood Ground; the ground it came from
         public uint Id;   // the client's object
     }
 
-    private readonly List<Whirlwind> _whirlwinds = [];
+    /// <summary>KeywordPopups Whirlwind and BloodGroundBoost.</summary>
+    public const int BloodGroundGain = 50;
+    public const double WhirlwindDebuffSeconds = 8;
+
+    internal readonly List<Whirlwind> _whirlwinds = [];
     private readonly Dictionary<int, (double Until, double Slow)> _stormSlowed = [];
 
     /// <summary>The whirlwinds that stand: their cell, stages and radius in cells.</summary>
@@ -49,19 +56,24 @@ public sealed partial class InstanceSessionPoe2
     private static double WhirlwindRadius(Whirlwind w, int stages) => AreaCells(w.Use.Value(w.Set, "active_skill_base_area_of_effect_radius")
         + (stages - 1) * w.Use.Value(w.Set, "sandstorm_swipe_storm_radius_+_per_stage"), w.Use.Modifiers.RadiusMultiplier);
 
+    private static double CollapseRadius(Whirlwind w) => AreaCells(w.Use.Value(w.Set, "active_skill_base_area_of_effect_radius") + w.Use.Value(w.Set, "sandstorm_swipe_nova_radius_+")
+        + (w.Stages - 1) * (w.Use.Value(w.Set, "sandstorm_swipe_storm_radius_+_per_stage") + w.Use.Value(w.Set, "sandstorm_swipe_nova_radius_+_per_stage")), w.Use.Modifiers.RadiusMultiplier);
+
     // `storm`: its stat set, the first further one of the skill unless given.
     private void RaiseWhirlwind(AttackUse use, (int X, int Y) cell, double now, int? storm = null)
     {
         if ((storm ?? WhirlwindSet(use)) is not (>= 0 and var set)) return;
         double seconds = use.Own(set, "base_skill_effect_duration") is > 0 and var ms ? ms / 1000.0 * use.Modifiers.DurationMultiplier : double.PositiveInfinity;
         int most = use.Value(set, StormStages);
-        var made = new Whirlwind(use, set, cell, now + seconds) { Stages = use.Frenzied ? most + 1 : 1, Element = CountedGround() };
+        var made = new Whirlwind(use, set, cell, now + seconds) { Stages = use.Frenzied ? most + 1 : 1 };
+        foreach (var counted in CountedGrounds()) made.Boosts[counted] = null;
         double radius = WhirlwindRadius(made, made.Stages);
         if (_whirlwinds.FirstOrDefault(w => Distance(w.Cell, cell) < WhirlwindRadius(w, w.Stages) + radius) is { } old)
         {
             old.Cell = cell;
             old.Until = Math.Max(old.Until, made.Until);
             old.Stages = Math.Max(old.Stages, Math.Max(made.Stages, Math.Min(most, old.Stages + 1)));
+            foreach (var (type, ground) in made.Boosts) old.Boosts.TryAdd(type, ground);
             made = old;
         }
         else
@@ -96,16 +108,20 @@ public sealed partial class InstanceSessionPoe2
         foreach (var w in _whirlwinds.ToList())
         {
             double radius = WhirlwindRadius(w, w.Stages);
-            var had = w.Element;
-            w.Element = GroundElement(w.Cell, radius, now) ?? w.Element;
-            if (w.Element is { } boosted && boosted != had) sent.AddRange(CatalysingDischarge(w.Use.SkillId, w.Cell, boosted, now));
+            foreach (var g in GroundsUnder(w.Cell, radius, now).ToList())
+            {
+                if ((IsBlood(g) ? DamageType.Physical : ElementOf(g.Spec.Type)) is not { } taken) continue;
+                bool had = w.Boosts.ContainsKey(taken);
+                w.Boosts[taken] = g;
+                if (!had && taken != DamageType.Physical) sent.AddRange(CatalysingDischarge(w.Use.SkillId, w.Cell, taken, now));
+            }
             if (Distance(player, w.Cell) <= radius != w.Inside)
             {
                 DropWhirlwind(w);
                 if (SkillObjectPoe2.Enabled)
                     sent.Add(SpawnObject(ReleasedEffectType, new ServerObjectPoe2(ReleasedEffectType, w.Cell.X, w.Cell.Y, ["Positioned", "BaseEvents", "Animated"],
-                        Model: w.Element == DamageType.Fire ? FireCollapseModel : CollapseModel).Blob(), now, 1).Create);
-                sent.AddRange(AttackArea(Collapsing(w), w.Set, w.Cell, radius, now));
+                        Model: w.Boosts.ContainsKey(DamageType.Fire) ? FireCollapseModel : CollapseModel).Blob(), now, 1).Create);
+                sent.AddRange(AttackArea(Collapsing(w), w.Set, w.Cell, CollapseRadius(w), now));
                 sent.AddRange(WhirlwindCollapsed(w, now));
                 continue;
             }
@@ -120,6 +136,7 @@ public sealed partial class InstanceSessionPoe2
                 if (!HasBuff(MonsterId(i), StormBuff, now + WhirlwindTickSeconds))
                     sent.AddRange(ApplyBuff(MonsterId(i), StormBuff, WhirlwindLingerSeconds, now, w.Use.SkillId, values: [-(int)Math.Round(slow)]));
                 if (!HasBuff(MonsterId(i), BlindBuff, now + BlindSeconds / 2)) sent.AddRange(BlindMonster(i, now, w.Use.SkillId));
+                foreach (var (type, ground) in w.Boosts) sent.AddRange(WhirlwindDebuff(type, ground, i, now));
             }
         }
         return sent;
@@ -129,7 +146,16 @@ public sealed partial class InstanceSessionPoe2
     private static AttackUse Collapsing(Whirlwind w)
     {
         double more = 1 + (w.Stages - 1) * w.Use.Value(w.Set, "sandstorm_swipe_storm_damage_+%_final_per_stage") / 100.0;
-        var use = Weaker(w.Use, more);
-        return w.Element is { } element ? Gaining(use, element, w.Use.Value(w.Set, "windstorm_gain_all_damage_%_as_corresponding_element_if_empowered") / 100.0) : use;
+        var use = Weaker(w.Use, more) with { KnockbackMore = 1 + (w.Stages - 1) * w.Use.Value(w.Set, "whirling_slash_knockback_distance_+%_final_per_stage") / 100.0 };
+        double share = w.Use.Value(w.Set, "windstorm_gain_all_damage_%_as_corresponding_element_if_empowered") / 100.0;
+        return Gaining(use, w.Boosts.Keys.ToDictionary(t => t, t => t == DamageType.Physical ? BloodGroundGain / 100.0 : share));
     }
+
+    private IEnumerable<byte[]> WhirlwindDebuff(DamageType type, Ground? ground, int i, double now) => type switch
+    {
+        DamageType.Cold => GroundAilmentOn(i, GroundAilment.Chill, WhirlwindDebuffSeconds, now),
+        DamageType.Lightning => GroundAilmentOn(i, GroundAilment.Shock, WhirlwindDebuffSeconds, now),
+        DamageType.Fire when ground?.Spec.Stand is { } stand => stand(i, now),
+        _ => [],
+    };
 }

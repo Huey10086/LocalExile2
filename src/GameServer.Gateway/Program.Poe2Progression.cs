@@ -8,6 +8,9 @@ partial class Program
 {
     static readonly Poe2InstanceMonsters Poe2InstanceMemory = new();
 
+    // The quest flags that stay with an instance (Poe2InstanceFlags).
+    static readonly Poe2InstanceFlags Poe2FlagsOfInstances = new();
+
     // The items left on the ground, whatever the rules: a character's own (ours; no client says what another one finds).
     static readonly Poe2InstanceItems Poe2GroundItems = new();
 
@@ -36,6 +39,6 @@ partial class Program
     internal static void Poe2LeaveInstance(Poe2InstanceMonsters.Visit? visit, InstanceSessionPoe2 session)
     {
         if (visit is null) return;
-        Poe2InstanceMemory.Leave(visit, session.MonsterBeaten);
+        Poe2InstanceMemory.Leave(visit, session.MonsterBeaten, session.FinishedRitualAltars);
     }
 }

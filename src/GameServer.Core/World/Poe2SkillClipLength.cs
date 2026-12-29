@@ -36,7 +36,7 @@ public static class Poe2SkillClipLength
     /// <summary>A boss skill's record stats with the two that make the client play its clip at its own length, in ascending order.</summary>
     public static IReadOnlyList<(uint Key, int Value)> WithLength(string varietyId, string[]? flags, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (!Enabled || !Protocol.Poe2Build.Is100 || !Has(varietyId) || flags?.Contains(Flag, StringComparer.Ordinal) != true) return stats;
+        if (!Enabled || !Has(varietyId) || flags?.Contains(Flag, StringComparer.Ordinal) != true) return stats;
         (uint Key, int Value)[] both = [(Protocol.Instance.InstanceSessionPoe2.UsesAnimationLengthStat, 1), (Protocol.Instance.InstanceSessionPoe2.VirtualUsesAnimationLengthStat, 1)];
         return [.. stats.Where(s => both.All(l => l.Key != s.Key)).Concat(both).OrderBy(s => s.Key)];
     }

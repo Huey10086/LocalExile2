@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
         "all_damage_can_shock", "always_shock", "hit_damage_stun_multiplier_+%", "armour_break_physical_damage_%_dealt_as_armour_break",
     ];
 
-    private static readonly (string Stat, Poe2DamageType Type)[] GainedTypes =
+    internal static readonly (string Stat, Poe2DamageType Type)[] GainedTypes =
     [
         ("non_skill_base_all_damage_%_to_gain_as_fire", Poe2DamageType.Fire), ("non_skill_base_all_damage_%_to_gain_as_cold", Poe2DamageType.Cold),
         ("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2DamageType.Lightning), ("non_skill_base_all_damage_%_to_gain_as_chaos", Poe2DamageType.Chaos),
@@ -53,7 +53,8 @@ public sealed partial class InstanceSessionPoe2
 
     // What is left of life or mana leeched from the i-th monster: its level's resistance and its modifier's, each of what the other leaves
     // (inferred: the client has no reader of the modifier's stats).
-    private double LeechedFrom(int i, string pool) => Poe2CombatRules.LeechFactor(MonsterLeechResistance(i))
+    private double LeechedFrom(int i, string pool, double now) => Poe2CombatRules.LeechFactor(MonsterLeechResistance(i))
+        * (pool == "life" ? RavenousLeech(i, now) : 1)
         * (MonsterHitModifiers ? Poe2CombatRules.LeechFactor(MonsterModStat(i, pool + "_leeched_from_-permyriad")) : 1);
 
     // The kind of a hit of the i-th monster's attack.

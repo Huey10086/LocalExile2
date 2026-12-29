@@ -131,6 +131,7 @@ sealed class ClientObjectReader(ClientObjectTypes.ClientType type, byte[] data, 
                 for (int n = 0; n < 4; n++) CompactI();
                 U32(); U16(); U8();
                 break;
+            case 0x1ca: break;                                        // wire 0x1dd: the header alone (11 bytes after the number by the client's own message factory, 27643583)
             case 0x1cc: U16(); U8(); break;                           // wire 0x1df, 0x14246b930
             case 0x1cd: ActionHit(); break;                           // wire 0x1e0, 0x14246c5b0 -> 0x141c3b670
             case 0x1dd: U32(); U32(); U32(); U32(); break;            // wire 0x1f2, 0x14246f660
@@ -702,11 +703,40 @@ sealed class ClientObjectReader(ClientObjectTypes.ClientType type, byte[] data, 
         for (int i = 0; i < 3; i++) { U8(); U8(); WStr(); }        // the hands' weapon types
         Zero(U8() & ~0x02, "Actor's skill flags");                          // 0x142532410
         SkillList();
-        for (int i = 0; i < 3; i++) Zero(U8(), "Actor's flags");
+        int first = U8(), second = U8(), third = U8();
+        Zero(first & ~0x04, "Actor's flags"); Zero(second, "Actor's flags"); Zero(third & ~0x10, "Actor's flags");
         U16(); Zero(U8(), "Actor's flag byte");
         for (int i = 0; i < 4; i++) Zero(U8(), "Actor's four entries");
         U32();
         if (_life <= 0) throw new InvalidDataException("a dead object's Actor has a death's data after this");
+        if ((first & 0x04) != 0) { U8(); U8(); U32(); U32(); }      // the stance, its weapon state and that one's two timers
+        if ((third & 0x10) != 0) Acting();
+    }
+
+    /// <summary>The id the tests give a skill of the class walk_emerge (0x3c9): the class is the skill's record's, which the message does not name.</summary>
+    public const uint WalkEmergeSkill = 0x40000001;
+
+    // The action it is in: 0x14254583a, 0x141c20ba0, then the action class's own reader (vtable +0x4b0).
+    void Acting()
+    {
+        const uint emerge = 0x20004101;
+        uint skill = U32();
+        U16(); U32(); U32(); U32(); U32(); U16();                   // number, stamp, target, cell, flags
+        U32(); U32(); U32(); U8(); U8(); U8(); U32();               // three answers, three flags, seconds
+        Zero(U8(), "an action's further fields");
+        U8();
+        if (skill == WalkEmergeSkill) U32();                        // 0x141c78db0: the seconds it has walked
+        int clip = U8();                                            // 0x14223a330
+        if ((clip & 1) == 0) throw new InvalidDataException("an action without a clip");
+        U16();
+        if ((clip & 0x02) != 0) U8();
+        if ((clip & 0x04) != 0) U8();
+        if ((clip & 0x08) != 0) U8();
+        if ((clip & 0x10) != 0) U32();
+        if ((clip & 0x20) != 0) U32();
+        Zero(U8(), "an additive track");
+        U32();
+        if (skill == emerge) U32();                                 // 0x141f60f50
     }
 
     // 0x142575bf0.

@@ -24,7 +24,10 @@ public sealed partial class InstanceSessionPoe2
     // Where the end clip strikes, and how wide.
     private const double DuplicityContact = 145 / 750.0, DuplicityHalfAngle = 45;
 
-    private SkillCastPoe2? _bait;
+    internal SkillCastPoe2? _bait;
+
+    /// <summary>Whether Duplicity's walk stays slow until its key is let go, as any channel's (<c>Game_POE2_BAIT_PACE=0</c>: for the time of one use).</summary>
+    public static bool BaitPace { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BAIT_PACE") != "0";
 
     static partial void RegisterDuplicity(SkillRegistryPoe2 registry) => registry.Add(DuplicityEffect, new SkillBehaviourPoe2((s, cast) => s.Bait(cast))
     {
@@ -49,7 +52,11 @@ public sealed partial class InstanceSessionPoe2
             _playerPoise.NoDecayUntil = DecayHeldUntil();
         }
         _attackFreeAt = cast.Now;
-        if (_playerAction is { } action && action.SkillId == cast.SkillId) _playerAction = action with { End = cast.Now };
+        if (_playerAction is { } action && action.SkillId == cast.SkillId)
+        {
+            _playerAction = action with { End = cast.Now };
+            if (_paceOpen) EndPace(cast.Now);
+        }
         return [InstanceSkillsPoe2.FinishChannel(PlayerId, _clientSequence)];
     }
 

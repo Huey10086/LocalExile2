@@ -4,7 +4,8 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Accelerated Growth and Malignant Growth (support_explosive_growth_trigger_explosion_on_plant_growth): a plant of the supported skill that becomes
-/// Overgrown triggers TriggeredExplosiveGrowthPlayer or ...PlayerTwo at the supported gem's level, with the gem's supports.
+/// Overgrown triggers TriggeredExplosiveGrowthPlayer or ...PlayerTwo at the supported gem's level, with the gem's supports; that of an attack
+/// (Vine Arrow, Toxic Growth) the attack form, ...AttackPlayer or ...AttackPlayerTwo, which hits for a share of the weapon's damage.
 /// The client's class TriggeredExplosiveGrowth (action 0x2ac8, table 0x1438864d8) draws one plant for one action (0x1417a6a10; the second one's model
 /// with explosive_growth_use_tier2_plant) and bursts it over the area radius (0x1417a6c70). It sets when and where itself (0x141fbedd0), by a TinyMT32
 /// over the action's sequence, its clone number, the player's object and five zeros: support_explosive_growth_explosion_delay_X_ms up to 0.3 seconds
@@ -17,17 +18,17 @@ public sealed partial class InstanceSessionPoe2
     private const string GrowthTrigger = "support_explosive_growth_trigger_explosion_on_plant_growth", GrowthDelay = "support_explosive_growth_explosion_delay_X_ms",
         GrowthSecond = "explosive_growth_use_tier2_plant";
 
-    /// <summary>The spell each of the two supports triggers.</summary>
-    internal static readonly IReadOnlyDictionary<string, string> GrowthOf = new Dictionary<string, string>
+    /// <summary>What each of the two supports triggers, of an attack and of a spell.</summary>
+    internal static readonly IReadOnlyDictionary<string, (string Attack, string Spell)> GrowthOf = new Dictionary<string, (string, string)>
     {
-        ["SupportExplosiveGrowthPlayer"] = "TriggeredExplosiveGrowthPlayer",
-        ["SupportExplosiveGrowthPlayerTwo"] = "TriggeredExplosiveGrowthPlayerTwo",
+        ["SupportExplosiveGrowthPlayer"] = ("TriggeredExplosiveGrowthAttackPlayer", "TriggeredExplosiveGrowthPlayer"),
+        ["SupportExplosiveGrowthPlayerTwo"] = ("TriggeredExplosiveGrowthAttackPlayerTwo", "TriggeredExplosiveGrowthPlayerTwo"),
     };
 
     // Stats' rows and one: active_skill_secondary_area_of_effect_radius, and the two that only this class reads.
-    private static uint GrowthRangeKey => Poe2Build.Stat(0x42b9);
-    private static uint GrowthDelayKey => Poe2Build.Stat(0x5dea);
-    private static uint GrowthSecondKey => Poe2Build.Stat(0x7114);
+    private static uint GrowthRangeKey => 0x42bau;
+    private static uint GrowthDelayKey => 0x5debu;
+    private static uint GrowthSecondKey => 0x7118u;
 
     private readonly List<((int X, int Y) Cell, double At)> _growths = [];
 
@@ -56,20 +57,33 @@ public sealed partial class InstanceSessionPoe2
         if (GemOf(skillId) is not { } gem || GemModifiers(skillId).Stat(GrowthTrigger) == 0) return sent;
         foreach (var (support, _) in SupportsOf(gem.Slot))
         {
-            if (!GrowthOf.TryGetValue(support.Effect.Id, out var id) || _gemTable.Triggered(id) is not { } growth
-                || TriggeredSpell(skillId, growth, plant, now) is not { } spell) continue;
-            var first = spell.Def.First;
-            int range = PlantFlower(spell, plant, now, (ushort)spell.Cast.Sequence);
+            if (!GrowthOf.TryGetValue(support.Effect.Id, out var forms) || Matching(GemModifiers(skillId), forms.Attack, forms.Spell) is not { } growth) continue;
+            int range, delay;
+            ushort sequence;
+            bool second;
+            if (growth.Is("Attack"))
+            {
+                if (Ready(skillId, growth, plant, now) is not { } attack) continue;
+                (delay, second, sequence) = (attack.Stat(GrowthDelay), attack.Stat(GrowthSecond) != 0, NextActionSequence(PlayerId));
+                range = SkillModifiers.Radius(attack.Stat("active_skill_base_secondary_area_of_effect_radius"), attack.Modifiers.RadiusMultiplier);
+                PlantFlower(range, delay, plant, now, sequence, (cell, t) => TriggeredArea(attack, cell, t));
+            }
+            else
+            {
+                if (TriggeredSpell(skillId, growth, plant, now) is not { } spell) continue;
+                (delay, second, sequence) = (spell.Def.First.Stat(GrowthDelay), spell.Def.First.Stat(GrowthSecond) != 0, (ushort)spell.Cast.Sequence);
+                range = PlantFlower(spell, plant, now, sequence);
+            }
             if (FurtherRecord(skillId, growth) is var (record, radius))
             {
                 record = record with { SkillStats = [.. (record.SkillStats ?? []).Where(s => s.Key != GrowthRangeKey && s.Key != GrowthDelayKey && s.Key != GrowthSecondKey),
-                    (GrowthRangeKey, range), (GrowthDelayKey, first.Stat(GrowthDelay)), .. first.Stat(GrowthSecond) != 0 ? [(GrowthSecondKey, 1)] : Array.Empty<(uint, int)>()] };
+                    (GrowthRangeKey, range), (GrowthDelayKey, delay), .. second ? [(GrowthSecondKey, 1)] : Array.Empty<(uint, int)>()] };
                 if (_growthShown != (record.Id, record.EffectsPerLevelRow, radius, range))
                 {
                     _growthShown = (record.Id, record.EffectsPerLevelRow, radius, range);
                     sent.Add(SkillsUpdate([record]));
                 }
-                sent.Add(InstanceSkillsPoe2.TriggeredAction(PlayerId, record.Id, (ushort)spell.Cast.Sequence, plant.X, plant.Y, TriggeredPartFlags));
+                sent.Add(InstanceSkillsPoe2.TriggeredAction(PlayerId, record.Id, sequence, plant.X, plant.Y, TriggeredPartFlags));
             }
         }
         return sent;
@@ -81,15 +95,20 @@ public sealed partial class InstanceSessionPoe2
         var first = spell.Def.First;
         int range = SkillModifiers.Radius(first.SecondaryRadius, spell.Area);
         if (spell.Def.Main is not { } main) return range;
+        PlantFlower(range, first.Stat(GrowthDelay), plant, now, sequence, (cell, t) => SpellHitArea(spell, main, cell, SpellRadius(main.Radius, spell), t));
+        return range;
+    }
+
+    private void PlantFlower(int range, int delay, (int X, int Y) plant, double now, ushort sequence, Func<(int X, int Y), double, IEnumerable<byte[]>> burst)
+    {
         var (beside, cell) = GrowthPlace(sequence, PlayerId, plant, range, WalkableCell);
-        var flower = (cell, now + first.Stat(GrowthDelay) / 1000.0 + beside);
+        var flower = (cell, now + delay / 1000.0 + beside);
         _growths.Add(flower);
         Schedule(flower.Item2, t =>
         {
             _growths.Remove(flower);
-            return SpellHitArea(spell, main, cell, SpellRadius(main.Radius, spell), t);
+            return burst(cell, t);
         });
-        return range;
     }
 
     private (uint Id, uint Row, int Radius, int Range)? _growthShown;

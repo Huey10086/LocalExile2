@@ -32,6 +32,7 @@ public sealed partial class InstanceSessionPoe2
         registry.Add(InevitableAgony, new SkillBehaviourPoe2((s, cast) => s.CastAgony(cast)) { Held = false });
         registry.Add(TemperEffect, new SkillBehaviourPoe2((s, cast) => s.TemperWeapon(cast)) { OneChannel = true });
         registry.Add(ApocalypseEffect, new SkillBehaviourPoe2((s, cast) => s.BeginApocalypse(cast)) { Held = false });
+        RegisterRitualSacrifice(registry);
         registry.Add("UnboundAvatarPlayer", new SkillBehaviourPoe2((s, cast) => s.BecomeUnbound(cast)) { Held = false });
     }
 
@@ -151,7 +152,7 @@ public sealed partial class InstanceSessionPoe2
             _afterimages.Clear();
             _phasedRemoved++;
             EndPlayerActions(now);
-            Walk.Place(past.Cell.X, past.Cell.Y, now);
+            SetDown(past.Cell, now);
             // Back over stairs or the like that his minions came along on: they follow him back. After an ordinary step they walk (ours).
             _minionsLeftBehind |= past.At < _minionsBroughtAt;
             _playerLife = Math.Min(past.Life, LifeKept());
@@ -293,10 +294,12 @@ public sealed partial class InstanceSessionPoe2
     {
         if (PlayerContacts(TemperEffect, cast.SkillId, cast.Seconds) is not [var strike, ..]) return [];
         var stats = SkillStatBag(cast.SkillId);
+        // Olroth's Conviction adds to each strike, and the most stays (0x141e3bb60, 0x141e3bf6e of 1.0.1).
+        int perStrike = stats.GetValueOrDefault("temper_weapon_empowers_per_strike") + GemModifiers(cast.SkillId).Stat(EmpowersMore);
         ScheduleAction(cast.Start + strike, _ =>
         {
             if (_held?.SkillId == cast.SkillId && _playerLife > 0)
-                _tempered = Math.Min(stats.GetValueOrDefault("imbue_weapon_max_exerts"), _tempered + stats.GetValueOrDefault("temper_weapon_empowers_per_strike"));
+                _tempered = Math.Min(stats.GetValueOrDefault("imbue_weapon_max_exerts"), _tempered + perStrike);
         }, cancellable: true);
         return [];
     }
@@ -407,7 +410,7 @@ public sealed partial class InstanceSessionPoe2
     private const string SurgeEffect = "AmazonTriggerElementalSurgePlayer";
     private static readonly string[] SurgeTypes = ["cold", "fire", "lightning"];    // the skill's stat sets
     private readonly Dictionary<(int WeaponSet, int Type), (int Count, double Until)> _surges = [];
-    private readonly (int Count, double Until)[] _surgesShown = new (int, double)[3];
+    internal readonly (int Count, double Until)[] _surgesShown = new (int, double)[3];
 
     /// <summary>The Cold, Fire and Lightning Surges on the weapon in hand.</summary>
     internal int[] SurgesAt(double now) { lock (_lock) return [.. SurgeTypes.Select((_, k) => SurgeOf(k, now).Count)]; }
@@ -632,7 +635,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Acolyte of Chayula: the Flames ----
 
-    private const string BreachEffect = "IntoTheBreachPlayer", PurpleFlameBuff = "purple_breach_flame_buff";
+    private const string BreachEffect = "IntoTheBreachPlayer", PurpleFlameBuff = "purple_breach_flame_buff", BreachBuff = "breach_walk_buff";
     private const double PurpleFlameSeconds = 8;      // KeywordPopups FlamesOfChayula: "for 8 seconds, and stacks up to 10 times"
     private const int PurpleFlameStacks = 10;
 
@@ -662,8 +665,11 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0 || StatsWhileOn(BreachEffect) is not { } stats || SocketedSkill(BreachEffect) is not uint skill || stats.GetValueOrDefault("breach_flame_spawn_rate_ms") is not (> 0 and var ms))
         {
             _nextFlame = double.NaN;
+            sent.AddRange(GiveSpiritStats(BreachBuff, now));
             return sent;
         }
+        // What the client draws the flames by.
+        sent.AddRange(GiveSpiritStats(BreachBuff, now, ("can_consume_breach_flames", 0x4facu, 1)));
         if (double.IsNaN(_nextFlame)) _nextFlame = now + ms / 1000.0;
         if (now < _nextFlame) return sent;
         _nextFlame += ms / 1000.0;
@@ -675,9 +681,14 @@ public sealed partial class InstanceSessionPoe2
         double far = AreaCells(stats.GetValueOrDefault("breach_flame_spawn_radius")) * Math.Sqrt(StormRandom.NextDouble()), angle = 2 * Math.PI * StormRandom.NextDouble();
         (int X, int Y) cell = ((int)Math.Round(centre.X + far * Math.Cos(angle)), (int)Math.Round(centre.Y + far * Math.Sin(angle)));
         if (_walkable is { } walkable && !walkable(cell.X, cell.Y)) cell = centre;
-        LeaveRemnant(cell, stats.GetValueOrDefault("base_remnant_duration_ms") / 1000.0, skill, now, t => CollectFlame(flame, skill, stats, t));
+        LeaveRemnant(cell, stats.GetValueOrDefault("base_remnant_duration_ms") / 1000.0, skill, now, t => CollectFlame(flame, skill, stats, t),
+            // Seen from breach_walk_base_visibility_range on, "within 5m of you". Without the skill he can neither see nor consume them.
+            look: new(RemnantKindPoe2.Flame, FlameArt(flame), (uint)Math.Round(AreaCells(stats.GetValueOrDefault("breach_walk_base_visibility_range")))), wanted: () => PersistentOn(BreachEffect));
         return sent;
     }
+
+    // A colour's place in the client's art: breach_walk_flame_blue, _red, _purple (MiscAnimatedArtVariations 2932 to 2934 of build 27643583).
+    internal static uint FlameArt(ChayulaFlame flame) => flame switch { ChayulaFlame.Blue => 0, ChayulaFlame.Red => 1, _ => 2 };
 
     private IEnumerable<byte[]> CollectFlame(ChayulaFlame flame, uint skill, Dictionary<string, int> stats, double now)
     {
@@ -693,6 +704,6 @@ public sealed partial class InstanceSessionPoe2
         double seconds = BuffSeconds(PurpleFlameBuff, lasts);
         _purpleUntil = now + seconds;
         return [.. ApplyBuff(PlayerId, PurpleFlameBuff, seconds, now, skill, stacks: _purpleFlames, real: true),
-            .. GiveSpiritStats(PurpleFlameBuff, now, ("non_skill_base_all_damage_%_to_gain_as_chaos", Poe2Build.Stat(0x442c), _purpleFlames * _purpleEach))];
+            .. GiveSpiritStats(PurpleFlameBuff, now, ("non_skill_base_all_damage_%_to_gain_as_chaos", 0x442du, _purpleFlames * _purpleEach))];
     }
 }

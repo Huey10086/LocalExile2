@@ -336,7 +336,7 @@ public sealed partial class InstanceSessionPoe2
             ("evasion_rating_+%", 0x73, _motes[1] * stats.GetValueOrDefault("gem_barrier_green_grants_evasion_rating_+%")),
             ("physical_damage_reduction_rating_+%", 0x70, _motes[1] * stats.GetValueOrDefault("gem_barrier_green_grants_physical_damage_reduction_rating_+%")),
             ("maximum_energy_shield_+%", 0x82, _motes[1] * stats.GetValueOrDefault("gem_barrier_green_grants_energy_shield_delay_-%")),
-            ("life_regeneration_rate_+%", Poe2Build.Stat(0x918), _motes[2] * stats.GetValueOrDefault("gem_barrier_blue_grants_life_regeneration_rate_+%")),
+            ("life_regeneration_rate_+%", 0x919u, _motes[2] * stats.GetValueOrDefault("gem_barrier_blue_grants_life_regeneration_rate_+%")),
             ("mana_regeneration_rate_+%", 0x7d, _motes[2] * stats.GetValueOrDefault("gem_barrier_blue_grants_mana_regeneration_rate_+%")),
         ];
         return [.. sent, .. GiveSpiritStats(VirtuousBarrierEffect, now, [.. given.Where(g => g.Item3 != 0)])];
@@ -351,9 +351,9 @@ public sealed partial class InstanceSessionPoe2
         if (StatsWhileOn(PyromanticPactEffect) is not { } stats) return GiveSpiritStats(PyromanticPactEffect, now);
         int twice = _playerMana > 0 && _playerMana * 100L >= _maximumMana * 65L ? 2 : 1;
         return GiveSpiritStats(PyromanticPactEffect, now,
-            (PactGain, Poe2Build.Stat(0x6cc7), _playerMana / 100 * twice
+            (PactGain, 0x6ccbu, _playerMana / 100 * twice
                 * stats.GetValueOrDefault("pyromantic_pact_all_damage_%_to_gain_as_fire_to_grant_to_non_channelling_spells_per_100_current_mana")),
-            (Poe2PassiveStats.SpellCostAdded, Poe2Build.Stat(0x4cf6), (int)(_maximumMana * twice
+            (Poe2PassiveStats.SpellCostAdded, 0x4cf8u, (int)(_maximumMana * twice
                 * stats.GetValueOrDefault("pyromantic_pact_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost") / 10000f + 0.5f)));
     }
 }

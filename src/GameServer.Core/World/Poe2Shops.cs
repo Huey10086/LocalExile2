@@ -119,6 +119,126 @@ public static class Poe2Shops
     /// level or refresh column (PORTING-POE2.md, "Vendor stock refresh").</summary>
     public const int RefreshPercent = 34;
 
+    // ---- The stock as recorded ----
+
+    /// <summary>
+    /// Env <c>Game_POE2_RECORDED_VENDORS</c>, on unless "0" (then the two tabs above): the stock of a weapon vendor and of a caster vendor as Renly's
+    /// and Una's was on the official server, 28 Dec, 1.0.1, at levels 3 to 14 (365 gear lines, 11 stocks of Una, 4 of Renly, 9 level-ups):
+    /// <list type="bullet">
+    /// <item>one list of lines in the order of their classes, laid column by column into tabs of 12 x 11, the next tab begun when a line has no
+    /// room: Una 22 with the Scroll of Wisdom in the corner, Renly 53 to 55;</item>
+    /// <item>each line's class by the share it had there (<see cref="RenlyShares"/>, <see cref="UnaShares"/>), its base among those the character's
+    /// level reaches, newer ones more often (<see cref="BaseAge"/>), the same one as often as it comes;</item>
+    /// <item>item levels even from three below to three above the character's, 2 at least and 15, the town's level, at most: the 15 only
+    /// for a character up to that level, as a higher one was not recorded;</item>
+    /// <item>normal 21 %, magic 78 %, rare 1.1 % (75, 286 and 4 lines); flasks half magic, never rare;</item>
+    /// <item>at a level-up a line with an item level outside the new range goes (24 of 24), another stays with 41 % (62 of 150), a flask with
+    /// half (23 of 46), and new ones fill the list up.</item>
+    /// </list>
+    /// Above level 14 and in the later acts nothing was recorded: the same rules hold there, which is ours. The tabs have no names: the client
+    /// numbers them, and "Buyback" follows once something was sold (52 windows; looked at on the film).
+    /// </summary>
+    public static bool Recorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RECORDED_VENDORS") != "0";
+
+    public const int LevelSpread = 3, LowestItemLevel = 2, TownLevel = 15, KeptPercent = 41, KeptFlaskPercent = 50, UnaLines = 22, RenlyLeast = 53, RenlyMost = 55;
+    public const int RarePermille = 11, MagicPermille = 784;
+
+    /// <summary>A base's weight falls to 1/e in so many levels between its drop level and the character's: fitted to 279 lines (8 to 12 fit alike,
+    /// every base alike is worse by 9 log units).</summary>
+    public const double BaseAge = 10;
+
+    /// <summary>The classes in the order of the window, with their recorded lines (214 of Renly's in four stocks, 210 of Una's in ten).</summary>
+    public static readonly IReadOnlyList<(string Class, int Share)> RenlyShares =
+    [
+        ("Two Hand Sword", 11), ("Two Hand Mace", 9), ("Warstaff", 12), ("Bow", 16), ("Crossbow", 16), ("TowerShield", 5), ("One Hand Sword", 10),
+        ("One Hand Mace", 7), ("Body Armour", 25), ("Targe", 3), ("CrestShield", 5), ("Quiver", 1), ("TrapTool", 7), ("Talisman", 6), ("Helmet", 20),
+        ("Gloves", 18), ("Boots", 15), ("Buckler", 7), ("Belt", 3), ("Spear", 12), ("Dagger", 6),
+    ];
+    public static readonly IReadOnlyList<(string Class, int Share)> UnaShares =
+    [
+        ("Sceptre", 54), ("Focus", 17), ("Staff", 33), ("Wand", 37), ("LifeFlask", 27), ("ManaFlask", 28), ("Amulet", 7), ("Ring", 4), ("UtilityFlask", 3),
+    ];
+
+    static bool IsFlask(Poe2Items.ItemType type) => type.ClassName is "LifeFlask" or "ManaFlask" or "UtilityFlask";
+
+    static (int Least, int Most) ItemLevels(int level) =>
+        (Math.Max(LowestItemLevel, level - LevelSpread), level <= TownLevel ? Math.Min(TownLevel, level + LevelSpread) : Math.Min(100, level + LevelSpread));
+
+    static List<Offer> RecordedLines(IReadOnlyDictionary<string, Poe2Items.ItemType> types, IReadOnlyList<(string Class, int Share)> shares, int count, int level,
+        Random random, Poe2ModTable? mods)
+    {
+        var pools = shares.Select(s => (s.Share, Bases: types.Values.Where(t => t.ClassName == s.Class && t.DropLevel <= level && Item.CanSerialize(t.Components)
+                && (Poe2Items.IsGeneralGearBase(t) || IsFlask(t) && t.Id.Contains("/Four", StringComparison.Ordinal)))
+            .GroupBy(t => t.Hash).Select(g => g.First()).OrderBy(t => t.Row).ToList())).Where(p => p.Bases.Count > 0).ToList();
+        var lines = new List<Offer>();
+        if (pools.Count == 0) return lines;
+        var (least, most) = ItemLevels(level);
+        while (lines.Count < count)
+        {
+            var bases = Pick(pools, p => p.Share).Bases;
+            var type = Pick(bases, t => Math.Exp((t.DropLevel - level) / BaseAge));
+            int roll = random.Next(1000);
+            var rarity = IsFlask(type) ? random.Next(2) == 0 ? ItemRarity.Normal : ItemRarity.Magic
+                : roll < RarePermille ? ItemRarity.Rare : roll < RarePermille + MagicPermille ? ItemRarity.Magic : ItemRarity.Normal;
+            var item = Create(type, new(type.Id, 1, 0)) is var made && IsFlask(type) ? made : Poe2Items.Create(type, 1, random);
+            item = item with { ItemLevel = (byte)random.Next(least, most + 1), RequiredLevel = type.DropLevel };
+            if (rarity != ItemRarity.Normal && mods is { Count: > 0 })
+                item = Poe2Currency.RollDropRarity(item, type, mods, random, 0, rarity, rarity) with { Identified = true };
+            lines.Add(Line(type, item, mods, restock: false));
+        }
+        return lines;
+
+        T Pick<T>(IReadOnlyList<T> all, Func<T, double> weight)
+        {
+            double at = random.NextDouble() * all.Sum(weight);
+            foreach (var one in all) if ((at -= weight(one)) < 0) return one;
+            return all[^1];
+        }
+    }
+
+    // The lines in the window's order, a new tab where one has no room.
+    static List<Tab> Laid(IEnumerable<Offer> lines, IReadOnlyList<(string Class, int Share)> shares, IReadOnlyDictionary<string, Poe2Items.ItemType> types, string[] names,
+        Offer? corner)
+    {
+        var order = shares.Select((s, i) => (s.Class, i)).ToDictionary(s => s.Class, s => s.i);
+        var sorted = lines.Where(o => types.ContainsKey(o.TypeId)).OrderBy(o => order.GetValueOrDefault(types[o.TypeId].ClassName ?? "", int.MaxValue)).ThenBy(o => types[o.TypeId].Row);
+        List<List<Offer>> tabs = [corner is null ? [] : [corner]];
+        var slot = InstanceNpcsPoe2.ShopTabSlot;
+        Poe2Inventory New() => new(0, slot.Width, slot.Height);
+        var grid = New();
+        if (corner is not null) grid.Restore(Create(types[corner.TypeId], corner), 1, 1, (byte)(slot.Width - 1), 0);
+        foreach (var o in sorted)
+        {
+            var type = types[o.TypeId];
+            if (grid.FreeCellByColumn(type.Width, type.Height) is not { } cell)
+            {
+                grid = New();
+                tabs.Add([]);
+                if (grid.FreeCellByColumn(type.Width, type.Height) is not { } first) continue;
+                cell = first;
+            }
+            grid.Restore(Create(type, o), type.Width, type.Height, cell.X, cell.Y);
+            tabs[^1].Add(o);
+        }
+        return [.. tabs.Where(t => t.Count > 0).Select((t, i) => new Tab(names[Math.Min(i, names.Length - 1)] + (i >= names.Length ? $" {i + 1}" : ""), t))];
+    }
+
+    // The recorded stock, old lines first; null for a vendor of another kind.
+    static List<Tab>? RecordedStock(string npcType, IReadOnlyDictionary<string, Poe2Items.ItemType> types, int level, Random random, Poe2ModTable? mods, IReadOnlyList<Tab>? old)
+    {
+        var vendor = VendorOf(npcType);
+        if (!Recorded || vendor is not (Vendor.Weapons or Vendor.Magic)) return null;
+        bool una = vendor == Vendor.Magic;
+        var shares = una ? UnaShares : RenlyShares;
+        var scroll = una && types.TryGetValue(ScrollOfWisdom, out var wisdom) ? Line(wisdom, Poe2Items.Create(wisdom), mods) : null;
+        int count = una ? UnaLines - 1 : random.Next(RenlyLeast, RenlyMost + 1);
+        var (least, most) = ItemLevels(level);
+        List<Offer> lines = [.. (old ?? []).SelectMany(t => t.Offers).Where(o => !o.Restock && o.Item is { } item && types.TryGetValue(o.TypeId, out var type)
+            && item.ItemLevel >= least && item.ItemLevel <= most && random.Next(100) < (IsFlask(type) ? KeptFlaskPercent : KeptPercent)).Take(count)];
+        lines.AddRange(RecordedLines(types, shares, count - lines.Count, level, random, mods));
+        return Laid(lines, shares, types, una ? ["Equipment"] : ["Weapons", "Weapons and Armour", "Armour"], scroll);
+    }
+
     /// <summary>The supplies (Una's first tab, and any other vendor's): Scrolls of Wisdom and the life and mana flasks of
     /// the two highest tiers the character's level reaches (flasks: ours, medium confidence), restocked.</summary>
     public static IReadOnlyList<Offer> Supplies(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Poe2ModTable? mods, int level)
@@ -148,6 +268,7 @@ public static class Poe2Shops
         Poe2ModTable? mods = null)
     {
         level = Math.Clamp(level, 1, 100);
+        if (RecordedStock(npcType, types, level, random, mods, null) is { } recorded) return recorded;
         var tabs = VendorOf(npcType) switch
         {
             Vendor.Weapons => new List<Tab>
@@ -198,7 +319,28 @@ public static class Poe2Shops
     public static IReadOnlyList<Offer> GambleLines(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int level, Poe2ModTable? mods) =>
         [.. types.Values.Where(t => t.Id.EndsWith("Gamble", StringComparison.Ordinal) && t.DropLevel <= level && Item.CanSerialize(t.Components)
                 && GambleBases(types, t, level).Count > 0)
-            .OrderBy(t => t.Row).Select(t => Line(t, Poe2Items.Create(t), mods, restock: false))];
+            .OrderBy(t => t.Row).Select(t => Line(t, Poe2Items.Create(t), mods, restock: false))
+            .Select(o => Recorded && GamblePrice(o.TypeId) is { } price ? o with { Gold = price } : o)];
+
+    /// <summary>
+    /// What a gamble costs, as recorded on the official server, 28 Dec, 1.0.1: all 35 lines of one visit at level 2. The rule is not in the
+    /// client: GamblePrices (a base cost, a cost per level and an exponent per level, by the schema) is not in its bundles, and one level does not give
+    /// three numbers. So these hold at EVERY level, which is ours and surely too cheap for a high one; GoldBaseTypePrices, used before, was
+    /// wrong in all 35 (300, 350, 250, 500, 1000, 1500, 800). Null: a base that was not in the window (its table price stays).
+    /// </summary>
+    public static int? GamblePrice(string typeId)
+    {
+        string name = typeId[(typeId.LastIndexOf('/') + 1)..];
+        if (!name.StartsWith("Four", StringComparison.Ordinal) || !name.EndsWith("Gamble", StringComparison.Ordinal)) return null;
+        name = name[4..^6];
+        return name is "OneHandSword" or "OneHandMace" or "Spear" or "Dagger" or "Wand" or "Bow" or "Sceptre" ? 349
+            : name is "TwoHandSword" or "TwoHandMace" or "Quarterstaff" or "Staff" or "Crossbow" or "Trap" or "Talisman" || Kind("Body") ? 437
+            : Kind("Helmet") || Kind("Shield") || name == "Focus" ? 316
+            : Kind("Gloves") || Kind("Boots") ? 306
+            : name switch { "Quiver" => 1030, "Ring" => 2060, "Amulet" => 3090, "Belt" => 1648, _ => null };
+
+        bool Kind(string kind) => name.StartsWith(kind, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// The gamble window's tabs, named by the client's own strings: ClientStrings rows 9001 GambleTabNameWeapons
@@ -218,7 +360,7 @@ public static class Poe2Shops
             .Select(g => new Tab(g.Key.Name, [.. g], g.Key.Row))];
 
     /// <summary>ClientStrings rows of the gamble tabs (see <see cref="GambleTabs"/>).</summary>
-    public static uint GambleTabWeapons => Poe2Build.Is100 ? 9001u : 8994u;
+    public static uint GambleTabWeapons => 9001u;
     public static uint GambleTabArmour => GambleTabWeapons + 1;
     public static uint GambleTabOffHands => GambleTabWeapons + 2;
     public static uint GambleTabJewellery => GambleTabWeapons + 3;
@@ -288,6 +430,7 @@ public static class Poe2Shops
     public static IReadOnlyList<Tab> Refresh(IReadOnlyList<Tab> old, string npcType, IReadOnlyDictionary<string, Poe2Items.ItemType> types,
         int level, Random random, Poe2ModTable? mods = null)
     {
+        if (RecordedStock(npcType, types, level, random, mods, old) is { } recorded) return recorded;
         var fresh = Stock(npcType, types, level, random, mods);
         var tabs = new List<Tab>();
         foreach (var tab in fresh)
@@ -367,7 +510,7 @@ public static class Poe2Shops
     /// (<see cref="Item.InherentSkill"/>, the first item of the Mods component's first list) adds that skill's
     /// GoldInherentSkillPricesPerLevel price at the carried skill's own level to the base itself (0x142b93a7a ..
     /// 0x142b93b9a on build 27491293), so the rarity multiplier, the mods' percentages and the quality apply to it too.
-    /// Only what is sent counts: an unidentified item is sent without its skill. A caller without the gem table, and the grant
+    /// Only what is sent counts: an unidentified item is sent with the skill of its base alone (<see cref="Item.UnidentifiedSkills"/>). A caller without the gem table, and the grant
     /// of the base itself, take the price from <see cref="Poe2GrantedSkillItems.Price"/>, only while the server sends that
     /// skill. Echo's Reflection has no row there.
     /// Item level only affects which mods roll.

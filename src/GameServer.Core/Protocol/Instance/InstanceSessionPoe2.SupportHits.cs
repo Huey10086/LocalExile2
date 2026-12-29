@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The player's heavy stun bar now, as a share of the full one.
-    private double OwnStunBuildup(double now)
+    internal double OwnStunBuildup(double now)
     {
         if (_playerPoise.Buildup <= 0) return 0;
         double threshold = PlayerStunThreshold(now);
@@ -47,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> PracticalMagic(uint skill, double now) =>
         GemModifiers(skill) is var m && m.Stat("support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning") is > 0 and var spells
             ? GrantSupportBuff(skill, "stunning_magic_buff", m.Stat("support_stunning_magic_buff_duration_ms") / 1000.0 * m.DurationMultiplier, now,
-                ("spell_damage_+%_final_from_stunning_magic", Poe2Build.Stat(27623), spells)) : [];
+                ("spell_damage_+%_final_from_stunning_magic", 27627u, spells)) : [];
 
     // KeywordPopups Aggravate: it "always treats the target as moving", for the rest of the debuff's time, and takes in every
     // bleeding on the target now but none applied later (SpellAddDot starts a new one beside it).

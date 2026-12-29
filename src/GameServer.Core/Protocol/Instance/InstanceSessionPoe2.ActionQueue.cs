@@ -68,7 +68,11 @@ public sealed partial class InstanceSessionPoe2
 
     // The player's action the client plays now (Actor +0x238), as the server last started it: its skill, when its
     // animation starts and ends, and the time its clip was asked to last (the lock windows are scaled by it).
-    private sealed record PlayerAction(uint SkillId, double Start, double End, double Seconds);
+    private sealed record PlayerAction(uint SkillId, double Start, double End, double Seconds)
+    {
+        /// <summary>How far the client is ahead of the start that went out (LeadOf at that moment; .PlayerClock.cs).</summary>
+        public double Lead { get; init; }
+    }
 
     private PlayerAction? _playerAction;
 
@@ -125,7 +129,7 @@ public sealed partial class InstanceSessionPoe2
                 ? PlayerAttackClock(skillId, weapon, combat).Seconds : AttacksPoe2.AttackSeconds(1000, combat);
         if (effect.Is("Spell")) return BaseCastMs(effect, combat) > 0 ? ActionSeconds(effect, combat, null) : combat?.ActionTimeMultiplier ?? 1;
         // "{0}% increased Warcry Speed" and "Mark Skills have {0}% increased Use Speed" (Poe2PassiveStats.SkillStats).
-        return (Poe2Build.Is100 && effect.CastMs > 0 ? effect.CastMs / 1000.0 : 1) * (effect.Is("Warcry") || effect.Is("Mark") ? combat?.ActionTimeMultiplier ?? 1 : 1);
+        return (effect.CastMs > 0 ? effect.CastMs / 1000.0 : 1) * (effect.Is("Warcry") || effect.Is("Mark") ? combat?.ActionTimeMultiplier ?? 1 : 1);
     }
 
     // The action of a skill without a behaviour begins, once its use has ended the one in progress (CancelAttack).
@@ -168,7 +172,7 @@ public sealed partial class InstanceSessionPoe2
             (start, end, seconds) = (roll.Start, roll.End, roll.End - roll.Start);
         _actionTiming = null;
         if (_stance is { } stance && stance.Skill == skillId && double.IsPositiveInfinity(stance.Until)) end = double.PositiveInfinity;   // until it is left
-        _playerAction = new(skillId, start, end, seconds);
+        _playerAction = new(skillId, start, end, seconds) { Lead = LeadOf(start, now) };
     }
 
     private bool PlayerActionInProgress(double now) => _playerAction is { } a && now < a.End;
@@ -182,14 +186,23 @@ public sealed partial class InstanceSessionPoe2
         _playerAction = a with { End = Math.Min(a.End, now) };
     }
 
+    // skill_is_instant (0x1427d8d40 on 1.0.1): base_skill_is_instant, the stat of the skill type Instant (ActiveSkillType's FlagStat), unless it is
+    // channelled. The client starts no action for the 0x1c8 of such a skill (0x142547184): the one in progress stays its current action.
+    private bool IsInstant(uint skillId) => GemOf(skillId)?.Gem.Effect is { } effect && effect.Is("Instant") && !effect.Is("Channel");
+
     // The gate for a use (0x1a5) at `now`: null when it starts now (the action in progress, if any, is cut first), else
     // the answer to it (nothing: it waits, or is dropped).
     private IReadOnlyList<byte[]>? GateUse(ReadOnlySpan<byte> message, UseSkillPoe2 use, double now)
     {
-        if (!QueuePlayerActions) return null;
+        if (!QueuePlayerActions || IsInstant(use.SkillId)) return null;     // an instant one leaves the action and the waiting use alone
         var replaced = _queuedUse;
         _queuedUse = null;
-        if (!PlayerActionInProgress(now) && !SwapWaits(use.SkillId, now) || WalksUp(now))
+        if (SprintHolds(use, now) is not null)
+        {
+            _queuedUse = new(AsSent(message, use.SkillId), use, now, WaitsUntil(use, now), false, true);
+            return [];
+        }
+        if (!PlayerActionInProgress(now) && !SwapWaits(use.SkillId) || WalksUp(now))
         {
             // The client has no action (it ended, or a move cancelled it): the new one starts now, not when the server's
             // last cast would have ended.
@@ -197,7 +210,7 @@ public sealed partial class InstanceSessionPoe2
             return null;
         }
         var action = _playerAction!;
-        if (!SwapWaits(use.SkillId, now) && CanStartAt(use, action, now))
+        if (!SwapWaits(use.SkillId) && CanStartAt(use, action, now))
         {
             measure?.Emit("action_gate", now, PlayerId, use.TargetId, new { decision = "cut", current = action.SkillId,
                 into = now - action.Start, replaced = replaced?.Use.SkillId }, use.SkillId);
@@ -208,7 +221,7 @@ public sealed partial class InstanceSessionPoe2
         }
         // A held key's repeat takes the place of its own press that still waits: that press counts all the same.
         bool pressed = !InstanceHeldPoe2.IsContinuation(use) || replaced is { Pressed: true } before && before.Use.SkillId == use.SkillId;
-        _queuedUse = new(AsSent(message, use.SkillId), use, now, now + QueueSeconds(use), false, pressed);
+        _queuedUse = new(AsSent(message, use.SkillId), use, now, WaitsUntil(use, now), false, pressed);
         measure?.Emit("action_gate", now, PlayerId, use.TargetId, new { decision = "queue", current = action.SkillId,
             into = now - action.Start, ends = action.End - now, expires = _queuedUse.Expires - now, replaced = replaced?.Use.SkillId }, use.SkillId);
         return [];
@@ -237,10 +250,23 @@ public sealed partial class InstanceSessionPoe2
 
     // The button of the waiting use let go (0x1ac, or its key's 0x1ad) before it started: a press still plays once. A held
     // key's repeat goes: its press has played, and the key is up (played, a key down for 0.1 s used a skill of 0.3 s twice).
-    private void ReleaseQueuedUse(uint? skillId)
+    private void ReleaseQueuedUse(uint? skillId, double now)
     {
-        if (_queuedUse is { } q && (skillId is null || skillId == q.Use.SkillId)) _queuedUse = q.Pressed ? q with { Released = true } : null;
+        if (_queuedUse is not { } q || skillId is not null && skillId != q.Use.SkillId) return;
+        _queuedUse = !q.Pressed ? null : q.Released || !WaitsWhileHeld(q.Use) ? q with { Released = true }
+            : q with { Released = true, Expires = now + QueueSeconds(q.Use) };
     }
+
+    /// <summary>Whether a waiting use counts its time from its key's release, and none while it is held (env <c>Game_POE2_QUEUE_FROM_RELEASE</c>;
+    /// on unless "0": from the press). The client counts a waiting action's age only while its skill is not the one held (0x14221f1bf, build
+    /// 27643583). Recorded on the official server, 28 Dec, 1.0.1: let go, a use starts when its turn comes within 12 frames of the release (107
+    /// started, 18 not; later 0 of 8); held, it starts whenever its turn comes (336 of 352).</summary>
+    public static bool QueueFromRelease { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_QUEUE_FROM_RELEASE") != "0";
+
+    // The dodge roll keeps its own rule (InstanceSessionPoe2.Dodge.cs): seven cases were recorded, too few to tell.
+    private static bool WaitsWhileHeld(UseSkillPoe2 use) => QueueFromRelease && use.SkillId != Poe2StartingSkills.DodgeRollId;
+
+    private double WaitsUntil(UseSkillPoe2 use, double now) => WaitsWhileHeld(use) ? double.PositiveInfinity : now + QueueSeconds(use);
 
     // The waiting use, once the client's queue would start it: answered as if it came then (its 0x1c8 goes out now);
     // dropped once it has waited too long.
@@ -259,6 +285,11 @@ public sealed partial class InstanceSessionPoe2
         // per frame): the 0x1c8 goes out now and the client starts it on arrival, so the cast is not dated back.
         double t = now;
         measure?.Emit("action_gate", t, PlayerId, q.Use.TargetId, new { decision = "start", waited = t - q.At }, q.Use.SkillId);
+        if (_sprinting && IsAttackUse(q.Use))      // SprintHolds has let it go
+        {
+            _rollHeldSince = null;
+            foreach (var m in EndSprint(t)) yield return m;
+        }
         var answers = HandleLocked(q.Message, t);
         _startsNow = false;
         foreach (var m in answers) yield return m;
@@ -282,7 +313,8 @@ public sealed partial class InstanceSessionPoe2
     // answer changes only at the action's lockout end, its lock windows' ends and its end.
     private double? ReadyTime(QueuedUse q, double now)
     {
-        if (SwapFreeAt(q.Use.SkillId) is { } free) return now >= free ? Math.Max(q.At, free) : null;
+        if (SwapFreeAt(q.Use.SkillId) is { } free) return SwapWaits(q.Use.SkillId) ? null : Math.Max(q.At, free);
+        if (SprintHolds(q.Use, q.At) is { } held) return now >= held ? held : null;
         if (!PlayerActionInProgress(q.At)) return q.At;
         var a = _playerAction!;
         var times = new List<double> { q.At, a.Start + ActionStartLockout, a.End };

@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
     // The pieces of a wall that has just been put down, one after the other while it stands.
     private void PlaceFlameWall(SpellGround wall, SpellCast c, (int X, int Y) from, (double X, double Y) centre, int length, double now)
     {
-        if (!Poe2Build.Is100 || c.Def.EffectId != "FlameWallPlayer") return;
+        if (c.Def.EffectId != "FlameWallPlayer") return;
         (int X, int Y) middle = ((int)Math.Round(centre.X), (int)Math.Round(centre.Y));
         var cells = wall.Fissure ? FlameWallPiecePoe2.Line(wall.A, wall.B, length) : wall.Circle > 0 ? FlameWallPiecePoe2.Circle(from, middle, length) : FlameWallPiecePoe2.Layout(from, middle, length, _random.NextDouble);
         FlameWallGate? gate = null;

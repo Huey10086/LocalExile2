@@ -33,8 +33,32 @@ public sealed partial class InstanceSessionPoe2
     private static bool Fires(Minion m) => m.Monster.Kit?.Own is not { } own || own.Is("Projectile");
 
     // The parts of its hit on the i-th monster with them: converted, gained, taken away, then each type's "more".
-    private DamagePoe2 WithHitSupports(Minion m, int i, DamagePoe2 parts, double now) =>
-        m.Casting is null && HitSupports(m) is { } s ? s.Apply(parts, conditions: MinionHitConditions(m, i, now), pierced: _hitPierced) : parts;
+    private DamagePoe2 WithHitSupports(Minion m, int i, DamagePoe2 parts, double now)
+    {
+        var rolled = _minionRolled;
+        _minionRolled = null;
+        return m.Casting is null && HitSupports(m) is { } s
+            ? s.Apply(parts with { Physical = parts.Physical * HeftShare(s, rolled) }, conditions: MinionHitConditions(m, i, now), pierced: _hitPierced) : parts;
+    }
+
+    // Elemental Penetration in a minion's gem is its hits' ("Supported Skills Penetrate {0}% Elemental Resistances"), as the player's skill has it.
+    private int MinionPenetration(Minion m, DamageType t) => t is DamageType.Fire or DamageType.Cold or DamageType.Lightning
+        && HitSupports(m) is { } s ? s.Stat("base_penetrate_elemental_resistances_%") : 0;
+
+    // A roll of a minion's own damage, kept for its hit.
+    private (int Least, int Most, int Rolled)? _minionRolled;
+
+    private int MinionRoll(int least, int most)
+    {
+        int rolled = _random.Next(least, most + 1);
+        _minionRolled = (least, most, rolled);
+        return rolled;
+    }
+
+    // Heft: "{0}% more Maximum Physical Hit Damage". The least of a hit stays, so the same dice lie between it and the higher most.
+    private static double HeftShare(SkillModifiers m, (int Least, int Most, int Rolled)? of) =>
+        m.MaximumPhysicalMore == 0 || of is not ({ } least, var most, > 0 and var rolled) || most <= least ? 1
+            : (least + (most * (1 + m.MaximumPhysicalMore / 100.0) - least) * (rolled - least) / (most - least)) / rolled;
 
     // What the hit meets, where the user is the minion; what a support asks of the player's own uses is not met.
     private HitConditionsPoe2 MinionHitConditions(Minion m, int i, double now)
@@ -171,7 +195,7 @@ public sealed partial class InstanceSessionPoe2
         var target = MonsterCell(i, now);
         var sent = new List<byte[]> { TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags,
             InstanceSkillsPoe2.HitAngle(target.X - from.X, target.Y - from.Y)), i, now) };
-        sent.AddRange(ResolveMinionDamage(m, i, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) + flames,
+        sent.AddRange(ResolveMinionDamage(m, i, MinionRoll(attack.MinimumDamage, attack.MaximumDamage) + flames,
             now, flown > 0 ? HolyFarShot(m, now, flown) : 0));
         sent.AddRange(AllyCold(m, i, now));
         return sent;
@@ -185,8 +209,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (m.Monster.Kit?.Own is not { } own || !own.Is("Chains")) return [];
         var s = HitSupports(m);
-        int chains = s?.CannotChain == true ? 0 : own.Stat("number_of_chains") + (s?.Chains ?? 0)
-            + HolyRareStat(m, now, "number_of_chains");
+        int chains = s?.CannotChain == true ? 0 : s is null ? own.Stat("number_of_chains") : ProjectileContinuationPoe2.BeamChains(s, own.Stat("number_of_chains"))
+            + (s?.CannotChain == true ? 0 : HolyRareStat(m, now, "number_of_chains"));
         double reach = AreaCells(own.Stat("arc_chain_distance"));
         var sent = new List<byte[]>();
         var struck = new HashSet<int> { first };
@@ -216,7 +240,7 @@ public sealed partial class InstanceSessionPoe2
         if (culled && _monsterLife[i] > 0) sent.AddRange(DamageMonster(i, _monsterLife[i], now, mitigated: true));
         if (rate > 0 && !CastsSpells(m) && m.Casting is null && taken.Physical > 0 && taken.Total > 0)
         {
-            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * rate / 10_000.0;
+            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * RavenousLeech(i, now) * rate / 10_000.0;
             if (leech > 0) m.Leeches.Add((leech / Poe2CombatRules.LeechSeconds, Poe2CombatRules.LeechSeconds));
         }
         if (culled && s is { LifeOnCullPercent: > 0 }) m.CullRecovery = (m.MaximumLife * s.LifeOnCullPercent / 100.0 / CullRecoverySeconds, CullRecoverySeconds);

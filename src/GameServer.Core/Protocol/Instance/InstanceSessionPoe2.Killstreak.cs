@@ -45,12 +45,12 @@ public sealed partial class InstanceSessionPoe2
         List<byte[]> sent = had < 60 && best >= 60 ? [.. GainReapersTouch(20, now)] : [];
         (int At, (string, uint, int) Stat)[] rewards =
         [
-            (25, ("evasion_rating_and_energy_shield_+%_final_from_killstreak", Poe2Build.Stat(0x731b), 15)),
-            (100, ("recover_x_life_on_hit_with_opening_strike_against_target", Poe2Build.Stat(0x6e9f), 5)),
-            (HauntingMilestone, ("enemies_in_presence_are_haunted", Poe2Build.Stat(0x7447), 1)),
-            (250, ("skill_speed_+%", Poe2Build.Stat(0x4ca8), 8)),
-            (400, ("chance_to_intimidate_enemies_in_presence_on_killing_blow_%", Poe2Build.Stat(10594), 100)),
-            (800, ("base_opening_strike_threshold_+%", Poe2Build.Stat(0x6e8f), 50)),
+            (25, ("evasion_rating_and_energy_shield_+%_final_from_killstreak", 0x7320u, 15)),
+            (100, ("recover_x_life_on_hit_with_opening_strike_against_target", 0x6ea3u, 5)),
+            (HauntingMilestone, ("enemies_in_presence_are_haunted", 0u, 1)),   // no key: 1.0.1 has no such stat
+            (250, ("skill_speed_+%", 0x4caau, 8)),
+            (400, ("chance_to_intimidate_enemies_in_presence_on_killing_blow_%", 10595u, 100)),
+            (800, ("base_opening_strike_threshold_+%", 0x6e93u, 50)),
         ];
         sent.AddRange(GiveSpiritStats(KillstreakEffect, now, [.. rewards.Where(r => r.At <= best && r.Stat.Item2 != 0).Select(r => r.Stat)]));
         return sent;
@@ -129,7 +129,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> HauntTick(double now)
     {
-        // Client 1.0.1 has no such stat any more (Poe2Build.StatsGone101), and what it sends has no key: the milestone itself haunts.
+        // Client 1.0.1 has no such stat any more, and what it sends has no key: the milestone itself haunts.
         bool haunts = _playerLife > 0 && (_killstreakBest >= HauntingMilestone || BagStat("enemies_in_presence_are_haunted") != 0);
         var byShades = EnemiesByShades(now);
         if (!haunts && _hauntedByPresence.Count == 0 && !byShades.Any()) return [];

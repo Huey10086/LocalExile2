@@ -10,13 +10,18 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>The i-th monster's effectiveness (percent): its map's, 0 outside a map run.</summary>
-    public int MonsterEffectiveness(int i) => i >= 0 && i < _monsters.Count ? MapRun?.MonsterPotency ?? 0 : 0;
+    /// <summary>The i-th monster's effectiveness (percent): its map's, and for a strongbox's guard what the box's modifier adds (the two
+    /// summed: ours); 0 for any other.</summary>
+    public int MonsterEffectiveness(int i) => i >= 0 && i < _monsters.Count ? (MapRun?.MonsterPotency ?? 0) + BoxPotency(i) : 0;
+
+    private int BoxPotency(int i) => _monsters[i].StrongboxGuard is { } guard
+        ? _chests.FirstOrDefault(c => c.Strongbox?.Number == guard.Box)?.Strongbox?.Stats.GetValueOrDefault(Poe2Strongboxes.Potency) ?? 0 : 0;
 
     // DamageMonster's: what is left of a hit after the monster's Toughness, as much as its effectiveness.
-    private int MeetToughness(int i, int damage)
+    private int MeetToughness(int i, int damage, ref double factor)
     {
         int toughness = MonsterEffectiveness(i);
+        if (toughness != 0) factor *= Poe2MonsterEffectiveness.DamageTaken(toughness);
         return toughness == 0 || damage <= 0 ? damage
             : Math.Max(1, (int)Math.Min(int.MaxValue, Math.Round(damage * Poe2MonsterEffectiveness.DamageTaken(toughness), MidpointRounding.AwayFromZero)));
     }

@@ -13,6 +13,11 @@ if (!GameServer.Core.Protocol.Poe2Build.AcceptsClient(Environment.GetEnvironment
     Console.Error.WriteLine("Only PoE2 is supported. Unset Game_CLIENT or use poe2.");
     return 2;
 }
+if (GameServer.Core.Protocol.Poe2Build.Refusal(Environment.GetEnvironmentVariable("Game_POE2_BUILD")) is { } otherBuild)
+{
+    Console.Error.WriteLine($"[auth] {otherBuild}");
+    return 2;
+}
 
 const string DefaultKeys = "data/login-keys.json";
 string cmd = args.Length > 0 ? args[0] : "serve";
@@ -190,8 +195,7 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             Console.WriteLine($"[auth] {peer} key exchange answered; traffic is now Salsa20");
 
             // Anything the client sent after its 0x0002 is already ciphertext.
-            var dialect = Poe2Build.Login;
-            var incoming = new LoginMessageStream(LoginDirection.ClientToServer, dialect);
+            var incoming = new LoginMessageStream(LoginDirection.ClientToServer);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts)
             {
@@ -207,7 +211,7 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                     GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value,
                         Poe2ItemTypeCache.Uniques.Value), c.Poe2Cosmetics),
             };
-            link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer, dialect);
+            link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer);
             byte[] rest = buf[used..have];
             try
             {

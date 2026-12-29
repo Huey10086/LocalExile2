@@ -9,13 +9,17 @@ namespace GameServer.Core.World;
 /// Ring2 7 (6, 15), Gloves1 8 (7, 9), Boots1 9 (8, 10), Belt1 10 (9, 16); weapon set II (wave 48) Weapon2 14 (2, 2),
 /// Offhand2 15 (3, 3). The server's inventory id is row + 1. The third set, Weapon3 79 (2, 4) and Offhand3 80 (3, 5), is
 /// there with the stat enable_third_weapon_set (0x4213 in build 27491293: 0x14210ab20 and 0x141c0f750 take 3 for the type
-/// data's 2), the Master at Arms' Manifold Master.
+/// data's 2), the Master at Arms' Manifold Master. The third ring, Ring3 101 (6, no visual slot), is there with enable_ring_slot_3
+/// (build 27643583, 0x14211a3e6), the Ritualist's Unfurled Finger.
 /// </summary>
 public static class Poe2Equipment
 {
     public const byte BodyArmourRow = 1, Weapon1Row = 2, Offhand1Row = 3, HelmRow = 4, AmuletRow = 5, Ring1Row = 6,
         Ring2Row = 7, GlovesRow = 8, BootsRow = 9, BeltRow = 10, Weapon2Row = 14, Offhand2Row = 15,
-        Weapon3Row = 79, Offhand3Row = 80;
+        Weapon3Row = 79, Offhand3Row = 80, Ring3Row = 101;
+
+    /// <summary>Inventories' visual slot of what the model does not show.</summary>
+    public const byte NotShown = 31;
 
     /// <summary>The weapon sets every character has: 0 (I) and 1 (II), as the client numbers them (the Stats component's
     /// +0x168). Set 2 (III) comes with enable_third_weapon_set (InstanceSessionPoe2.WeaponSetCount).</summary>
@@ -23,7 +27,7 @@ public static class Poe2Equipment
 
     /// <summary>The equipment rows, in Inventories order.</summary>
     public static readonly byte[] Rows = [BodyArmourRow, Weapon1Row, Offhand1Row, HelmRow, AmuletRow, Ring1Row, Ring2Row, GlovesRow,
-        BootsRow, BeltRow, Weapon2Row, Offhand2Row, Weapon3Row, Offhand3Row];
+        BootsRow, BeltRow, Weapon2Row, Offhand2Row, Weapon3Row, Offhand3Row, Ring3Row];
 
     /// <summary>A weapon set's main hand row (0 = I, 1 = II, 2 = III).</summary>
     public static byte MainRow(byte set) => set switch { 1 => Weapon2Row, 2 => Weapon3Row, _ => Weapon1Row };
@@ -45,7 +49,7 @@ public static class Poe2Equipment
     public static byte VisualSlot(byte row) => row switch
     {
         BodyArmourRow => 6, Weapon1Row => 0, Offhand1Row => 1, HelmRow => 8, AmuletRow => 17, Ring1Row => 14,
-        Ring2Row => 15, GlovesRow => 9, BootsRow => 10, BeltRow => 16, Weapon2Row => 2, Offhand2Row => 3, Weapon3Row => 4, Offhand3Row => 5,
+        Ring2Row => 15, GlovesRow => 9, BootsRow => 10, BeltRow => 16, Weapon2Row => 2, Offhand2Row => 3, Weapon3Row => 4, Offhand3Row => 5, Ring3Row => NotShown,
         _ => throw new ArgumentOutOfRangeException(nameof(row), $"row {row} is not an equipment row"),
     };
 
@@ -90,7 +94,7 @@ public static class Poe2Equipment
     }
 
     /// <summary>Whether the item goes in this equipment row: a weapon in the main hand, a shield, buckler, focus or
-    /// quiver in the off hand, each armour piece and each piece of jewellery in its own (a ring in either ring row).
+    /// quiver in the off hand, each armour piece and each piece of jewellery in its own (a ring in any ring row).
     /// Both weapon sets take the same. The weapons that some main hand takes beside it fit the off hand too; which pairs
     /// go together is <see cref="Together"/>'s.</summary>
     public static bool Fits(Poe2Items.ItemType type, byte row) => (KindOf(type), row) switch
@@ -99,7 +103,7 @@ public static class Poe2Equipment
         (Kind.Offhand or Kind.Quiver, Offhand1Row or Offhand2Row or Offhand3Row) => true,
         (Kind.OneHandWeapon or Kind.TwoHandWeapon, Offhand1Row or Offhand2Row or Offhand3Row) => OffHandWeapons.Contains(ClassOf(type)),
         (Kind.BodyArmour, BodyArmourRow) or (Kind.Helmet, HelmRow) or (Kind.Gloves, GlovesRow) or (Kind.Boots, BootsRow) => true,
-        (Kind.Ring, Ring1Row or Ring2Row) or (Kind.Amulet, AmuletRow) or (Kind.Belt, BeltRow) => true,
+        (Kind.Ring, Ring1Row or Ring2Row or Ring3Row) or (Kind.Amulet, AmuletRow) or (Kind.Belt, BeltRow) => true,
         _ => false,
     };
 
@@ -165,7 +169,7 @@ public static class Poe2Equipment
         {
             if (item.InventoryId is 0 or > 256) continue;
             byte row = (byte)(item.InventoryId - 1);
-            if (!Rows.Contains(row) || !types.TryGetValue(item.TypeHash, out var type) || !Fits(type, row)) continue;
+            if (!Rows.Contains(row) || VisualSlot(row) == NotShown || !types.TryGetValue(item.TypeHash, out var type) || !Fits(type, row)) continue;
             var look = Visible(type, row);
             if (item.Rarity == (byte)ItemRarity.Unique && item.Name is [uint word, ..]
                 && uniques?.ByWord(word) is { VisualIdentity: ushort art } unique && art != 0
@@ -187,9 +191,9 @@ public static class Poe2Equipment
     public static byte HandType(Poe2Items.ItemType? type) =>
         type?.ItemClass is int c ? (byte)(c + 1) : InstanceSkillsPoe2.NoWeaponType;
 
-    /// <summary>1.0's Stats.datc64 rows 17232 main_hand_wieldable_type and 17233 off_hand_wieldable_type, + 1.</summary>
-    public static uint MainHandWieldableKey => Protocol.Poe2Build.Stat(17233);
-    public static uint OffHandWieldableKey => Protocol.Poe2Build.Stat(17234);
+    /// <summary>Stats.datc64 rows 17233 main_hand_wieldable_type and 17234 off_hand_wieldable_type, + 1.</summary>
+    public static uint MainHandWieldableKey => 17234u;
+    public static uint OffHandWieldableKey => 17235u;
 
     /// <summary>
     /// What a weapon set's hands hold, for that set's stat list: each hand's WieldableClasses row, 0 (its row Unarmed) for

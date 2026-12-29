@@ -100,7 +100,7 @@ public sealed partial class InstanceSessionPoe2
             Poe2ItemFind.PlayerRarity(stats, critical) + (_hitArrow == Arrows.Covetous && _hitArrowOn == (monster, now) && S(stats, Poe2ItemFind.CannotIncrease) == 0 && S(stats, Poe2ItemFind.BodyOnly) == 0 ? ArrowRarity : 0), m.VarietyId, MapRun?.ItemQuantity ?? 0, MapRun?.ItemRarity ?? 0, S(stats, Poe2ItemFind.GoldFromEnemies),
             MapRun?.MonsterPotency ?? 0, MapRun is null && BossKilledBefore(m.VarietyId));
         // On a map every waystone chance of it, and its boss's own waystone.
-        context = context with { AreaId = _area?.Id, Effectiveness = MonsterEffectiveness(monster) };
+        context = context with { AreaId = _area?.Id, Effectiveness = MonsterEffectiveness(monster), ItemRarity = context.ItemRarity + SpiritRarity(monster) };
         if (MapRun is not { } map) return context;
         return context with
         {
@@ -128,16 +128,19 @@ public sealed partial class InstanceSessionPoe2
         if (Poe2Drops.BossQuestItem(_itemTypes, m.VarietyId, HadQuestItem) is { } quest) drops.Add(quest);
         drops.AddRange(LaterBossQuestItems(m.VarietyId));   // wave 103: Act 2/3's
         drops.AddRange(CarriedQuestItems(monster));
-        var reward = GemReward(m.VarietyId, context.ItemLevel, out var with);
-        if (reward is { } gem) drops.Add(gem.Item);
-        if (with is not null) drops.Add(with);
+        foreach (var message in AcolyteDefeated(m.VarietyId, drops)) yield return message;
+        var rewards = GemRewards(m.VarietyId, context.ItemLevel);
+        drops.AddRange(rewards.Select(r => r.Item));
         var essences = PrisonDrops(monster);
         drops.AddRange(essences.Select(e => e.Item));
         LogDrops(m.VarietyId, context.Rarity.ToString(), context.ItemLevel, drops);
         if (BossCoin(m.Rolled?.Rarity ?? m.Object.Rarity, m.Level) is { } coin) drops.Add(coin);
         if (drops.Count == 0) yield break;
         var at = MonsterCell(monster, now);
-        if (BossTable.Find(m.VarietyId) is not null)
+        bool boss = BossTable.Find(m.VarietyId) is not null;
+        int turn = 0;
+        if (boss) drops = InTurn(drops);
+        if (boss)
             at = Poe2Bosses.LootCell(m.VarietyId, (m.Object.GridX, m.Object.GridY), at, LootPlaces, _walkable, ItemReach);
         var cells = DropCells(at, drops);
         foreach (var (drop, cell) in drops.Zip(cells))
@@ -145,9 +148,9 @@ public sealed partial class InstanceSessionPoe2
             var ground = new WorldItemObjectPoe2(cell.X, cell.Y, drop);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
-            if (reward is { } once && ReferenceEquals(once.Item, drop)) _gemRewards[id] = once.Flag;
+            if (rewards.FirstOrDefault(r => ReferenceEquals(r.Item, drop)).Flag is { } once) _gemRewards[id] = once;
             if (essences.FirstOrDefault(e => ReferenceEquals(e.Item, drop)).Flag is { } essence && !_questFlags.Contains(essence)) _gemRewards[id] = essence;
-            foreach (var made in GroundItemMessage(id, ground)) yield return made;
+            foreach (var made in FallInTurn(id, ground, boss ? turn++ : 0, now)) yield return made;
             if (_itemTypesByHash.GetValueOrDefault(drop.TypeHash) is { } type)
                 foreach (var message in QuestItemDropped(type.Id)) yield return message;
         }
@@ -214,6 +217,7 @@ public sealed partial class InstanceSessionPoe2
         if (_mainInventory.Add(ground.Item, type?.Width ?? 1, type?.Height ?? 1, type?.MaxStack ?? 1) is not { } change)
         {
             yield return InventoryFull();
+            if (FullBagFalls) foreach (var again in FallsAgain(p.Item, ground)) yield return again;
             yield break;
         }
         foreach (var gone in GroundItemGone(p.Item)) yield return gone;

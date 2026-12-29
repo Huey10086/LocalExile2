@@ -15,9 +15,9 @@ namespace GameServer.Core.World;
 /// which the capture does not record (it hooks room lines only) and the generator will give
 /// (<see cref="FromLevel"/>).</item>
 /// <item><b>Scattered by the server</b> (<see cref="Scatter"/>): the kinds are the client's, from the .cht that the master
-/// file of the area's graphs names (<see cref="Table.Areas"/>, Act 1). How many there are is ours, as the unit of that file's numbers is
-/// not known: one chest per <see cref="CellsPerChest"/> and one breakable cluster per <see cref="CellsPerCluster"/> walkable cells, on open ground
-/// away from the arrival and the exits.</item>
+/// file of the area's graphs names (<see cref="Table.Areas"/>, Act 1). How many there are is as recorded on the official server
+/// (<see cref="Seen"/>); in an area without a recording it is ours, as the unit of that file's numbers is not known: one chest per
+/// <see cref="CellsPerChest"/> and one breakable cluster per <see cref="CellsPerCluster"/> walkable cells, on open ground away from the arrival and the exits.</item>
 /// </list>
 /// </summary>
 public static class Poe2Chests
@@ -170,8 +170,44 @@ public static class Poe2Chests
         ["G1_2"] = Woods, ["G1_4"] = Woods, ["G1_5"] = Woods, ["G1_6"] = Woods, ["G1_7"] = Woods,
     };
 
-    /// <summary>Walkable cells per scattered chest and per breakable cluster, and the bounds of the counts (ours).</summary>
+    /// <summary>Walkable cells per scattered chest and per breakable cluster, and the bounds of the counts, in an area that is not in
+    /// <see cref="Seen"/> (ours).</summary>
     public const int CellsPerChest = 100000, CellsPerCluster = 40000, MaximumChests = 8, MaximumClusters = 16;
+
+    /// <summary>A place a room names for a chest (<paramref name="List"/> <see cref="ChestList"/>) or a breakable cluster (<see cref="ClusterList"/>):
+    /// a point without a name in that one of its lists. <paramref name="Room"/> is the room's ground.</summary>
+    public readonly record struct Place(int X, int Y, float Angle, int List, Room Room);
+
+    /// <summary>The lists of a room's points. Recorded on the official server (28 Dec, 1.0.1; the Grimtangle, the Cemetery, the Mausoleum, the
+    /// Tomb of the Consort, Freythorn): the area's chests stand on points of the one, its pots round points of the other.</summary>
+    public const int ChestList = 1, ClusterList = 2;
+
+    /// <summary>What was seen of an area on the official server: <paramref name="Chests"/> and <paramref name="Clusters"/> on <paramref name="Cells"/>
+    /// walkable cells that came into sight; or, <paramref name="ChestPlaces"/> given, on so many of the rooms' places in sight.</summary>
+    public sealed record Sighting(int Chests, int Clusters, int Cells = 0, int ChestPlaces = 0, int ClusterPlaces = 0)
+    {
+        public bool AtPlaces => ChestPlaces > 0;
+    }
+
+    /// <summary>The areas recorded on the official server (27 and 28 Dec, 1.0.1), by WorldAreas Id. Things the level places itself are not
+    /// counted, nor places in a room with an arrival or an exit: none of those held anything. G1_2 (three visits), G1_3, G1_4, G1_5 and G1_13_1
+    /// (two) are sums, the others one visit. G1_4's two are nothing, and 2 chests and 3 clusters: one low density can give both. Not in it is what was not
+    /// recorded: G1_10, G1_14 (its first steps only) and G1_15.</summary>
+    public static readonly IReadOnlyDictionary<string, Sighting> Seen = new Dictionary<string, Sighting>
+    {
+        ["G1_2"] = new(6, 11, 1_867_532),
+        ["G1_3"] = new(2, 0, 309_010),
+        ["G1_4"] = new(2, 3, 1_253_426),
+        ["G1_5"] = new(16, 17, 1_051_003),
+        ["G1_6"] = new(4, 7, ChestPlaces: 18, ClusterPlaces: 19),
+        ["G1_7"] = new(4, 1, ChestPlaces: 7, ClusterPlaces: 4),
+        ["G1_8"] = new(4, 18, ChestPlaces: 18, ClusterPlaces: 40),
+        ["G1_9"] = new(4, 24, ChestPlaces: 11, ClusterPlaces: 31),
+        ["G1_11"] = new(0, 1, 690_300),
+        ["G1_12"] = new(8, 0, ChestPlaces: 8, ClusterPlaces: 10),
+        ["G1_13_1"] = new(2, 3, 1_243_649),
+        ["G1_13_2"] = new(1, 0, 445_650),
+    };
 
     /// <summary>How far a scattered chest stays from the arrival and the exits, and from another one (cells).</summary>
     public const int ClearOfArrival = 40, ClearOfChests = 20;
@@ -182,10 +218,11 @@ public static class Poe2Chests
     /// <summary>Scatters an area's pool over its walkable ground (inside <paramref name="rooms"/> when given): chests and
     /// breakable clusters, clear of <paramref name="clear"/> (the arrival, the exits) and of <paramref name="taken"/>
     /// (the level's own chests, the monsters). A kind that is a wall (Ogham Manor's chests) is left out: the server closes the ground under the
-    /// level's own chests only.</summary>
+    /// level's own chests only. With <paramref name="seen"/> there are as many for the ground as were recorded, and where they stood
+    /// at the rooms' <paramref name="places"/>, as large a share of these.</summary>
     public static List<ChestObjectPoe2> Scatter(Pool pool, Table table, Func<int, int, bool> walkable, int width, int height,
         int walkableCells, IReadOnlyList<(int X, int Y)> clear, Random random, IReadOnlyList<Room>? rooms = null,
-        IReadOnlyList<(int X, int Y)>? taken = null)
+        IReadOnlyList<(int X, int Y)>? taken = null, Sighting? seen = null, IReadOnlyList<Place>? places = null)
     {
         var placed = new List<ChestObjectPoe2>();
         if (width <= 0 || height <= 0) return placed;
@@ -212,27 +249,42 @@ public static class Poe2Chests
             return null;
         }
 
-        int chests = chestTypes.Count == 0 ? 0 : Math.Clamp(walkableCells / CellsPerChest, 1, MaximumChests);
+        static int Share(int of, int part, int whole) => whole <= 0 ? 0 : (int)Math.Round((double)of * part / whole, MidpointRounding.AwayFromZero);
+        // A level without places (none is known) falls back on the numbers of an area that was not recorded.
+        bool atPlaces = seen is { AtPlaces: true } && places is { Count: > 0 };
+        Place[] Filled(int list, int part, int whole)
+        {
+            Place[] free = [.. places!.Where(p => p.List == list && !clear.Any(c => c.X >= p.Room.X && c.X < p.Room.X + p.Room.Width && c.Y >= p.Room.Y && c.Y < p.Room.Y + p.Room.Height))];
+            random.Shuffle(free);
+            return free[..Math.Min(free.Length, Share(free.Length, part, whole))];
+        }
+        Place[] chestPlaces = atPlaces ? Filled(ChestList, seen!.Chests, seen.ChestPlaces) : [], clusterPlaces = atPlaces ? Filled(ClusterList, seen!.Clusters, seen.ClusterPlaces) : [];
+        bool byGround = seen is { AtPlaces: false };
+
+        int chests = chestTypes.Count == 0 ? 0 : atPlaces ? chestPlaces.Length : byGround ? Share(walkableCells, seen!.Chests, seen.Cells)
+            : Math.Clamp(walkableCells / CellsPerChest, 1, MaximumChests);
         for (int i = 0; i < chests; i++)
         {
-            if (Spot(2, ClearOfChests) is not { } c) break;
+            if ((atPlaces ? (chestPlaces[i].X, chestPlaces[i].Y) : Spot(2, ClearOfChests)) is not { } c) break;
             var type = Pick(chestTypes, random);
             if (random.Next(100) < MagicTwinPercent && table.Types.GetValueOrDefault(type.Id + "MagicAndRare") is { } twin && Writable(twin)
                 && !pool.Chests.Contains(twin.Id))
                 type = twin;
-            placed.Add(Of(type, c.X, c.Y, (float)(random.NextDouble() * Math.Tau), rarity: RarityOf(type, random)));
+            placed.Add(Of(type, c.X, c.Y, atPlaces ? chestPlaces[i].Angle : (float)(random.NextDouble() * Math.Tau), rarity: RarityOf(type, random)));
             others.Add(c);
         }
-        int count = clusters.Count == 0 ? 0 : Math.Clamp(walkableCells / CellsPerCluster, 1, MaximumClusters);
+        int count = clusters.Count == 0 ? 0 : atPlaces ? clusterPlaces.Length : byGround ? Share(walkableCells, seen!.Clusters, seen.Cells)
+            : Math.Clamp(walkableCells / CellsPerCluster, 1, MaximumClusters);
         for (int i = 0; i < count; i++)
         {
             var cluster = Pick(clusters, random);
             // A member left out loses its weight.
             var members = Weighted(cluster.Chests, cluster.Weights, Loose);
-            if (members.Count == 0 || Spot(2, ClearOfChests) is not { } c) continue;
+            if (members.Count == 0 || (atPlaces ? (clusterPlaces[i].X, clusterPlaces[i].Y) : Spot(2, ClearOfChests)) is not { } c) continue;
             others.Add(c);
             int n = random.Next(Math.Max(1, cluster.Min), Math.Max(cluster.Min, cluster.Max) + 1);
-            int spread = Math.Clamp(cluster.Spread / 2, 2, 8);
+            // Round a room's place they lie as far off as the row's spread (recorded in the Mausoleum and the Tomb of the Consort).
+            int spread = atPlaces ? Math.Clamp(cluster.Spread, 2, 14) : Math.Clamp(cluster.Spread / 2, 2, 8);
             for (int m = 0, tries = 0; m < n && tries < n * 30; tries++)
             {
                 var at = (X: c.X + random.Next(-spread, spread + 1), Y: c.Y + random.Next(-spread, spread + 1));
@@ -275,12 +327,13 @@ public static class Poe2Chests
     /// generator's room and tile objects (with its rooms) later.</summary>
     public static List<ChestObjectPoe2> InArea(string areaId, IReadOnlyList<Poe2Areas.PlacedObject> objects, Table table,
         Func<int, int, bool>? walkable, int width, int height, int walkableCells, IReadOnlyList<(int X, int Y)> clear, Random random,
-        IReadOnlyList<Room>? rooms = null, IReadOnlyList<(int X, int Y)>? taken = null, List<string>? notes = null, bool scatter = true)
+        IReadOnlyList<Room>? rooms = null, IReadOnlyList<(int X, int Y)>? taken = null, List<string>? notes = null, bool scatter = true,
+        IReadOnlyList<Place>? places = null)
     {
         var chests = FromLevel(objects, table, random, notes);
         if (scatter && walkable is not null && (table.Areas ?? Pools).TryGetValue(areaId, out var pool))
             chests.AddRange(Scatter(pool, table, walkable, width, height, walkableCells, clear, random, rooms,
-                [.. taken ?? [], .. chests.Select(c => (c.GridX, c.GridY))]));
+                [.. taken ?? [], .. chests.Select(c => (c.GridX, c.GridY))], Seen.GetValueOrDefault(areaId), places));
         return chests;
     }
 }

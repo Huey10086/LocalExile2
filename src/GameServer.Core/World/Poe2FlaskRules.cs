@@ -20,7 +20,7 @@ namespace GameServer.Core.World;
 /// local and global duration and quality.</item>
 /// </list>
 /// </summary>
-public static class Poe2FlaskRules
+public static partial class Poe2FlaskRules
 {
     /// <summary>Metadata/Monsters/Monster.ot <c>monster_base_flask_charges_percent_of_monster_power = 50</c>.</summary>
     public const int BaseFlaskChargePercentOfPower = 50;
@@ -87,13 +87,21 @@ public static class Poe2FlaskRules
         return Math.Max(0, 1 + increased / 100.0) * Math.Max(0, more);
     }
 
+    public const string AnyFlask = "generate_x_charges_for_any_flask_per_minute";
+
+    /// <summary>"Charges for any Flask" go to one flask at a time: once a second, with a chance of a sixtieth of the number, one charge to
+    /// a flask drawn from all, lost on a full one. Recorded on the official server, 28 Dec, 1.0.1 (a belt of 18: 69 charges in 369 seconds
+    /// of a flask, whole ones about 1.03 s apart; the full rate for each would be 110, one shared evenly 55). The rule that draws is ours.
+    /// <c>Game_POE2_ANY_FLASK_ONE=0</c>: the full rate for every flask, as until then.</summary>
+    public static bool AnyFlaskOne { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ANY_FLASK_ONE") != "0";
+
     /// <summary>The charges a flask or charm generates per minute: the item's <c>local_flask_gain_X_charges_every_minute</c>
     /// and the player's <c>generate_x_charges_for_{life_flasks,mana_flasks,life_and_mana_flasks,charms,any_flask}_per_minute</c>.</summary>
     public static int ChargesPerMinute(Kind kind, IReadOnlyDictionary<string, int>? local, IReadOnlyDictionary<string, int>? player) =>
         Get(local, "local_flask_gain_X_charges_every_minute") + kind switch
         {
-            Kind.Life => Get(player, "generate_x_charges_for_life_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
-            Kind.Mana => Get(player, "generate_x_charges_for_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
+            Kind.Life => Get(player, "generate_x_charges_for_life_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + (AnyFlaskOne ? 0 : Get(player, AnyFlask)),
+            Kind.Mana => Get(player, "generate_x_charges_for_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + (AnyFlaskOne ? 0 : Get(player, AnyFlask)),
             _ => Get(player, "generate_x_charges_for_charms_per_minute"),
         };
 

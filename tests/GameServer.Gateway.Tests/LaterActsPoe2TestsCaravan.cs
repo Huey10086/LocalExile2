@@ -187,7 +187,7 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         Assert.Null(caravan.Session.LeavingTo);   // nothing on the ramp takes the player away
         Assert.Equal(open ? Reveal : down.Last(c => c.Y == 340), at);
         Assert.Equal(!open, caravan.Session.QuestBlocked(Side.X, Side.Y));
-        Assert.Equal(open && Poe2Build.Is100, RampLowered(caravan.Entry));   // 0.5.5's message was not read
+        Assert.Equal(open, RampLowered(caravan.Entry));   // 0.5.5's message was not read
     }
 
     // The scene of the 0x1e sent for an area: on 1.0 the client lowers the ramp by it on entering (seen live), and by the
@@ -198,7 +198,7 @@ public class LaterActsPoe2TestsCaravan : IDisposable
     [MemberData(nameof(Times))]
     public void The_town_is_entered_in_the_reveals_scene_only_while_the_side_ramp_is_open(string[] flags, bool open)
     {
-        Assert.Equal(open && Poe2Build.Is100 ? 13 : 0, SceneOf("G2_town", flags));
+        Assert.Equal(open ? 13 : 0, SceneOf("G2_town", flags));
         // Any other area, and its own seed, instance and hash, are what they were.
         Assert.Equal(new AreaInstancePoe2(5, Hash("G2_1"), 1, 0), Program.Poe2AreaInstance(Hash("G2_1"), 1, 5, flags, _types));
         Assert.Equal(new AreaInstancePoe2(5, Hash("G1_town"), 1, 0), Program.Poe2AreaInstance(Hash("G1_town"), 1, 5, flags, _types));
@@ -214,8 +214,7 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         var entry = Enter("G2_1", [Slain]).Entry.ToList();
         int scene = entry.FindIndex(m => m.SequenceEqual(InstanceProtocolPoe2.TownScene(13)));
         int player = entry.FindIndex(m => (m[0] << 8 | m[1]) == InstanceProtocolPoe2.CreateObjectId);
-        if (Poe2Build.Is100) Assert.InRange(scene, 0, player - 1);
-        else Assert.Equal(-1, scene);
+        Assert.InRange(scene, 0, player - 1);
 
         // S→C 0x2f7: u16 id, the object header (u32 entity, u32, u8, u16), u32 type.
         string[] Sent(IEnumerable<byte[]> messages) => [.. from m in messages

@@ -43,9 +43,11 @@ public static class InstanceGealPoe2
     /// 0xe (a string) have readers too (tables <c>0x1434fc7a0</c>, <c>0x1434f2a70</c>) and are not written here.</summary>
     public readonly record struct Value(byte Type, IReadOnlyList<uint>? Objects, int Integer)
     {
-        public const byte ObjectType = 1, IntegerType = 0xb;
+        public const byte ObjectType = 1, IntegerType = 0xb, NumberType = 0xc;
         public static Value Object(params uint[] ids) => new(ObjectType, ids, 0);
         public static Value Int(int v) => new(IntegerType, null, v);
+        /// <summary>A float (type 0xc, count × f32 little-endian), as recorded on the official server: <c>forward_loop_anim_speed</c> of the Devourer's bodies.</summary>
+        public static Value Number(float v) => new(NumberType, null, BitConverter.SingleToInt32Bits(v));
     }
 
     /// <summary>World-group id of <see cref="CallFunction"/> (below 0x2f1: the wire id is the code's).</summary>
@@ -156,17 +158,23 @@ public static class InstanceGealPoe2
                     blob.AddRange(four.ToArray());
                 }
             }
-            else if (value.Type == Value.IntegerType)
+            else if (value.Type is Value.IntegerType or Value.NumberType)
             {
                 blob.Add(1);
-                blob.Add(Value.IntegerType);
+                blob.Add(value.Type);
                 BinaryPrimitives.WriteInt32LittleEndian(four, value.Integer);
                 blob.AddRange(four.ToArray());
             }
             else throw new ArgumentException($"GEAL value type {value.Type} is not written", nameof(variables));
         }
+        return SetVariablesRaw(objectId, blob.ToArray());
+    }
+
+    /// <summary>S→C 0x2fe with its data as given (a variable whose name is not known, only its hash).</summary>
+    public static byte[] SetVariablesRaw(uint objectId, byte[] data)
+    {
         var w = new LoginWriter().U16(SetVariablesId).U32(objectId).U32(0).U8(0).U16(0);
-        InstanceProtocol.CompactUInt(w, (uint)blob.Count);
-        return w.Bytes(blob.ToArray()).ToArray();
+        InstanceProtocol.CompactUInt(w, (uint)data.Length);
+        return w.Bytes(data).ToArray();
     }
 }

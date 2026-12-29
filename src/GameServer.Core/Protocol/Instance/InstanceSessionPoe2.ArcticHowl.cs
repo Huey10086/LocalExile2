@@ -29,6 +29,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The cold the allies' attacks add, until when.
     private (int Minimum, int Maximum, double Until) _allyCold;
+    private int _allyFreeze;     // "Buff grants Allies {0}% increased Freeze buildup" (arctic_howl.csd; the gem's quality), as long as the cold
 
     /// <summary>Whether the i-th monster is primed for freeze (KeywordPopups PrimedFreeze: its buildup past its rarity's share).</summary>
     public bool MonsterPrimedForFreeze(int i, double now)
@@ -59,7 +60,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in FreezeNow(i, skillId, now)) yield return m;
     }
 
-    private IEnumerable<byte[]> FreezeNow(int i, uint skillId, double now)
+    internal IEnumerable<byte[]> FreezeNow(int i, uint skillId, double now)
     {
         if (!MonsterTargetable(i, now) || ConsumedLately(i, "frozen", now)) yield break;
         _freezeBars.Remove(i);
@@ -68,6 +69,8 @@ public sealed partial class InstanceSessionPoe2
         double frozen = FreezeLasts(skillId, i, now);
         SpellFreeze(i, now + frozen);
         foreach (var m in ApplyBuff(MonsterId(i), "frozen", frozen, now, skillId)) yield return m;
+        foreach (var m in CombatFrenzyCharge(now)) yield return m;
+        GainEnergy(EnergyOnFreeze, PowerOf(i), skillId, i, now);
         foreach (var m in AfterInflicted(skillId, GemModifiers(skillId), i, ignited: false, froze: true, false, false, now)) yield return m;
     }
 
@@ -95,9 +98,12 @@ public sealed partial class InstanceSessionPoe2
                 PushMonster(i, angle, percent, now);
                 KnockedBack(i, skillId, now);
             }
+            int before = _monsterLife[i];
+            var was = LookBefore(i, now);
             sent.AddRange(HitWith(ElementsOf(rolled, Poe2SkillKinds.Element.Cold), null, () => DamageMonster(i, rolled.Sum(r => r.Amount), now)));
+            TraceKindHit(i, gem.Effect.Id, from, rolled, before, now);
             if (!MonsterTargetable(i, now)) continue;   // killed, or a boss that it beat
-            sent.AddRange(WarcryHit(skillId, i, now));
+            sent.AddRange(WarcryHit(skillId, i, was, rolled, now));
             sent.AddRange(ApplyHitAilments(skillId, id => stats?.Stats.GetValueOrDefault(id) ?? 0, flag => stats?.Flags.Contains(flag) == true,
                 new SkillModifiers(), i, rolled, now, attack: false));
             if (stats?.Flags.Contains("has_freeze_cull") == true) sent.AddRange(FreezePrimed(i, skillId, now));
@@ -106,13 +112,14 @@ public sealed partial class InstanceSessionPoe2
         return (sent, empowers);
     }
 
-    private IEnumerable<byte[]> HowlEmpowers(Poe2Gems.Combat c, double now)
+    private IEnumerable<byte[]> HowlEmpowers(Poe2Gems.Gem gem, Poe2Gems.Combat c, double now)
     {
         int Level(string id) => c.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats?.GetValueOrDefault(id) ?? 0;
         _empowerCold = (Level("wolf_warcry_empowered_attack_cold_damage_min_per_5_power_up_to_cap"), Level("wolf_warcry_empowered_attack_cold_damage_max_per_5_power_up_to_cap"));
         _empowerChillsSeconds = c.Stat("base_secondary_skill_effect_duration") / 1000.0;
         double seconds = c.Stat("base_skill_effect_duration") / 1000.0;
         _allyCold = (Level("wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap"), Level("wolf_warcry_buff_cold_damage_max_per_5_power_up_to_cap"), now + seconds);
+        _allyFreeze = gem.Effect.Own(c, 0, "wolf_warcry_buff_freeze_buildup_+%") ?? 0;
         foreach (var minion in _minions) foreach (var m in ShowBuff(minion.Id, WolfWarcryBuff, seconds, now)) yield return m;
     }
 
@@ -126,7 +133,11 @@ public sealed partial class InstanceSessionPoe2
     {
         if (now >= _allyCold.Until || _allyCold.Maximum <= 0 || m.Monster.Attack?.Projectile is not null || !MonsterAlive(i)) yield break;
         int cold = _random.Next(_allyCold.Minimum, Math.Max(_allyCold.Minimum, _allyCold.Maximum) + 1);
-        foreach (var msg in HitWith(Poe2SkillKinds.Element.Cold, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(cold * MinionDamageMore(m, now), MidpointRounding.AwayFromZero)), now)))
-            yield return msg;
+        int dealt = Math.Max(1, (int)Math.Round(cold * MinionDamageMore(m, now), MidpointRounding.AwayFromZero));
+        int before = _monsterLife[i];
+        foreach (var msg in HitWith(Poe2SkillKinds.Element.Cold, m, () => DamageMonster(i, dealt, now))) yield return msg;
+        TraceParts(i, DamagePoe2.Of(DamageType.Cold, dealt), false);
+        TraceMinionHit(m, i, before, now);
+        if (MonsterTargetable(i, now)) foreach (var msg in AllyChillsAndFreezes(m, i, dealt, dealt, now)) yield return msg;
     }
 }

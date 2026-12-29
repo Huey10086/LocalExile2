@@ -61,9 +61,11 @@ public static class InstanceBuffsPoe2
     /// </summary>
     public static byte[] AddBuff(uint objectId, ushort instance, ushort row, uint sourceId = 0, ushort sourceSkill = 0,
         float? seconds = null, ushort? stacks = null, uint? skillId = null, ushort? visual = null, float? rate = null,
-        IReadOnlyList<int>? values = null, ushort? extra = null, IReadOnlyList<uint>? data = null, ushort action = 0)
+        IReadOnlyList<int>? values = null, ushort? extra = null, IReadOnlyList<uint>? data = null, ushort action = 0,
+        (uint Kind, uint Value)? aura = null)
     {
         var flags = BuffFlags.None;
+        if (aura is not null) flags |= BuffFlags.AuraSource;
         if (seconds is not null) flags |= BuffFlags.Duration;
         if (rate is not null) flags |= BuffFlags.Rate;
         if (stacks is not null) flags |= BuffFlags.Stacks;
@@ -71,8 +73,9 @@ public static class InstanceBuffsPoe2
         if (visual is not null) flags |= BuffFlags.Visual;
         var w = new LoginWriter().U16(AddBuffId).U32(objectId).U32(0).U8(0).U16(0)
             .U16(instance).U16(row).U32(sourceId).U16(sourceSkill)
-            .Bytes(new byte[Poe2Build.Is100 ? 2 : 0])   // 1.0.0 (wire 0x200, reader 0x14246e1d0): a u16 (+0x68) before the flags
+            .Bytes(new byte[2])   // 1.0.0 (wire 0x200, reader 0x14246e1d0): a u16 (+0x68) before the flags
             .U16((ushort)flags);
+        if (aura is { } from) { InstanceProtocol.CompactUInt(w, from.Kind); w.U32(from.Value).U8(0).U16(0); }
         if (seconds is { } s) w.U32(BitConverter.SingleToUInt32Bits(s));
         if (rate is { } r) w.U32(BitConverter.SingleToUInt32Bits(r));
         if (stacks is { } n) w.U16(n);

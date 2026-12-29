@@ -21,8 +21,9 @@ public class DirectionWalkTests
         var walk = new DirectionWalk(200, 200, speed: 37);
 
         Assert.Equal((200, 200), walk.Turn(180, 0, now: 1));
-        // Live 2026-11-03: about 3.7 cells per 100 ms along an axis, from the centre of the cell (200.5 + 3.7).
-        Assert.Equal((204, 200), walk.Cell(1.1));
+        // Live 2026-11-03: about 3.7 cells per 100 ms along an axis, from the centre of the cell; the fourth's middle is not reached
+        // (official server, 28 Dec, 1.0.1: DirectionWalk.CellAtMiddle).
+        Assert.Equal((203, 200), walk.Cell(1.1));
         Assert.Equal((237, 200), walk.Cell(2));
     }
 

@@ -125,9 +125,7 @@ public static class AttacksPoe2
     /// (additional_weapon_base_attack_time_ms, 0x14229f16b, in main_hand_total_base_attack_duration_ms 0x1427110c0) before the
     /// speed; until 0.5.5 it was total_attack_time_+_ms, added after the speed (vt+0x730).
     /// </summary>
-    public static double AttackSeconds(int baseMs, Poe2Gems.Combat? combat) => Poe2Build.Is100
-        ? Poe2AttackTime.Seconds(WithAddedTime(baseMs, combat), SpeedPercent(combat))
-        : Poe2AttackTime.Seconds(baseMs, SpeedPercent(combat), combat?.AddedAttackMs ?? 0);
+    public static double AttackSeconds(int baseMs, Poe2Gems.Combat? combat) => Poe2AttackTime.Seconds(WithAddedTime(baseMs, combat), SpeedPercent(combat));
 
     /// <summary>A hand's total base attack duration in 1.0: its weapon's time (0: the client's own 1.0 s) and the gem's added.</summary>
     public static int WithAddedTime(int baseMs, Poe2Gems.Combat? combat) =>

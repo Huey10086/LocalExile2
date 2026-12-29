@@ -93,7 +93,7 @@ public sealed partial class Poe2InventorySavesTestsOverlap : SharedState
         _sockets.Add(peer);
         InstanceDirectory.LoginLink? link = null;
         var session = new LoginServerSession(_accounts) { Assign = s => _directory.AssignStart(s, link!) };
-        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
         session.Handle(new AccountLogin(2, account, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
             new byte[32], false, false, 0x40, 0));
         return session.Handle(new PlayPoe2(0, [new(character, 0)]));
@@ -1014,7 +1014,7 @@ public sealed partial class Poe2InventorySavesTestsOverlap : SharedState
         { OnGemsWithItems = client.Saves.GemsWithNextItems };
         session.Handle(AreaGenerated, 0);
         uint material = session.MainInventory.Single().Id;
-        string more = Poe2Build.Is100 ? new string('0', 28) : "";
+        string more = new string('0', 28);
         Assert.NotEmpty(session.Handle(Hex(upgrade ? $"006000{Bag:X8}{material:X8}{63:X8}{session.SkillSlots.Single(s => s.Item.TypeHash == Granted.Hash).Id:X8}FF"
             : $"005F00{Granted.Hash:X8}{Bag:X8}{material:X8}{more}"), 1));
         Assert.Equal(answer == Answer.Saved, await client.Saves.Drain());

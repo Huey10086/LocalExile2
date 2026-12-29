@@ -230,58 +230,85 @@ public sealed partial class InstanceSessionPoe2
     // the body's, round the bodies of the player and the minions where the estimates have them at `t`
     // (with MonsterBodiesEnabled also the other living monsters', the walk cut where it steps into one of them).
     private Func<double, (int X, int Y), (int X, int Y), IReadOnlyList<(int X, int Y)>> ClientPathOf(int i, Poe2Pathfinder.Area area) =>
-        (t, from, aim) =>
+        (t, from, aim) => ClientWay(i, area, t, from, aim);
+
+    // The same up to the first place within `range` of the aim, from the place in its cell where it walks (`within`).
+    private IReadOnlyList<(int X, int Y)> ClientWay(int i, Poe2Pathfinder.Area area, double t, (int X, int Y) from, (int X, int Y) aim,
+        Poe2Pathfinder.Range range = default, (double X, double Y)? within = null)
         {
             // Walls ask only its object size, bodies the larger of the two (as for the player: 0 and 4).
             int size = MonsterBody(i).Size, walls = MonsterBody(i).ObjectSize;
-            var bodies = BodiesRound(i, t);
+            var bodies = BodiesRound(i, t, Interlocked.Exchange(ref _spareBodies, null) ?? []);
             // Without the way out (MonsterWayOut) a body it already stands in is left out until they are apart again: inside it no step is
             // free, so the estimate would stand for good.
             if (!MonsterWayOut) bodies.RemoveAll(b => Poe2Bodies.Blocks(from, size, b));
             foreach (var m in _minions)
                 if (BodyOf(m.Monster.Variety).Size is var ms && ms + 1 > area.LargestBody) area.LargestBody = ms + 1;
+            // A start the client's older search calls blocked (0x1421bd45e): too narrow for the mover, or inside a body. With a way to walk, the client lets it out.
+            bool blocked = MonsterWayOut && (from.X < 0 || from.Y < 0 || from.X >= area.Width || from.Y >= area.Height || area.Walk(from.X, from.Y) <= walls
+                || Poe2Bodies.Blocked(from, size, bodies));
+            if (HemmedInUnsearched && !blocked && MonsterBodiesEnabled && HemmedIn(area, from, walls, size, bodies)) { _spareBodies = bodies; return [from]; }
             // A unique monster's older search may take 1000 expansions (ObjectMagicProperties rarity 3), another's 100.
             int limit = _monsters[i].Object.Rarity == MonsterRarity.Unique ? 1000 : 100;
             var path = Poe2Pathfinder.Find(area, from, aim, walls, size, bodies, monster: true,
-                fallback: (a, s, g, sz, bs, b, coarse) => Poe2Pathfinder.Older(a, s, g, sz, bs, b, coarse, limit));
-            // A start the client's older search calls blocked (0x1421bd45e): too narrow for the mover, or inside a body. With a
-            // way to walk, the client lets it out. A re-path due since the last tick can begin on a cell that KeepOff has not
-            // asked yet: the client asks every cell before it searches again, so a start inside a body there is no way out.
+                fallback: (a, s, g, sz, bs, b, coarse) => Poe2Pathfinder.Older(a, s, g, sz, bs, b, coarse, limit, range), within: within, range: range);
+            // A re-path due since the last tick can begin on a cell that KeepOff has not asked yet: the client asks every cell before it searches again, so
+            // a start inside a body there is no way out.
             var walk = _monsterStates[i].Walk;
-            bool blocked = MonsterWayOut && (from.X < 0 || from.Y < 0 || from.X >= area.Width || from.Y >= area.Height || area.Walk(from.X, from.Y) <= walls
-                || Poe2Bodies.Blocked(from, size, bodies));
             if (blocked && path.Waypoints.Count > 0 && walk.LetInto == from) walk.WayOut = true;
             var walked = MonsterBodiesEnabled ? Poe2Bodies.WalkUntilBlocked(path.Waypoints, size, bodies, walk.WayOut) : path.Waypoints;
+            _spareBodies = bodies;
             var end = walked.Count > 0 ? walked[^1] : from;
             MonsterTrace?.Invoke(FormattableString.Invariant(
                 $"path {MonsterId(i)} from {from.X},{from.Y} to {aim.X},{aim.Y} end {end.X},{end.Y} n {path.Waypoints.Count} reached {(path.Reached ? 1 : 0)}{(path.Fallback ? " older" : "")}{(ReferenceEquals(walked, path.Waypoints) ? "" : " blocked")}"));
             return walked;
-        };
+        }
+
+    /// <summary>Whether one that can enter none of the cells beside its own goes without a search (it ends where it stands, whatever way is found; tests compare with "false").</summary>
+    internal static bool HemmedInUnsearched { get; set; } = true;
+
+    private static bool HemmedIn(Poe2Pathfinder.Area area, (int X, int Y) from, int walls, int size, List<Poe2Pathfinder.Body> bodies)
+    {
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                var (x, y) = (from.X + dx, from.Y + dy);
+                if (x >= 0 && y >= 0 && x < area.Width && y < area.Height && area.Walk(x, y) > walls && !Poe2Bodies.Blocked((x, y), size, bodies)) return false;
+            }
+        return true;
+    }
 
     /// <summary>Whether a monster whose walk begins inside another's body walks out through bodies as the client's does
-    /// (<see cref="Poe2Bodies.WalkUntilBlocked"/>, wayOut; env <c>Game_POE2_MONSTER_WAY_OUT=1</c>). Off: the lab's film of 2026-12-26 does
-    /// not show yet that client and server stay closer together with it.</summary>
-    public bool MonsterWayOut { get; init; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_WAY_OUT") == "1";
+    /// (<see cref="Poe2Bodies.WalkUntilBlocked"/>, wayOut; env <c>Game_POE2_MONSTER_WAY_OUT</c>, on unless "0": the search leaves that body out, leads through it,
+    /// and the step is refused in every frame).</summary>
+    public bool MonsterWayOut { get; init; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_WAY_OUT") != "0";
 
     // The walking monsters' steps since the last tick, each asked against the bodies where they are now, as the client's walk asks
     // every cell it enters (MonsterWalk.KeepOff).
     private void KeepMonstersApart(double now)
     {
         if (!MonsterBodiesEnabled) return;
+        var spare = new List<Poe2Pathfinder.Body>(_monsters.Count);
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_monsterLife[i] <= 0 || WaitingToEmerge(i)) continue;
+            if (_monsterLife[i] <= 0 || IsAway(i) || WaitingToEmerge(i)) continue;
             List<Poe2Pathfinder.Body>? bodies = null;
             int size = MonsterBody(i).Size, k = i;
             var walk = _monsterStates[i].Walk;
-            if (MonsterWayOut) walk.KeepOff(now, cell => Poe2Bodies.Blocked(cell, size, bodies ??= BodiesRound(k, now)));
+            // (A shove without room refuses the step as a body does, and the way out lets both through: 1.0.1 0x142103880.)
+            if (MonsterWayOut) walk.KeepOff(now, (leaves, enters) => Poe2Bodies.Blocked(enters, size, bodies ??= BodiesRound(k, now, spare)) || !ShovesPast(k, leaves, enters, now));
             // Out of a body it already stands in, a step that does not lead nearer is free.
             else walk.KeepOff(now, (leaves, enters) =>
             {
-                foreach (var b in bodies ??= BodiesRound(k, now))
+                foreach (var b in bodies ??= BodiesRound(k, now, spare))
                 {
                     if (!Poe2Bodies.Blocks(enters, size, b)) continue;
-                    if (!Poe2Bodies.Blocks(leaves, size, b) || Squared(enters, b) < Squared(leaves, b)) return true;
+                    if (!Poe2Bodies.Blocks(leaves, size, b) || Squared(enters, b) < Squared(leaves, b))
+                    {
+                        MonsterTrace?.Invoke(FormattableString.Invariant($"refused {MonsterId(k)} from {leaves.X},{leaves.Y} into {enters.X},{enters.Y} by {b.X},{b.Y} size {b.Size} own {size} inside {(Poe2Bodies.Blocks(leaves, size, b) ? 1 : 0)}"));
+                        return true;
+                    }
                 }
                 return !ShovesPast(k, leaves, enters, now);
             });
@@ -291,9 +318,12 @@ public sealed partial class InstanceSessionPoe2
 
     // The bodies in the i-th monster's way at `t`: the player's, the checkpoints', the minions' and (with MonsterBodiesEnabled) the other living
     // monsters'.
-    private List<Poe2Pathfinder.Body> BodiesRound(int i, double t)
+    // `into`: a list of the caller's own that is used again; what was in it goes.
+    private List<Poe2Pathfinder.Body> BodiesRound(int i, double t, List<Poe2Pathfinder.Body>? into = null)
     {
-        var bodies = new List<Poe2Pathfinder.Body>(_minions.Count + 1 + (MonsterBodiesEnabled ? _monsters.Count : 0));
+        into?.Clear();
+        if (_hidden.Contains(i)) return into ?? [];
+        var bodies = into ?? new List<Poe2Pathfinder.Body>(_minions.Count + 1 + (MonsterBodiesEnabled ? _monsters.Count : 0));
         if (_playerLife > 0 && !ShovesPlayer(i, t))
         {
             // Only looked at: a projectile asks where a monster will be, and that must not walk the player there already.
@@ -312,6 +342,9 @@ public sealed partial class InstanceSessionPoe2
             }
         return bodies;
     }
+
+    // The list of the last search for a way (ClientWay), used again by the next; a search takes it out for as long as it runs.
+    private List<Poe2Pathfinder.Body>? _spareBodies;
 
     private (double At, Poe2Pathfinder.Body[] Bodies) _standsAt = (double.NaN, []);
 

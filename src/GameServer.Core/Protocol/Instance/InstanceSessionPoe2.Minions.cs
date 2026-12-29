@@ -82,9 +82,12 @@ public sealed partial class InstanceSessionPoe2
         public int NarrowSteps;                 // as a monster's (InstanceSessionPoe2.MonsterSync.cs)
         public double LegAsked = double.NaN;    // the end of the leg after which it was asked for the next one (InstanceSessionPoe2.ChaseLegs.cs)
         public ushort Sequence;   // of a djinn's action whose contact it is
+        public readonly World.EvasionEntropy Evasion = new();   // of attacks on it, and whether it evaded the last (InstanceSessionPoe2.Allies.cs)
+        public bool Evaded;
         public double? Hit;
         public int HitTarget = -1, Target = -1, Life;
         public bool Following;
+        public double StolenGuardUntil, StolenHealUntil, StolenHealPerSecond;   // InstanceSessionPoe2.StolenEffects.cs
         public ((int X, int Y) Cell, (int X, int Y) Goal, double Since, double Checked)? Blocked;
         public bool Held, Ridden;   // being mounted or ridden; ridden (InstanceSessionPoe2.RhoaRide.cs)
         // The skill that summoned it (its limit counts per skill), and the wave 64 kinds (InstanceSessionPoe2.MinionSkills.cs):
@@ -114,8 +117,10 @@ public sealed partial class InstanceSessionPoe2
         public double TotemRadius, TotemRange;
         // Every totem has a radius of its own; Izaro's Prototype has no range, as it attacks nothing.
         public bool IsTotem => TotemRadius > 0;
+        // Tawhoa's Overgrowth (InstanceSessionPoe2.TotemNodes.cs).
+        public bool Overgrown;
         // The slam's radius before its supports, and the share of it a splinter has (InstanceSessionPoe2.LineageTotems.cs).
-        public double PlacedRadius, PlacedShare = 1;
+        public double PlacedRadius, PlacedShare = 1, PlacedDeals = 1;
         // Splinter Totem: how often it has splintered, how often it still can, its actions and when it does (InstanceSessionPoe2.TotemSplinters.cs).
         public int Splintered, Splinters, Actions;
         public double SplintersAt = double.PositiveInfinity;
@@ -159,6 +164,7 @@ public sealed partial class InstanceSessionPoe2
         public int ShieldTold;
         public (uint Key, int Value)[] Told = [];
         public (int Move, int Action)? SpeedTold;   // InstanceSessionPoe2.SpeedTold.cs
+        public bool LastCast;
         public int Guard, CastsLeft;   // InstanceSessionPoe2.WardSkills.cs, as the next line
         public int ColdGain;           // Bhatair's Vengeance, percent
         public double ColdGainUntil = double.NegativeInfinity;
@@ -215,7 +221,7 @@ public sealed partial class InstanceSessionPoe2
 
     private Poe2Monster? _minionType;
     private readonly Func<byte, Poe2Monster?>? _minionAt;
-    private readonly List<Minion> _minions = [];
+    internal readonly List<Minion> _minions = [];
     private readonly HashSet<int> _usedCorpses = [];
     private readonly List<PendingRaise> _raises = [];
     private readonly List<(double At, uint Id)> _removals = [];
@@ -225,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<(uint Id, (int X, int Y) Cell, bool Reviving, uint SkillId, int Pushiness)> _minionCorpses = [];
 
     // KeywordPopups Corpse: "Corpses of Unique monsters cannot be destroyed or consumed".
-    private bool UsableCorpse(int i) => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique;
+    private bool UsableCorpse(int i) => _monsterLife[i] <= 0 && !IsAway(i) && !_usedCorpses.Contains(i) && _monsters[i].Object is { Rarity: not MonsterRarity.Unique, CorpseUnusable: false };
 
     public const int MinionCorpseLimit = 10;
 
@@ -313,8 +319,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (!MonsterAlive(i)) continue;
             var p = MonsterPosition(i, now);
-            double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy), body = BodyRadius(_monsters[i].Variety) + SpellSlack;
-            if (d > range + body - SpellSlack) continue;      // the range has the slack
+            double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy), body = AreaSlackOn ? BodyRadius(_monsters[i].Variety) + SpellSlack : MonsterBody(i).TargetingSize;
+            if (d > range + body - SpellSlack) continue;      // the range has the slack, when there is one
             double off = Math.Abs(Math.IEEERemainder(Math.Atan2(dy, dx) - towards, Math.Tau)) * 180 / Math.PI;
             if (d > body && aim != (0, 0) && off > halfAngle + Math.Asin(body / d) * 180 / Math.PI) continue;
             found.Add((i, d));
@@ -350,7 +356,7 @@ public sealed partial class InstanceSessionPoe2
         _detonations.RemoveAll(d => d.Release > now);
     }
 
-    private static (int X, int Y) MinionCell(Minion m, double now) => m.Walk.Cell(now);
+    internal static (int X, int Y) MinionCell(Minion m, double now) => m.Walk.Cell(now);
 
     // The player was put somewhere else in the area (stairs, a checkpoint's travel, the Escape menu's respawn).
     internal bool _minionsLeftBehind;
@@ -389,7 +395,7 @@ public sealed partial class InstanceSessionPoe2
     // after each fight, up to 170 cells late (live 2026-12-29). As a pet left behind (PetTeleport, the same distance), when it does
     // nothing and has no enemy nearer to it than to the player; one that was sent at an enemy (Focus) stays at it.
     private bool OutrunByPlayer(Minion m, (int X, int Y) at, (int X, int Y) player, double now) =>
-        now >= m.FreeAt && m.Hit is null && m.Focus < 0 && m.TotemRadius <= 0 && m.Bolts is null && Distance(at, player) >= PetTeleport
+        now >= m.FreeAt && m.Hit is null && m.Focus < 0 && m.TotemRadius <= 0 && m.Bolts is null && !IsSquad(m) && Distance(at, player) >= PetTeleport
         && !(m.Target >= 0 && MonsterTargetable(m.Target, now) && MonsterCell(m.Target, now) is var enemy && Distance(at, enemy) < Distance(player, enemy));
 
     private IEnumerable<byte[]> MinionTick(double now)
@@ -424,7 +430,7 @@ public sealed partial class InstanceSessionPoe2
         for (int k = 0; k < _minions.Count; k++)
         {
             var m = _minions[k];
-            bool expired = now >= m.Expires && !(m.Shade is not null && DarknessStat("shades_do_not_expire") != 0);
+            bool expired = now >= m.Expires && !(m.LastCast && m.Hit <= m.Expires) && !(m.Shade is not null && DarknessStat("shades_do_not_expire") != 0);
             if (expired || now >= m.DiesAt || _playerLife <= 0 || m.Life <= 0)
             {
                 // Last Gasp kept the fatal hit at one life. Credit the kill exactly once when the delay
@@ -488,13 +494,14 @@ public sealed partial class InstanceSessionPoe2
                     yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
                         InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
                     foreach (var msg in m.Breaks && m.Monster.Kit?.Breaker is { } breaker ? Bonebreaker(m, breaker, t, target, now)
-                                 : MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) + FlameWallAddedToShot(m, at, target, now), now)) yield return msg;
+                                 : WithCoat(ShotCoat(m, at, target, now), () => MinionDamagesMonster(m, t, MinionRoll(attack.MinimumDamage, attack.MaximumDamage) + FlameWallAddedToShot(m, at, target, now), now))) yield return msg;
                     GainMinionRage(m, now);
                     foreach (var msg in MinionSplash(m, attack, t, target, now)) yield return msg;
                     foreach (var msg in AllyCold(m, t, now)) yield return msg;
                     foreach (var msg in MinionChains(m, attack, t, now)) yield return msg;
                 }
             }
+            if (m.LastCast && now >= m.Expires) continue;     // it has struck and goes with the next tick (InstanceSessionPoe2.WardSkills.cs)
             if (MinionWalksOn(m, now)) m.NextDecision = now;
             else if (m.Walk.Tick(now) is { } arrived) yield return SendWalk(m.Id, m.Walk, arrived, now);
             if (now < m.NextDecision || now < m.FreeAt) continue;
@@ -532,6 +539,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in m.Ballista is { } skills ? DecideBallista(m, skills, at, now) : DecideTotem(m, attack, at, now)) yield return msg;
             yield break;
         }
+        if (IsSquad(m)) yield break;     // it stands and waits for its Command
         // A Skeletal Cleric tends the minions (InstanceSessionPoe2.MinionSkills.cs) and never engages.
         if (m.Healer)
         {
@@ -597,7 +605,7 @@ public sealed partial class InstanceSessionPoe2
                     yield break;
                 }
                 // Pain Offering's attack and cast speed shortens the attack (InstanceSessionPoe2.MinionSkills.cs).
-                double more = MinionSpeedMore(m, now), seconds = attack.AttackMs / 1000.0 / more;
+                double more = MinionSpeedMore(m, now) * VarietyAttackSpeed(m, (m.Ranged ? m.Monster.Variety?.Ranged?.Effect : null) ?? m.Monster.Variety?.AttackEffect ?? -1) / VarietyAttackSpeed(m), seconds = attack.AttackMs / 1000.0 / more;
                 double contact = attack.ContactMs > 0 ? attack.ContactMs / 1000.0 / more : seconds * ContactPoint;
                 // The animation clock: the minion's clip (its variety's melee or shot key, chosen by the action's own
                 // sequence) lands at its contact.
@@ -652,7 +660,7 @@ public sealed partial class InstanceSessionPoe2
         : m.Bolts is not null || m.Demon || m.Toad || m.Magus && m.Ranged ? Math.Max(1, m.Monster.Variety?.MaximumAttackDistance ?? 0) : m.Ranged ? Math.Min(attack.Reach, MinionRangedReach) : SwingReach(attack);
 
     // What its walk is faster or slower by than its type's, and the walk's cells a second.
-    private double MinionMoveMore(Minion m, double now) => AllyMoveSpeed(m, now) * m.WalkMore * (1 - MinionChill(m, now))
+    private double MinionMoveMore(Minion m, double now) => AllyMoveSpeed(m, now) * m.WalkMore * (1 - ActionSlow(m, now))
         * Math.Max(0.01, 1 + HolyRareStat(m, now, "base_movement_velocity_+%") / 100.0);
     private double MinionWalkSpeed(Minion m, double now) => Math.Max(1, IsFlock(m) ? 36 : m.Monster.Variety?.MovementSpeed ?? 30) * MonsterSpeedScale * MinionMoveMore(m, now);
 
@@ -727,17 +735,22 @@ public sealed partial class InstanceSessionPoe2
 
     // A monster's swing at a minion lands if the minion is still in reach: the damage roll off its life (0x1cf on the
     // minion); at 0 it dies as at the end of its time.
-    private IEnumerable<byte[]> MonsterHitMinion(int i, Poe2Monsters.Attack attack, uint id, double now)
+    private IEnumerable<byte[]> MonsterHitMinion(int i, Poe2Monsters.Attack attack, uint id, double now) => MonsterStrikesMinion(i, attack, id, now, reaches: false);
+
+    // The same blow; with `reaches` it lands however far away the monster is.
+    private IEnumerable<byte[]> MonsterStrikesMinion(int i, Poe2Monsters.Attack attack, uint id, double now, bool reaches)
     {
         int k = _minions.FindIndex(m => m.Id == id);
-        if (k < 0 || MinionCell(_minions[k], now) is var struck && Distance(StrikesFrom(i, struck, now), struck) > MonsterReach(i) + DodgeSlack) yield break;
+        if (k < 0 || !reaches && MinionCell(_minions[k], now) is var struck && Distance(StrikesFrom(i, struck, now), struck) > MonsterReach(i) + DodgeSlack) yield break;
         var m = _minions[k];
         if (m.DiesAt is not null || Undamageable(m, now) || ShadeUnharmed(m) || SpikeUnharmed(m, now) || _pacified.ContainsKey(i)) yield break;
         // Enfeeble on the monster, Bone Offering on the minion (InstanceSessionPoe2.Curses.cs / .MinionSkills.cs).
         int damage = (int)Math.Round(_random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) * MonsterDamageMore(i, now)
             * MinionTakenMore(m, now) * (now < m.IceUntil ? m.IceTaken : 1), MidpointRounding.AwayFromZero);
         double energyShield = m.EnergyShield;
-        if (AllyTakes(m, i, attack, damage, now) is not { } taken) yield break;
+        var takes = AllyTakes(m, i, attack, damage, now);
+        if (!m.Evaded) SwingTakesAlong(i, now, m);   // InstanceSessionPoe2.SwingPush.cs, a blocked blow too
+        if (takes is not { } taken) yield break;
         damage = taken;
         if (m.EnergyShield < energyShield) m.DamagedAt = now;
         foreach (var msg in IceArmourStrikesBack(m, i, now)) yield return msg;
@@ -856,59 +869,35 @@ public sealed partial class InstanceSessionPoe2
             expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
         if (_registeredTypes.Add((type.Row, type.Level))) sent.Add(InstanceProtocolPoe2.MonsterTypes([(type.Row, type.Level)]));
         // A totem's type has parent_pays_for_me: the client needs to know whose it is (read on 1.0 only).
-        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = MinionTeam, Owner = totem && Poe2Build.Is100 ? PlayerId : null };
+        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = MinionTeam, Owner = totem ? PlayerId : null };
         if (GiganticFactor(supports, totem, skillId) != 1) obj = obj with { ExtraStats = [.. obj.ExtraStats, GiganticSize] };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), (WithRider(obj, minion) with { Stance = CreatedStance(type.VarietyId) }).Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, obj.MainHandType, obj.OffHandType));
-        sent.AddRange(DeployMinion(minion));
+        DeployMinion(minion);
         sent.AddRange(LineageOnSpawn(minion, now));
         sent.AddRange(Board(minion, now));
         if (minion.Contagion is not null) sent.AddRange(ApplyBuff(minion.Id, ContagionCarrierBuff, double.PositiveInfinity, now));
         return sent;
     }
 
-    // The client's list of what the player's skills have out (InstanceGemsPoe2.ActorDeployed), by entry number. A persistent
-    // minion that died keeps its entry, whose object the next one takes. Action and Type are what the entry was made with: its
-    // removal names the same, also when the gem is gone by then.
+    // What the player's skills have out, by the object's id: the client is sent the list by MinionListChanges
+    // (InstanceSessionPoe2.MinionCount.cs), and what a command, the Rhoa and a summon's return go by is here too. A persistent minion
+    // that died keeps its entry until the next one takes its place. Action and Type are what the entry was made with.
     private readonly SortedDictionary<uint, (uint SkillId, uint ObjectId, bool Waiting, ushort Action, int Type)> _deployed = [];
-    private uint _nextDeployed = 1;
 
-    // The one place that writes an entry. None without a row of the client's MinionType table: the client looks the row up
-    // without a check (0x142a03920, then 0x1402b0811) and dies (live 2026-12-25, Living Lightning).
-    private IEnumerable<byte[]> Deployed(InstanceGemsPoe2.DeployedChange change, uint number)
+    private void DeployMinion(Minion m)
     {
-        if (Poe2Build.Is101) yield break;   // its list is sent by MinionListChanges
-        var d = _deployed[number];
-        if (d.Type is >= 0 and < Poe2Gems.NoMinionType)
-            yield return InstanceGemsPoe2.ActorDeployed(PlayerId, [new(change, number, d.ObjectId, d.SkillId, d.Action, d.Type)]);
-    }
-
-    private IEnumerable<byte[]> DeployMinion(Minion m)
-    {
-        // Client 1.0.1 gets the same list from MinionListChanges (InstanceSessionPoe2.MinionCount.cs), never both, or it counts each
-        // twice. The entries are kept for it too: what a command, the Rhoa and a summon's return go by.
-        if (!Poe2Build.Is100 || m.SkillId == 0) yield break;
+        if (m.SkillId == 0) return;
         var effect = SkillKind(m.SkillId)?.Gem.Effect ?? GemOf(m.SkillId)?.Gem.Effect;
-        uint number = _deployed.FirstOrDefault(d => d.Value.Waiting && d.Value.SkillId == m.SkillId).Key;
-        var change = number != 0 ? InstanceGemsPoe2.DeployedChange.Replace : InstanceGemsPoe2.DeployedChange.Add;
-        if (Poe2Build.Is101)
-        {
-            _deployed.Remove(number);
-            number = m.Id;      // MinionListChanges names an entry by its object
-        }
-        else if (number == 0) number = _nextDeployed++;
-        _deployed[number] = (m.SkillId, m.Id, false, effect?.Action ?? 0, effect?.MinionType ?? Poe2Gems.NoMinionType);
-        foreach (var msg in Deployed(change, number)) yield return msg;
+        if (effect?.Id == Pounce) effect = _gemTable?.Triggered(SummonWolf)?.Effect;     // its wolves' MinionType is the summoning skill's
+        _deployed.Remove(_deployed.FirstOrDefault(d => d.Value.Waiting && d.Value.SkillId == m.SkillId).Key);
+        _deployed[m.Id] = (m.SkillId, m.Id, false, effect?.Action ?? 0, effect?.MinionType ?? Poe2Gems.NoMinionType);
     }
 
     // The entries of a skill that goes off, or of one minion that does not come back.
-    private IEnumerable<byte[]> Undeploy(Func<(uint SkillId, uint ObjectId, bool Waiting, ushort Action, int Type), bool> which)
+    private void Undeploy(Func<(uint SkillId, uint ObjectId, bool Waiting, ushort Action, int Type), bool> which)
     {
-        foreach (uint number in _deployed.Where(d => which(d.Value)).Select(d => d.Key).ToList())
-        {
-            foreach (var msg in Deployed(InstanceGemsPoe2.DeployedChange.Remove, number)) yield return msg;
-            _deployed.Remove(number);
-        }
+        foreach (uint number in _deployed.Where(d => which(d.Value)).Select(d => d.Key).ToList()) _deployed.Remove(number);
     }
 
     /// <summary>A minion whose variety attacks from this far or farther (MaximumAttackDistance, cells) is ranged: the
@@ -932,7 +921,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The k-th minion dies (life 0 plays its death); its body stays. Impaled on an offering's spike it falls only with that.
-    private IEnumerable<byte[]> Unsummon(int k, double now, bool impaled = false)
+    internal IEnumerable<byte[]> Unsummon(int k, double now, bool impaled = false)
     {
         var m = _minions[k];
         _holyLinks.Remove(m.Id);
@@ -950,7 +939,7 @@ public sealed partial class InstanceSessionPoe2
         {
             foreach (var (number, d) in _deployed.Where(d => d.Value.ObjectId == m.Id).ToList()) _deployed[number] = d with { Waiting = true };
         }
-        else foreach (var gone in Undeploy(d => d.ObjectId == m.Id)) yield return gone;
+        else Undeploy(d => d.ObjectId == m.Id);
         // A persistent minion comes back after its resummon time (InstanceSessionPoe2.MinionSkills.cs).
         if (m.Tamed is not null && m.Life <= 0 && GroundEffectsEnabled)
             foreach (var msg in TamedGrounds(m, true, now)) yield return msg;

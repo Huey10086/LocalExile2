@@ -33,7 +33,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Whether the player's shield is up: Raise Shield held or in its shortest time, or the action of Shield Charge or Resonating Shield
     // (skill type ActiveBlock) with the client's window open (Actor +0x2a1 bit 0x40, StunPoe2.WindowOf).
-    private bool ShieldUp(double now) => HitDebuffs && !PlayerStunBlocks(now) && (RaisedShield || !Parrying && _bait is null && HeavyStunWindowOpen(now));
+    internal bool ShieldUp(double now) => HitDebuffs && !PlayerStunBlocks(now) && (RaisedShield || !Parrying && _bait is null && HeavyStunWindowOpen(now));
 
     // A blocking channel that is not Parry's.
     private bool RaisedShield => _block is { Effect: { } effect } && effect.Is("ActiveBlock") && !Parrying;
@@ -46,6 +46,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!HitDebuffs || monster < 0 || !(Parrying || ShieldUp(now)) || PlayerStunBlocks(now)) return false;
         var s = CombatStatsLocked(now);
+        if (CannotBlock(s)) return false;
         var (player, from) = (Walk.Cell(now), MonsterCell(monster, now));
         var way = (X: from.X - player.X, Y: from.Y - player.Y);
         var aim = _block?.Aim ?? _shieldAim;
@@ -78,7 +79,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> ImbueTick(double now)
     {
-        var sent = BubbleStats(now).ToList();
+        var sent = BubbleStats(now).Concat(ManaRemnantStats(now)).ToList();
         foreach (string effect in new[] { MagmaBarrier, ArcaneParry })
         {
             if (_playerLife <= 0 || StatsWhileOn(effect) is not { } stats)
@@ -89,8 +90,8 @@ public sealed partial class InstanceSessionPoe2
             }
             _imbuedAt.TryAdd(effect, now + RepeatSeconds(stats));
             sent.AddRange(effect == MagmaBarrier
-                ? GiveSpiritStats(effect, now, ("block_chance_+%", Poe2Build.Stat(0x9c8), stats.GetValueOrDefault("skill_igneous_shield_grants_block_chance_+%")))
-                : IsImbued(effect, now) ? GiveSpiritStats(effect, now, ("maximum_active_block_distance_+", Poe2Build.Stat(0x6d0d), stats.GetValueOrDefault("skill_grants_maximum_active_block_distance_+")))
+                ? GiveSpiritStats(effect, now, ("block_chance_+%", 0x9c9u, stats.GetValueOrDefault("skill_igneous_shield_grants_block_chance_+%")))
+                : IsImbued(effect, now) ? GiveSpiritStats(effect, now, ("maximum_active_block_distance_+", 0x6d11u, stats.GetValueOrDefault("skill_grants_maximum_active_block_distance_+")))
                 : GiveSpiritStats(effect, now));
         }
         if (_arcaneUntil > double.NegativeInfinity && now >= _arcaneUntil)
@@ -122,10 +123,10 @@ public sealed partial class InstanceSessionPoe2
             int leech = use.Value(0, Leech) + stats.GetValueOrDefault(Leech);   // the explosion's, and the gem's own from its quality
             _arcaneUntil = now + seconds;
             sent.AddRange(ApplyBuff(PlayerId, ArcaneImbuement, seconds, now, skill, values: [leech]));
-            sent.AddRange(GiveSpiritStats(ArcaneImbuement, now, (ManaFromMainHand, Poe2Build.Stat(0x6e16), leech)));
+            sent.AddRange(GiveSpiritStats(ArcaneImbuement, now, (ManaFromMainHand, 0x6e1au, leech)));
             return sent;
         }
-        if (stats.GetValueOrDefault("igneous_shield_gain_endurance_charge_on_block") != 0) sent.AddRange(GainChargesNow(ChargeTypePoe2.Endurance, 1, now));
+        if (stats.GetValueOrDefault("igneous_shield_gain_endurance_charge_on_block") != 0) sent.AddRange(GainChargesWithStats(ChargeTypePoe2.Endurance, 1, now, null, SkillStatBag(skill)));
         double half = use.Value(0, "igneous_shield_explosion_angle_degrees") / 2.0;
         var (min, max) = use.Damage(0);
         Schedule(now, t => [.. MonstersInCone((from.X, from.Y), (aim.X, aim.Y), radius, half, t).SelectMany(i => HitMonster(i, min, max, 0, from, melee: false, t, use, 0))]);

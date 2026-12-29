@@ -62,20 +62,34 @@ public static class Poe2SwitchDoors
 }
 
 /// <summary>The ground a shut door closes: the cells its model's Hull changed in the grids of one session, and what they were.</summary>
-public sealed record Poe2DoorGround(string Door, IReadOnlyList<(byte[] Grid, int Cell, byte Open)> Cells)
+public sealed record Poe2DoorGround(string Door, IReadOnlyList<(byte[] Grid, int Cell, byte Open, byte Shut)> Cells)
 {
+    /// <summary>Where the door stands: an area can have several of one type.</summary>
+    public (int X, int Y) At { get; init; }
+
+    /// <summary>Whether the ground is closed now.</summary>
+    public bool Closed { get; private set; } = true;
+
     /// <summary>Closes <paramref name="grids"/> with <paramref name="close"/> and remembers what it changed.</summary>
     public static Poe2DoorGround Close(string door, IReadOnlyList<byte[]> grids, Action close)
     {
         var before = grids.Select(g => (byte[])g.Clone()).ToList();
         close();
-        return new(door, [.. grids.SelectMany((g, n) => Enumerable.Range(0, g.Length).Where(i => g[i] != before[n][i]).Select(i => (g, i, before[n][i])))]);
+        return new(door, [.. grids.SelectMany((g, n) => Enumerable.Range(0, g.Length).Where(i => g[i] != before[n][i]).Select(i => (g, i, before[n][i], g[i])))]);
     }
 
     /// <summary>Puts the cells back. The grids are read at each step, so the way is open at once: for the player's walk, the
     /// monsters' and the shots.</summary>
     public void Open()
     {
-        foreach (var (grid, cell, open) in Cells) grid[cell] = open;
+        foreach (var (grid, cell, open, _) in Cells) grid[cell] = open;
+        Closed = false;
+    }
+
+    /// <summary>Closes them again (the Crowbell's gates).</summary>
+    public void Shut()
+    {
+        foreach (var (grid, cell, _, shut) in Cells) grid[cell] = shut;
+        Closed = true;
     }
 }

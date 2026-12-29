@@ -24,7 +24,7 @@ public sealed partial class InstanceSessionPoe2
 
     // KeywordPopups Onslaught: "20% increased Skill Speed and 10% increased movement speed".
     private IEnumerable<byte[]> GrantOnslaught(double seconds, double now) => seconds <= 0 ? []
-        : GrantSupportBuff(0, "onslaught", seconds, now, ("skill_speed_+%", Poe2Build.Stat(19624), 20), ("base_movement_velocity_+%", 173, 10));
+        : GrantSupportBuff(0, "onslaught", seconds, now, ("skill_speed_+%", 19626u, 20), ("base_movement_velocity_+%", 173, 10));
 
     // "{0}% of Life Recovery from Flasks also applies to Mana", and the other way round.
     private IEnumerable<byte[]> FlaskAlsoRecovers(byte pool, double amount, Dictionary<string, int> stats)

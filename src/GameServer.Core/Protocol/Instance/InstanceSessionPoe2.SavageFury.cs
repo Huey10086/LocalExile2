@@ -13,9 +13,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private const string SavageFury = "SavageFuryPlayer", SavageFrenzy = "SavageFuryActivePlayer", FuryBuff = "wild_beast_storage", FrenzyBuff = "wild_beast_frenzy";
+    internal const string SavageFury = "SavageFuryPlayer", SavageFrenzy = "SavageFuryActivePlayer", FuryBuff = "wild_beast_storage", FrenzyBuff = "wild_beast_frenzy";
 
-    private int _fury;
+    internal int _fury;
     private (double Until, int LifePerMinute, double Onslaught)? _frenzy;
     private double _frenzyPaid, _frenzyOwed;
 
@@ -50,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
         double given = _fury * stats.GetValueOrDefault("base_skill_effect_duration") / 1000.0 * ModifiersOf(cast).DurationMultiplier, seconds = BuffSeconds(FrenzyBuff, given);
         int loss = stats.GetValueOrDefault("wild_beast_life_lost_%_per_minute_nonlethal");
         List<byte[]> sent = [.. LoseFury(), .. ApplyBuff(PlayerId, FrenzyBuff, seconds, now, cast.SkillId, real: true),
-            .. GiveSpiritStats(FrenzyBuff, now, ("damage_+%_final_from_wild_beast", Poe2Build.Stat(0x5d7e), stats.GetValueOrDefault("wild_beast_damage_+%_final")))];
+            .. GiveSpiritStats(FrenzyBuff, now, ("damage_+%_final_from_wild_beast", 0x5d7fu, stats.GetValueOrDefault("wild_beast_damage_+%_final")))];
         double onslaught = 0;
         if (_supportBuffs.GetValueOrDefault(OnslaughtBuff) < now + seconds)
         {

@@ -31,9 +31,9 @@ public sealed partial class InstanceSessionPoe2
 
     // What the i-th monster takes through "increased damage taken", all of it one sum: a shock, Intimidate, Jagged Ground, Easy Target, the passive
     // "Enemies you Electrocute have 20% increased Damage taken" and, for the physical part of a hit, a fully broken armour, an open
-    // wound and Sitting Duck's pin.
+    // wound and Sitting Duck's pin. Predator's Mark is one of the sum too.
     private double MonsterDamageTaken(int i, double now, bool physicalHit = false) => MonsterShockFactor(i, now) + JaggedTaken(i, now) + _hitEasyTarget / 100.0
-        + (TakenForAilments(i, now) + CursedTaken(i, now) + HolyflameTaken(i, now) + (_stunHitMelee && now < _snaredUntil.GetValueOrDefault(i) ? SnaredMeleeTaken : 0) + IntimidatedPercent(i, now)
+        + (TakenForAilments(i, now) + CursedTaken(i, now) + PreyTaken(i, now) + HolyflameTaken(i, now) + (_stunHitMelee && now < _snaredUntil.GetValueOrDefault(i) ? SnaredMeleeTaken : 0) + IntimidatedPercent(i, now)
             + (MonsterMarked(i, now) ? S(CombatStatsLocked(now), "marked_enemy_damage_taken_+%") : 0)     // "Enemies you Mark take {0}% increased Damage"
             + (MonsterElectrocuted(i, now) ? S(CombatStatsLocked(now), "electrocuted_enemy_damage_taken_+%") : 0)
             + (physicalHit ? (MonsterArmourFullyBroken(i, now) ? BrokenArmourTaken() : 0) + SunderedTaken(i, now) + MonsterPhysicalTaken(i, now) : 0)) / 100.0;
@@ -75,6 +75,19 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private static bool IsMelee(Poe2Gems.Gem gem) => gem.Effect.Is("Melee");
+
+    /// <summary>Whether an area of an attack (a slam's, a shockwave's) hits as melee where the client says so: Rage, the stun of melee hits
+    /// (<c>Game_POE2_AREA_MELEE=0</c>: only the blow itself does).</summary>
+    public static bool AreaMelee { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_AREA_MELEE") != "0";
+
+    // The client's attack_is_melee (0x142707ab0): by the stat set's own word, else an attack of a melee weapon that is no projectile.
+    private bool MeleeOf(AttackUse? use, int set)
+    {
+        if (!AreaMelee || use is null) return false;
+        var told = new Dictionary<string, int>();
+        World.Poe2SkillFlags.Apply(told, use.Gem.Effect.Types, use.FlagsOf(set), (use.OffHand ? OffHandWeapon?.Wieldable : null) ?? MainHandClass);
+        return told["attack_is_melee"] != 0;
+    }
 
     // An empowered melee attack hit the i-th monster: "on up to the first 5 enemies Hit", so a second hit of the same enemy gives none
     // (inferred: the Japanese text counts hits).

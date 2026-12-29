@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
     public double MonsterDecay(int i) { lock (_lock) return _decay.GetValueOrDefault(i); }
 
     private const string DecayTracker = "decay_tracker";
-    private static uint CurrentDecayKey => Poe2Build.Stat(0x6b47);   // the Stats row of current_decay + 1, as the client asks for it (0x141a88c06)
+    private static uint CurrentDecayKey => 0x6b4bu;   // the Stats row of current_decay + 1, as the client asks for it (0x141a88c06)
     private readonly Dictionary<int, int> _decayShown = [];
 
     // What the client has not been told yet of the Decay on the monsters.

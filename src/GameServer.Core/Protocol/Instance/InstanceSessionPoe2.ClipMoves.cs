@@ -76,6 +76,9 @@ public sealed partial class InstanceSessionPoe2
         public double? SettleAt;                        // when the client's object is brought to the server's cell
         public bool Stun;                               // a heavy stun's clip (StunCarries)
         public BossMoveCastPoe2? Hits;                  // the charge's hit, when it runs into the player
+        public Action<(int X, int Y), double>? Meets;   // the same of an ordinary monster's
+        public bool NamesNobody;                    // a charge taken along by a fellow's
+        public int Reach;                               // the cells round it that hit takes
     }
 
     // The followed move of the clip the i-th monster's action plays, the rate it plays at beside the action's, and whether it is a shown one; null when
@@ -176,12 +179,17 @@ public sealed partial class InstanceSessionPoe2
     /// <c>Game_POE2_CLIP_SETTLE</c>, on unless "0").</summary>
     public bool ClipSettleEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CLIP_SETTLE") != "0";
 
-    // The glide starts when the client's clip is surely over too, and has the time a walk over these cells takes: what the
-    // rule's own error comes to (95 of 100 looks).
-    private const double SettleAfterSeconds = 0.1, SettleCells = 3;
+    // The glide has the time a walk over these cells takes: what the rule's own error comes to (95 of 100 looks).
+    private const double SettleCells = 3;
 
     /// <summary>Whether a boss is settled only after an action that may have moved him (env <c>Game_POE2_SETTLE_ONLY_MOVED</c>, on unless "0": after every one).</summary>
     public bool SettleOnlyMoved { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SETTLE_ONLY_MOVED") != "0";
+
+    /// <summary>Whether bosses and monsters are left where their action ended on the client, without the glide to the server's cell (env <c>Game_POE2_BOSS_NO_GLIDE</c>,
+    /// on unless "0"). The official server sends 0x1e0 after no attack (28 Dec 2026, 1.0.1: 349 in 799,116 messages, 334 to flying or drifting things, the 15 to monsters each
+    /// in the frame of a 0x1fc). The client showed ours as a slide in the idle clip (up to 22 cells). What a clip leaves between the two is
+    /// not taken back: a direction walk keeps a lag along its line (<see cref="BossLegsByOrder"/> walks it off).</summary>
+    public static bool BossesKeepFromGliding { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_NO_GLIDE") != "0";
 
     // A boss's walk that has gone nowhere for this long is stopped and settled; and a boss is settled at most this often
     // (both ours), so that a chase does not become a row of stops.
@@ -199,6 +207,11 @@ public sealed partial class InstanceSessionPoe2
         double speed = (_monsters[i].Variety?.MovementSpeed ?? 0) * MonsterSpeedScale;
         if (!ClipSettleEnabled || b.Script.Immobile || speed <= 0 || b.Object.StateHeight is not null || now - b.SettledAt < SettleEverySeconds) return [];
         var sent = new List<byte[]>();
+        if (BossesKeepFromGliding)
+        {
+            (b.MayDiffer, b.SettledAt, b.Stands) = (false, now, (MonsterCell(i, now), now));
+            return s.Walk.Stop(now) is { } halt ? [SendWalk(MonsterId(i), s.Walk, halt, now)] : [];
+        }
         if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
         var cell = MonsterCell(i, now);
         double seconds = SettleCells / speed;
@@ -210,6 +223,18 @@ public sealed partial class InstanceSessionPoe2
         sent.Add(InstanceMovementPoe2.MoveTo(MonsterId(i), cell.X, cell.Y, (float)seconds));
         return sent;
     }
+
+    /// <summary>Whether an ordinary monster's table charge runs, starts and hits by its row as a boss's does (env <c>Game_POE2_MONSTER_CHARGES</c>, on unless "0": it is
+    /// carried to beside the player at its hit's time).</summary>
+    public bool MonsterCharges { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CHARGES") != "0";
+
+    // The row of an ordinary monster's charge, when the clips know how it runs (the Quadrilla's and the Vaal Savage Brute's are not known).
+    private Poe2AnimationClips.TableCharge? TableChargeOf(int i, MonsterMove move) =>
+        MonsterCharges && ClipMovesEnabled && Poe2AnimationClips.Enabled && move.Charge is { } skill && !_bosses.ContainsKey(i)
+            && AnimationClips.TableCharges.TryGetValue(skill.SkillId.ToString(System.Globalization.CultureInfo.InvariantCulture), out var row)
+            && Known(i, "ChargeEnd") && (!row.Start || Known(i, "ChargeStart")) ? row : null;
+
+    private bool Known(int i, string key) => AnimationClips.Played(Stanced(i, key), key, 1, _monsters[i].Object.Model, 1) is { } t && AnimationClips.ClipOf(t.Ao, t.Clip) is not null;
 
     // A table_charge (Poe2TableCharge), of any boss: one class in the client, shown with Siro's. The client plays all its parts one after the other, however long the
     // server takes it to be; the boss is busy until its end has played.
@@ -232,8 +257,10 @@ public sealed partial class InstanceSessionPoe2
         if (row.Start && start is null) return false;
         var move = new Poe2TableCharge(start?.Clip, end.Clip, at, aim, BossScale(i), row, through: drives, own: variety.MovementSpeed * MonsterSpeedScale * s.SpeedRoll,
             // (The step's seconds have the action speed in them already.)
-            moves: Poe2Bosses.ChargeMoves && !drives && !shield ? () => MonsterMoveSpeed(i, s.ClipMove?.Last ?? now) / MonsterActionSpeed(i, s.ClipMove?.Last ?? now) + Poe2Bosses.ChargeMove(skill) / 10000.0 : null);
-        s.ClipMove = new() { Move = move, Aim = aim, Sequence = sequence, From = at, Started = move.Facing, Follows = false, Rate = rate, Last = now };
+            moves: Poe2Bosses.ChargeMoves && !drives && !shield ? () => MonsterMoveSpeed(i, s.ClipMove?.Last ?? now) / MonsterActionSpeed(i, s.ClipMove?.Last ?? now) + Poe2Bosses.ChargeMove(skill) / 10000.0 : null,
+            loop: (ClipOf("Charge")?.Clip.Length ?? 0) / 1000.0, paced: variety.MovementSpeed * MonsterSpeedScale / BossScale(i));
+        // (An ordinary monster's is over with a push, a stun or its fight, as its other clips' moves are.)
+        s.ClipMove = new() { Move = move, Aim = aim, Sequence = sequence, From = at, Started = move.Facing, Follows = false, Rate = rate, Last = now, Settles = _bosses.ContainsKey(i), Reach = row.Reach };
         s.FreeAt = s.NextDecision = now + move.Left / rate;
         return true;
 
@@ -249,9 +276,17 @@ public sealed partial class InstanceSessionPoe2
         // (No glide between the run and its end, however far the two are apart: it turns the client's object, and the end's move back
         // then goes the wrong way. The settle after the last move is the only one.)
         if (run.Rate > 0) s.FreeAt = s.NextDecision = Math.Max(s.FreeAt, now + charge.Left / run.Rate);
+        if (run.Meets is { } meets && charge is { Began: true, Ending: false } && Distance(charge.Cell, Walk.Cell(now)) <= Math.Max(run.Reach + AreaToPlayer, MonsterBody(i).Size + Poe2ClientReach.Player.Size + 1))
+        {
+            run.Meets = null;
+            meets(charge.Cell, now);
+            // (The hit on the target it names ends the run, 0x141c9fb70.)
+            if (!run.NamesNobody) charge.Struck();
+        }
         if (run.Hits is not { } cast || !_bosses.TryGetValue(i, out var b)) return;
         if (!charge.Began || Distance(charge.Cell, Walk.Cell(now)) > MonsterBody(i).Size + Poe2ClientReach.Player.Size + 1 + DodgeSlack) return;
         run.Hits = null;
+        charge.Struck();
         WithBossHit(cast.Move.HitEffect ?? cast.Move.Effect, () => { ScheduleBossHit(i, b, cast with { At = Walk.Cell(now) }, now); return []; });
     }
 
@@ -259,7 +294,7 @@ public sealed partial class InstanceSessionPoe2
     private byte[]? SettleClipMove(int i, ClipMoveRun run, double now)
     {
         var s = _monsterStates[i];
-        if (run.SettleAt is not double due || now < due) return null;
+        if (run.SettleAt is not double due || FrameBegins() < due) return null;
         run.SettleAt = null;
         var cell = MonsterCell(i, now);
         if (s.Walk.Walking) return null;
@@ -308,16 +343,15 @@ public sealed partial class InstanceSessionPoe2
             !(stops is "Everything" or "Terrain" && lands is not null && !lands(there.X, there.Y))
             && !(stops is "Everything" or "ObjectsOnly" && MonsterBodiesEnabled
                 && Poe2Bodies.WalkUntilBlocked([here, there], MonsterBody(i).Size, BodiesRound(i, now))[^1] != there)
-            && !(stops is "Everything" or "ObjectsOnly" && MonsterBodiesEnabled && !ShovesPast(i, here, there, now)));
+            && !(stops is "Everything" or "ObjectsOnly" && MonsterBodiesEnabled && !ShovesPast(i, here, there, now, ChargePush(run.Move))));
         if (run.Move.Cell != before) s.Walk.Place(run.Move.Cell, now);
         if (run.Move is Poe2TableCharge charge) StepTableCharge(i, run, charge, now);
         run.Done = run.Move.Over;
-        if (run.Done && run.Settles && ClipSettleEnabled && s.ClipMovedFrom is null)
+        if (run.Done && run.Settles && ClipSettleEnabled && !BossesKeepFromGliding && s.ClipMovedFrom is null)
         {
-            run.SettleAt = now + SettleAfterSeconds;
-            // The next decision waits for it.
-            s.FreeAt = Math.Max(s.FreeAt, now + SettleAfterSeconds);
-            s.NextDecision = Math.Max(s.NextDecision, now + SettleAfterSeconds);
+            // The glide goes into the client's first frame that begins when its own last move is over, and the next decision waits for it.
+            run.SettleAt = s.FrameFrom = now;
+            BossBusy(i, now + 1e-6);
         }
         return run.Move.Steered ? TurnClipMove(i, run, now) : SettleClipMove(i, run, now);
     }
@@ -343,6 +377,8 @@ public sealed partial class InstanceSessionPoe2
         return InstanceHeldPoe2.ActionTarget(MonsterId(i), to.X, to.Y, run.Sequence);
     }
 
+    internal Poe2AnimationClips.TableCharge? ChargeRowOf(int i, MonsterMove move) => TableChargeOf(i, move);
+
     internal (bool Began, bool Ending)? ChargeOf(int i) =>
         _monsterStates[i].ClipMove is { Done: false, Move: Poe2TableCharge charge } ? (charge.Began, charge.Ending) : null;
 
@@ -355,7 +391,8 @@ public sealed partial class InstanceSessionPoe2
     // clips keep the aim ahead of them that they were tried with.
     internal ((int X, int Y) From, (int X, int Y) At, (double X, double Y)? Facing) HitsFrom(int i, BossMoveCastPoe2 cast)
     {
-        if (ClipMoveOf(i, cast.Sequence) is not { } run) return (cast.From, cast.AimNow, null);
+        if (ClipMoveOf(i, cast.Sequence) is not { } run)
+            return (cast.From, cast.AimNow, cast.FacesNow is { } faced && !cast.AimFollows ? Unit(faced.X - cast.From.X, faced.Y - cast.From.Y) : null);
         var cell = run.Move.Cell;
         if (!run.Settles) return (cell, cast.AimNow, (Math.Cos(run.Move.Facing), Math.Sin(run.Move.Facing)));
         double far = Math.Max(1, Distance(cast.From, cast.At));
@@ -365,7 +402,7 @@ public sealed partial class InstanceSessionPoe2
     // A cell as a sweep that was timed at the action's start sees it: from the monster's cell and facing now.
     private (int X, int Y) InSwing(int i, BossMoveCastPoe2 cast, (int X, int Y) cell)
     {
-        if (ClipMoveOf(i, cast.Sequence) is not { } run) return cell;
+        if (ClipFaces || ClipMoveOf(i, cast.Sequence) is not { } run) return cell;       // (the sweep itself knows: Renewed)
         double dx = cell.X - run.Move.Cell.X, dy = cell.Y - run.Move.Cell.Y, back = run.Started - run.Move.Facing;
         double cos = Math.Cos(back), sin = Math.Sin(back);
         return (run.From.X + (int)Math.Round(cos * dx - sin * dy), run.From.Y + (int)Math.Round(sin * dx + cos * dy));

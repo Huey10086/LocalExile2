@@ -11,12 +11,20 @@ namespace GameServer.Core.World;
 /// stages of the crystal, the message that names its essences.</item>
 /// <item>From the web (poe2wiki.net/wiki/Essence_encounter): three clicks free it, "a single rare monster and several normal minions", the
 /// rare one drops the essence.</item>
+/// <item>Recorded on the official server, 28 Dec, 1.0.1, ONCE (G1_13_1, level 12): six more monsters, each in a small crystal of its own
+/// (<see cref="SmallPath"/>) 14 to 30 cells from the big one, which crack and break with it.</item>
 /// <item>Ours: one essence each (no source has a number), the place, the pack it comes from, at most <see cref="Maximum"/>.</item>
 /// </list>
 /// </summary>
 public static class Poe2EssencePrisons
 {
-    public const string DefaultPath = "data/poe2/essence-prisons.json", ObjectPath = "Metadata/MiscellaneousObjects/Monolith";
+    public const string DefaultPath = "data/poe2/essence-prisons.json", ObjectPath = "Metadata/MiscellaneousObjects/Monolith", SmallPath = "Metadata/MiscellaneousObjects/MiniMonolith";
+
+    /// <summary>On unless Game_POE2_SMALL_CRYSTALS=0: the small crystals round the big one, as recorded once. Without them the other monsters come out of nothing.</summary>
+    public static bool SmallEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SMALL_CRYSTALS") != "0";
+
+    /// <summary>How far from the big crystal the small ones stood (cells, six seen), and how many there are at most.</summary>
+    public const int SmallNearest = 14, SmallFarthest = 30, SmallMost = 6;
 
     /// <summary>On unless Game_POE2_ESSENCES=0. Seen in the real client on 2026-12-27: the crystal, its clicks and the freed monster.</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ESSENCES") != "0";
@@ -33,6 +41,9 @@ public static class Poe2EssencePrisons
 
     public sealed record Essence(string Type, uint Hash, int Tier, IReadOnlyList<int> Levels, IReadOnlyList<int> Weights)
     {
+        /// <summary>The modifier its monster gets (Mods Id), or "".</summary>
+        public string Mod { get; init; } = "";
+
         /// <summary>Its weight at an area level: that of the last of its levels reached.</summary>
         public int WeightAt(int level)
         {
@@ -66,7 +77,11 @@ public static class Poe2EssencePrisons
     ];
 
     /// <summary>A prison in an area: drawn once for the instance.</summary>
-    public sealed record Placed(int Number, string Object, int X, int Y, IReadOnlyList<Essence> Essences, string? Flag = null);
+    public sealed record Placed(int Number, string Object, int X, int Y, IReadOnlyList<Essence> Essences, string? Flag = null)
+    {
+        /// <summary>The cells of its small crystals, each with one of the other monsters.</summary>
+        public IReadOnlyList<(int X, int Y)> Small { get; init; } = [];
+    }
 
     public static bool IsPrison(string type) => string.Equals(type, ObjectPath, StringComparison.OrdinalIgnoreCase)
         || Rooms.Any(r => string.Equals(r.Object, type, StringComparison.OrdinalIgnoreCase));
@@ -78,7 +93,8 @@ public static class Poe2EssencePrisons
         var root = doc.RootElement;
         static IReadOnlyList<int> Ints(JsonElement e) => [.. e.EnumerateArray().Select(v => v.GetInt32())];
         return new([.. root.GetProperty("essences").EnumerateArray().Select(e => new Essence(e.GetProperty("type").GetString()!, e.GetProperty("hash").GetUInt32(),
-                e.GetProperty("tier").GetInt32(), Ints(e.GetProperty("levels")), Ints(e.GetProperty("weights"))))],
+                e.GetProperty("tier").GetInt32(), Ints(e.GetProperty("levels")), Ints(e.GetProperty("weights")))
+                { Mod = e.TryGetProperty("mod", out var mod) ? mod.GetString() ?? "" : "" })],
             root.GetProperty("areas").EnumerateObject().ToDictionary(a => a.Name, a => new AreaChance(a.Value.GetProperty("chance").GetInt32(), a.Value.GetProperty("repeat").GetInt32())),
             Poe2ServerObjects.Read(root.GetProperty("objects")).ToDictionary(o => o.Id, StringComparer.OrdinalIgnoreCase))
         { VarietyHashes = root.TryGetProperty("varietyHashes", out var hashes) ? [.. hashes.EnumerateArray().Select(h => h.GetUInt16())] : [] };
@@ -124,4 +140,11 @@ public static class Poe2EssencePrisons
             .FirstOrDefault() is not { } o ? null
         : o.WithState("num_essences", prison.Essences.Count).WithState("has_greater", prison.Essences.Any(e => e.Tier >= 2) ? 1 : 0)
             with { Monolith = new([.. prison.Essences.Select(e => e.Hash)]), TransitionState = emptied ? Shattered : (byte)1, GoneFlags = prison.Flag is { } flag ? [flag] : [] };
+
+    /// <summary>Its small crystals as objects; they hold no essence of their own but follow the big one's states.</summary>
+    public static IEnumerable<ServerObjectPoe2> SmallOf(Table table, Placed prison, bool emptied) => !table.Objects.TryGetValue(SmallPath, out var type) ? []
+        : Poe2ServerObjects.InArea([.. prison.Small.Select(c => new Poe2Areas.PlacedObject(SmallPath, null, null, c.X, c.Y, 0))],
+            new Dictionary<string, Poe2ServerObjects.ObjectType> { [SmallPath] = type }, [])
+            .Select(o => o.WithState("num_essences", prison.Essences.Count).WithState("has_greater", prison.Essences.Any(e => e.Tier >= 2) ? 1 : 0)
+                with { Monolith = new([]), TransitionState = emptied ? Shattered : (byte)1, GoneFlags = prison.Flag is { } flag ? [flag] : [] });
 }

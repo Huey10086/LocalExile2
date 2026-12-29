@@ -23,7 +23,11 @@ public sealed partial class InstanceSessionPoe2
         if (HandSkillOf(skillId) is { } command && command.Effect.Effect.Is("CommandsMinions")) _commandUsedAt[command.Effect.Effect.Id] = now;
         if (GemOf(skillId) is not { } g) return;
         NoteStunBuildup(skillId, now);
-        if (g.Gem.Effect.Is("Spell")) _spellCastAt[g.Gem.Effect.Id] = now;
+        if (g.Gem.Effect.Is("Spell"))
+        {
+            _spellCastAt[g.Gem.Effect.Id] = now;
+            SpellCastChangesSpeed(now);
+        }
         SpendMovedDistance(skillId, now);
         BeginRunningCost(skillId, _timed is { } channel && channel.Skill == skillId ? channel.Start : now);
         foreach (string element in ElementTypes) if (g.Gem.Effect.Is(element)) _elementUsedAt[element] = now;
@@ -39,10 +43,31 @@ public sealed partial class InstanceSessionPoe2
     private double ShiftingSpeed(uint skillId)
     {
         var m = GemModifiers(skillId);
-        if (m.Stat("support_cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds") is not (not 0 and var each)) return 1;
-        double now = observationTime;
-        int more = each * _spellCastAt.Values.Count(at => now - at <= 8);
-        return Math.Max(0.01, 1 + (m.CastSpeedIncrease + more) / 100.0) / Math.Max(0.01, 1 + m.CastSpeedIncrease / 100.0);
+        int more = ShiftingIncrease(m, observationTime);
+        return more == 0 ? 1 : Math.Max(0.01, 1 + (m.CastSpeedIncrease + more) / 100.0) / Math.Max(0.01, 1 + m.CastSpeedIncrease / 100.0);
+    }
+
+    private const string SpeedPerSpell = "support_cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds";
+    private const double SpellsCountFor = 8;
+
+    private int ShiftingIncrease(SkillModifiers m, double now) =>
+        m.Stat(SpeedPerSpell) is not 0 and var each ? each * _spellCastAt.Values.Count(at => now - at <= SpellsCountFor) : 0;
+
+    // The client times a cast by the record's combined_cast_speed_+% alone (InstanceGemsPoe2.CastTimeStats) and does not count the spells: the
+    // records follow the count, now for the next cast and when this one no longer counts.
+    private void SpellCastChangesSpeed(double now)
+    {
+        if (!AskedOfSupports(SpeedPerSpell)) return;
+        _stormMessages.AddRange(PassiveSkillRecordsChanged());
+        Schedule(now + SpellsCountFor + 0.001, _ => PassiveSkillRecordsChanged());
+    }
+
+    private GrantedSkillPoe2 WithShiftingSpeed(GrantedSkillPoe2 record)
+    {
+        var m = GemModifiers(record.Id);
+        if (ShiftingIncrease(m, observationTime) is not (not 0 and var more) || record.Stats?.Any(s => s.Key == InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat) != true) return record;
+        uint key = InstanceGemsPoe2.CombinedCastSpeedStat;
+        return record with { Stats = [.. record.Stats.Where(s => s.Key != key), (key, m.CastSpeedIncrease + more)] };
     }
 
     private readonly Dictionary<uint, int> _shotsFired = [];           // by the skill, up to its next Charged Shot
@@ -92,6 +117,7 @@ public sealed partial class InstanceSessionPoe2
             conditions.Add(condition, condition switch
             {
                 SupportsPoe2.Conditions.HasCharge => Enum.GetValues<ChargeTypePoe2>().Any(t => _charges.Count(t, now) > 0) ? 1 : 0,
+                SupportsPoe2.Conditions.UserHighMana => _playerMana > _maximumMana * 0.9 ? 1 : 0,
                 SupportsPoe2.Conditions.HasInfusion => _infusions.Any(n => n > 0) ? 1 : 0,
                 SupportsPoe2.Conditions.HasFireInfusion => _infusions[(int)InfusionPoe2.Fire] > 0 ? 1 : 0,
                 SupportsPoe2.Conditions.HasColdInfusion => _infusions[(int)InfusionPoe2.Cold] > 0 ? 1 : 0,
@@ -125,6 +151,8 @@ public sealed partial class InstanceSessionPoe2
     private HitConditionsPoe2 StateConditions(SkillModifiers m, uint skillId, double now)
     {
         var conditions = new HitConditionsPoe2();
+        if (_playerMana > _maximumMana * 0.9) conditions.Add(SupportsPoe2.Conditions.UserHighMana);
+        if (PlayerOnLowLife) conditions.Add(SupportsPoe2.Conditions.UserLowLife);
         AddStateConditions(conditions, m, skillId, now);
         return conditions;
     }

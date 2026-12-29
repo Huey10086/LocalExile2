@@ -40,17 +40,18 @@ public sealed class Poe2MonsterSkills
     /// skill's skill_behaviour_variation, else its SkillID: the Flesh Larva's 1000); <paramref name="UseTarget"/> the
     /// Projectiles row's UseTargetLocation and <paramref name="Single"/> the MonsterMortar row's byte +0x38 (null / false in
     /// a file written before them).</summary>
-    public sealed record ShotData(string Id, int Speed, int Radius, int? Mortar = null, bool? UseTarget = null, bool Single = false);
+    public sealed record ShotData(string Id, int Speed, int Radius, int? Mortar = null, bool? UseTarget = null, bool Single = false, bool? Hand = null);
 
     /// <summary>A spell's damage: the stat set's BaseEffectiveness, DamageIncrementalEffectiveness, and its float damage
-    /// factors summed over the types (Poe2BossesLate's monster spell formula).</summary>
-    public sealed record SpellData(double Be, double Inc, double Min, double Max);
+    /// factors summed over the types (Poe2BossesLate's monster spell formula). Growth is its IncrementalEffectiveness where that
+    /// is not the usual one (<see cref="Poe2BossesLate.UsualGrowth"/>), here and in the two records below.</summary>
+    public sealed record SpellData(double Be, double Inc, double Min, double Max, double? Growth = null);
 
     /// <summary>A skill's damage over time: the stat set's BaseEffectiveness and DamageIncrementalEffectiveness with its
     /// float <c>base_&lt;type&gt;_damage_to_deal_per_minute</c> factors by damage type (the Undertaker's Soulrend: cold 1).</summary>
-    public sealed record DotData(double Be, double Inc, IReadOnlyDictionary<string, double> PerMinute);
+    public sealed record DotData(double Be, double Inc, IReadOnlyDictionary<string, double> PerMinute, double? Growth = null);
 
-    public sealed record SoulrendData(double Be, double Inc, double PerMinute, int Speed, int Radius);
+    public sealed record SoulrendData(double Be, double Inc, double PerMinute, int Speed, int Radius, double? Growth = null);
     public sealed record SummonData(string Variety, int Count);
 
     public sealed record MobileStateData(string State, int Value);
@@ -216,6 +217,10 @@ public sealed class Poe2MonsterSkills
 
     public IEnumerable<Entry> All => _byId.Values;
 
+    /// <summary>The skill a kind walks in with as it is created (walk_emerge), or null.</summary>
+    public uint? WalksInWith(string varietyId) => Find(varietyId) is { } e && e.Skills.FirstOrDefault(s => s.Active == "walk_emerge") is { } s
+        ? ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, s) : null;
+
     public Entry? Find(string? varietyId) => varietyId is not null && _byId.TryGetValue(varietyId, out var e) ? e : null;
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
@@ -228,6 +233,29 @@ public sealed class Poe2MonsterSkills
 
     /// <summary>An area spell's or a curse's reach (cells) before spell_maximum_action_distance_+% (the bosses' 30).</summary>
     public const double AreaSpellCells = 30;
+
+    /// <summary>Whether a monster begins its shots and spells where the client's action class does (env <c>Game_POE2_CLASS_RANGE</c>, on unless "0": from
+    /// the ranges below, which are ours, half of it or less).</summary>
+    public static bool ClassRange { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CLASS_RANGE") != "0";
+
+    // The farthest (vtable +0x278, build 27643583; PORTING-POE2.md, "From where a shot and a spell begin"), null for a class that is not read or
+    // whose begin was not recorded (a spell without a distance of its own: 120 cells by its class).
+    static int? ClassCells(Skill s, MonsterMove move, Poe2Monsters.Variety v)
+    {
+        int percent = Math.Max(0, 100 + s.Stat("spell_maximum_action_distance_+%"));
+        if (move.FromReach) return null;
+        return s.Active switch
+        {
+            "monster_projectile_spell" => percent,
+            "monster_projectile_weapon" => s.Projectile?.Hand switch { null => null, true => v.MaximumAttackDistance, false => percent },
+            "melee" when move.Kind == MonsterMoveKind.Projectile => v.MaximumAttackDistance,
+            "trigger_beam" => s.Beam is { Cells: > 0 } beam ? beam.Cells * percent / 100 : null,
+            "delayed_blast" => 60 * percent / 100,
+            // (Recorded for this one alone: the Fungalmancer's FungalCascade, three from 60 to 62 cells. A shape round its user or ahead of it would miss from there.)
+            "geometry_trigger" when percent != 100 && move.Kind is MonsterMoveKind.Area or MonsterMoveKind.Projectile or MonsterMoveKind.Action => Poe2Spells.ActionRange * percent / 100,
+            _ => null,
+        };
+    }
 
     /// <summary>A mortar's reach (cells).</summary>
     public const double MortarCells = 40;
@@ -331,6 +359,7 @@ public sealed class Poe2MonsterSkills
                 s.Active == "geometry_attack" && s.Effect == v.AttackEffect && e.Skills.All(x => x.Role == "part");
             if (s.Role != "move" && s != explosion && !wheel || ends is not null && s != explosion || s.RowAt(level) is null || s != explosion && LeapLanding(e, s)) continue;
             var parts = (s.Parts ?? []).Select(p => byId.GetValueOrDefault(p)).OfType<Skill>().ToList();
+            if (OnlyWhenTold(v.Id, s.Id)) continue;
             if (MoveOf(s, parts, ActorSkillsPoe2.FirstSkillId + (uint)k, v, m, hit, rarity, attackMs, scaled) is not { } move) continue;
             move = move with { Row = s.Effect };
             // An empty action fires nothing on the client: the part with the projectile is an action of its own (0x1f9).
@@ -345,6 +374,8 @@ public sealed class Poe2MonsterSkills
             // without a key.
             if (s == explosion) move = move with { EndsIt = true, Animation = s.Animation ?? InstanceSessionPoe2.DefaultSpellKey, 
                 MaxCells = Poe2ClientReach.Reach(Poe2Spells.ActionRange * (100 + startsAt) / 100, v.Body, Poe2ClientReach.Player) };
+            if (ClassRange && !minion && s != explosion && ClassCells(s, move, v) is > 0 and var cells)
+                move = move with { StartCells = cells, MaxCells = Poe2ClientReach.Reach(cells, v.Body, Poe2ClientReach.Player) };
             if (s.Effect == v.AttackEffect && move.Kind == MonsterMoveKind.Melee) move = move with { Basic = true, Generic = true };
             // The variety's own attack is a shot (a bow's default attack, the Undertaker's Soulrend): the kit fires it, and
             // the generic swing, which would play that skill as a melee hit, is not for this monster.
@@ -379,17 +410,18 @@ public sealed class Poe2MonsterSkills
         bool castsBolts = CasterBolts && !minion && e.Has("caster") && !e.Has("melee") && !basicShot && !basicShape && held is not { Shoots: true }
             && moves.Any(m => m is { Basic: true, Kind: MonsterMoveKind.Projectile, Spell: true })
             && !moves.Any(m => m.FromReach && !m.Generic || m is { Kind: MonsterMoveKind.Projectile, Spell: false });
+        var ids = new Dictionary<string, uint>(StringComparer.Ordinal);
+        for (int k = 0; k < e.Skills.Count; k++) if (e.Skills[k].RowAt(level) is not null) ids.TryAdd(e.Skills[k].Id, ActorSkillsPoe2.FirstSkillId + (uint)k);
         return new MonsterKit(e.Id, e.Immobile, e.MobileState, (ranged || basicShot) && shotRange > 0 && !closesIn, e.Has("monster_barely_moves"),
             shotRange, moves, deaths, records, meleeId, rangedId)
         {
-            ClosesIn = closesIn, CastsBolts = castsBolts,
+            ClosesIn = closesIn, CastsBolts = castsBolts, SkillIds = ids, FromAfar = !e.Has("melee") && (e.Has("ranged") || e.Has("caster")),
             SwingMultiplier = SwingMultipliers && meleeId is uint swing && e.Skills[(int)(swing - ActorSkillsPoe2.FirstSkillId)] is { Spell: null, DealsNoDamage: false } everyday
                 ? Math.Max(0, 1 + everyday.Multiplier / 10_000.0) : 1,
             BasicShot = basicShot, BasicShape = basicShape, Tends = TendsOf(e, level), Command = CommandOf(e, m), Bomb = BombOf(e, v), Breaker = BreakerOf(e, m),
             Commands = [.. e.Skills.Where(IsCommandable).Select(s => CommandOf(e, m, s))],
             Unasked = [.. e.Skills.Where(s => s.Active is "djinn_fire_slice" or "djinn_triggered_wave").Select(s => CommandOf(e, m, s))],
             DeathCloud = DeathCloudOf(e, m),
-            WalksOut = e.Skills.FirstOrDefault(s => s.Active == "walk_emerge" && s.RowAt(level) is not null) is { } walk ? (ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, walk), walk.CastMs) : null,
             Own = e.Skills.FirstOrDefault(s => s.Effect == v.AttackEffect) is { } basic ? new(basic, level) : null,
             Rows = minion ? e.Skills : null, CompanionMoves = minion ? Poe2CompanionMoves.Of(e, m) : [],
             // A granted slot can be a triggered buff, a projectile or a spinning blade.
@@ -398,6 +430,11 @@ public sealed class Poe2MonsterSkills
                 e.Skills.Count > 0 && e.Skills.All(x => x.Active == "add_buff_to_target_triggered" && x.Role == "part"),
         };
     }
+
+    // What the Executioner's soldiers do only on the walls round his arena (InstanceSessionPoe2.BalconyHelpers.cs): recorded on the official server, 28 Dec, 1.0.1, none
+    // of the 45 with axes cheered or leaped again once it was down.
+    private static bool OnlyWhenTold(string varietyId, string skill) => varietyId.EndsWith("ExecutionerMinion", StringComparison.Ordinal)
+        && skill is "EASInfectedMercArenaTaunt" or "ExecutionerMinionLeapSlam" or "DTTExecutionerMinionsJumpToArena" or "GTInfectedMercIncendiaryBolt" or "GTInfectedMercIncendiaryBoltPostFight";
 
     /// <summary>Whether a monster's everyday attack takes its own skill's BaseMultiplier, as the kit's other moves do.</summary>
     public static bool SwingMultipliers { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_SWING_MULTIPLIER") != "0";
@@ -479,6 +516,19 @@ public sealed class Poe2MonsterSkills
         // Skills it cannot fight with would take its plain attack away.
         return Poe2SkillKinds.OnlyAsSpectre(m.VarietyId, m.Variety) && !InstanceSessionPoe2.SpectreFights(playable) ? null : playable;
     }
+
+    /// <summary>A player's minion with what it carries of its variety's skills: all of them (<see cref="Poe2SkillKinds.CarriesItsSkills"/>, the
+    /// spectres too); those of a gem's own minion that can be bound as well only when a <see cref="SpectreSpell"/> is among them; else the minion as it is, with its attack alone.</summary>
+    public Poe2Monster EquipMinion(Poe2Monster m)
+    {
+        bool carries = Poe2SkillKinds.CarriesItsSkills(m.VarietyId, m.Variety);
+        if (!carries && m.Variety is not { Spectre: not 0 }) return m;
+        return Equip(m, minion: true) is { } made && (carries || made.Kit!.Moves.Any(SpectreSpell)) ? made : m;
+    }
+
+    /// <summary>What a spectre casts beside its everyday attack: a projectile spell with a cooldown that deals damage.</summary>
+    public static bool SpectreSpell(MonsterMove x) => x is { Kind: MonsterMoveKind.Projectile, Spell: true, CooldownSeconds: > 0, Damage.Max: > 0,
+        EndsIt: false, Channels: false, Shot: { DealsNothing: false, Volley: not null } };
 
     // The monsters that are there for one action, which names no end in the tables. Lachlann's surge: her own attack is BitterGuyWifeSwim
     // (empty_action_spell), whose clip fly_away_01 (1666 ms) has 15 contacts, 120 ms and 120 units apart, 168 to 1724 units ahead of her, and
@@ -592,7 +642,7 @@ public sealed class Poe2MonsterSkills
         {
             double duration = s.Stat("base_skill_effect_duration") * (100d + s.Stat("skill_effect_duration_+%")) / 100000;
             if (duration <= 0) return null;
-            double rate = Poe2BossesLate.SpellBase(new("", cold.Be, cold.Inc), level) *
+            double rate = Poe2BossesLate.SpellBase(new("", cold.Be, cold.Inc, Growth: cold.Growth), level) *
                 cold.PerMinute / 60 * rarity * Poe2Monsters.DamageScalePercent / 100d;
             var flight = new Poe2Monsters.ShotProjectile("Metadata/Projectiles/Soulrend",
                 cold.Speed / InstanceSessionPoe2.UnitsPerCell, cold.Radius + Poe2Monsters.ShotSlack,
@@ -694,6 +744,7 @@ public sealed class Poe2MonsterSkills
             CarriesItself = kind is MonsterMoveKind.Dash or MonsterMoveKind.Teleport
                 || a is "monster_dodge_target" or "monster_dodge" or "translate_rotate" or "drive_by_charge",
             CooldownGroup = s.CooldownGroup,
+            Charge = a == "table_charge" ? s.AsBossSkill() : null,
             NeedsNoLine = !Poe2StartLine.Asks(a, s.Flags),
             HitEffect = source.Id,
             Corpses = corpses,
@@ -701,6 +752,7 @@ public sealed class Poe2MonsterSkills
             // A bow's shot without a key of its own plays the action's default: Animation row 1, Melee, for an attack
             // (the projectile class's +0x720, 0x141b1f8b0).
             Animation = Poe2SkillRecordStats.PlayedKey(s.Active, s.Animation) ?? (bowShot ? InstanceSessionPoe2.DefaultMeleeKey : null),
+            DefersSwing = s.Flags?.Contains("melee_defer_damage_prediction") == true,
             MeleeAction = a == "melee" && !bowShot,   // a bow's is the projectile class of ActionTypes Melee
             FromReach = fromReach,
             Curse = curse,
@@ -787,18 +839,18 @@ public sealed class Poe2MonsterSkills
     {
         if (s.Dot is not { PerMinute.Count: > 0 } d) return null;
         var (type, factor) = d.PerMinute.OrderBy(kv => kv.Key, StringComparer.Ordinal).First();
-        double perSecond = factor * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", d.Be, d.Inc), level) / Poe2BossesLate.DotDivisor
+        double perSecond = factor * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", d.Be, d.Inc, Growth: d.Growth), level) / Poe2BossesLate.DotDivisor
             * (scale ?? Poe2Monsters.DamageScalePercent / 100.0) * rarity;
         return (type, perSecond);
     }
 
-    /// <summary>A monster spell's hit at a level: Poe2BossesLate's formula (BaseEffectiveness × (3.885209 + c (L − 1)) ×
+    /// <summary>A monster spell's hit at a level: Poe2BossesLate's formula (BaseEffectiveness × 3.885209 × (1 + growth (L − 1)) ×
     /// (1 + incremental)^(L − 1) × the float factors; poe2db's Flesh Larva mortar at level 55 is 126.9–190.4) × (1 +
     /// BaseMultiplier) × the monsters' damage scale (<see cref="Poe2Monsters.DamageScalePercent"/>) × the rarity's
     /// share <paramref name="rarity"/>.</summary>
     public static (int Min, int Max) SpellHit(SpellData s, int multiplier, int level, double rarity = 1, double? scale = null)
     {
-        double basis = Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", s.Be, s.Inc), level)
+        double basis = Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", s.Be, s.Inc, Growth: s.Growth), level)
             * Math.Max(0, 1 + multiplier / 10_000.0) * (scale ?? Poe2Monsters.DamageScalePercent / 100.0) * rarity;
         int min = Math.Max(1, (int)Math.Round(basis * s.Min));
         return (min, Math.Max(min, (int)Math.Round(basis * s.Max)));
@@ -843,6 +895,8 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     public bool CarriesItself { get; init; }
     /// <summary>The client starts it without a clear line to where it is aimed (<see cref="Poe2StartLine.Asks"/>).</summary>
     public bool NeedsNoLine { get; init; }
+    /// <summary>A charge by the table (<see cref="Poe2AnimationClips.TableCharges"/>), as the bosses' runs take it; null: no such charge.</summary>
+    public Poe2Bosses.Skill? Charge { get; init; }
     /// <summary>The cooldown group it shares with other moves (GrantedEffectsPerLevel CooldownGroup); 0: its cooldown is its own.</summary>
     public int CooldownGroup { get; init; }
     /// <summary>The ACT key the client plays for it (GrantedEffects Animation), for the animation clock.</summary>
@@ -870,6 +924,13 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     /// <summary>The client plays it with the Melee action class (ActiveSkills "melee", ActionTypes 28, vtable 0x14321e7c0),
     /// whose swing plays a queued hit for each target its own sweep reaches (0x141a16550 → 0x141a162a0 → 0x14197d6b0).</summary>
     public bool MeleeAction { get; init; }
+
+    /// <summary>Its skill has melee_defer_damage_prediction: every pattern of its swing may take the place and direction anew.</summary>
+    public bool DefersSwing { get; init; }
+
+    /// <summary>The client's own maximum for it, before the target's size (Poe2MonsterSkills.ClassRange); 0: not known.</summary>
+    public int StartCells { get; init; }
+
     /// <summary>Used from the monster's melee reach: <see cref="MaxCells"/> is added to it (a melee, a slam).</summary>
     public bool FromReach { get; init; }
     /// <summary>The curse it puts on the player, or null.</summary>
@@ -938,10 +999,10 @@ public sealed record MonsterKit(string VarietyId, bool Immobile, Poe2MonsterSkil
     /// default attack, the Undertaker's Soulrend): it never takes the generic melee swing.</summary>
     public bool BasicShot { get; init; }
 
-    /// <summary>The skill it walks out of its hiding place by (walk_emerge) and its cast time in ms. No move: its spawner starts it
-    /// (<see cref="Poe2RoomSpawners"/>).</summary>
-    public (uint SkillId, int CastMs)? WalksOut { get; init; }
-
+    /// <summary>The ids of its skills' records by GrantedEffects Id, parts too (the first of one that it has twice).</summary>
+    public IReadOnlyDictionary<string, uint> SkillIds { get; init; } = new Dictionary<string, uint>();
+    /// <summary>Its tags say ranged or caster and not melee.</summary>
+    public bool FromAfar { get; init; }
     /// <summary>The skills a wild monster ends by, or does when it dies: a spectre does not use them (<see cref="Poe2MonsterSkills.Equip"/>).</summary>
     public IReadOnlySet<uint> EndsUser { get; init; } = new HashSet<uint>();
 

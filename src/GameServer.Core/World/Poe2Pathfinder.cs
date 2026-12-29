@@ -51,6 +51,33 @@ public static class Poe2Pathfinder
                 ? cells[y * width + x] is var v && v >= 5 ? 255 : v : 0, largestBody);
     }
 
+    /// <summary>Where a search may end: the range the action that walks was given (1.0.1 <c>0x1421cb750</c>, its fourth argument), so that the
+    /// walk to a target ends at the first place from which the action starts (<see cref="Poe2ClientReach.InRange"/>). The default is a Move's:
+    /// the goal cell itself.</summary>
+    /// <param name="Minimum">The minimum distance less 1 (cells).</param>
+    /// <param name="Maximum">The maximum distance less 1 (cells).</param>
+    /// <param name="Tolerance">The target's targeting size, taken off every distance.</param>
+    /// <param name="LineBlockedAt">The first cell that blocks the line from a cell to the goal; null: the action needs no line.</param>
+    public readonly record struct Range(int Minimum, int Maximum, int Tolerance, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? LineBlockedAt = null)
+    {
+        internal int Reach => Maximum + Tolerance;
+
+        /// <summary>How far outside of the range the distance <paramref name="d"/> is (0x1421c91b0), <paramref name="cross"/> added; 0 inside.</summary>
+        internal float Outside(float d, float cross)
+        {
+            d = MathF.Max(0f, d - Tolerance);
+            return d > Maximum ? d - Maximum + cross : Minimum > d ? Minimum - d + cross : 0f;
+        }
+
+        /// <summary>The search may end on a cell in range: its line to the goal is clear, or blocked only within the target's own size.</summary>
+        internal bool EndsAt((int X, int Y) cell, (int X, int Y) goal)
+        {
+            if (LineBlockedAt is null || LineBlockedAt(cell, goal) is not { } blocked) return true;
+            int dx = goal.X - blocked.X, dy = goal.Y - blocked.Y;
+            return Tolerance != 0 && dx * dx + dy * dy <= Tolerance * Tolerance;
+        }
+    }
+
     /// <summary>What the search returns: the waypoints in walking order (start first, the end last; empty when the
     /// mover stays), whether the goal was reached, the search's own result (false also for a path that stops short with
     /// the straight line blocked by walls) and whether the older search (<see cref="Older"/>) made it.</summary>
@@ -101,13 +128,14 @@ public static class Poe2Pathfinder
     /// line from its own cell to a corner is then asked from there (1.0: 0x1421bfcbe, 0x141ecf830).</param>
     /// <param name="player">The mover has a Player component: the corners are thinned a second time (1.0: settings +0x470, set by
     /// 0x1421c2110 for a Player only; 0x1421bfe5f).</param>
+    /// <param name="range">Where the walk may end; the default: on the goal.</param>
     public static Result Find(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize,
         IReadOnlyList<Body>? bodies = null, bool monster = true, int minEllipse = 20, FallbackSearch? fallback = null,
-        (double X, double Y)? within = null, bool player = false)
+        (double X, double Y)? within = null, bool player = false, Range range = default)
     {
         if (goal.X < 0 || goal.X >= area.TilesWide * Tile || goal.Y < 0 || goal.Y >= area.TilesHigh * Tile)
             return new([], false, false, false);
-        var search = new Search(area, start, goal, size, bodySize, bodies ?? [], minEllipse);
+        var search = new Search(area, start, goal, size, bodySize, bodies ?? [], minEllipse, range);
         if (search.StartBlocked())
             return (fallback ?? OlderSearch)(area, start, goal, size, bodySize, bodies ?? [], false) with { Fallback = true };
         var result = search.Run(within, player, out bool reached, out bool tryOlder);
@@ -137,19 +165,83 @@ public static class Poe2Pathfinder
     /// <param name="limit">The expansion limit: 100 for a normal monster, 1000 for a unique one (rarity 3) or a pet
     /// (PetAi), 10 when the Pathfinding's +0xd0 byte is set, −1 for a Player.</param>
     public static Result Older(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize,
-        IReadOnlyList<Body> bodies, bool coarse, int limit)
+        IReadOnlyList<Body> bodies, bool coarse, int limit, Range range = default)
     {
         if (goal.X < 0 || goal.Y < 0 || goal.X >= area.TilesWide * Tile || goal.Y >= area.TilesHigh * Tile) return new([], false, false, true);
-        return new OlderEngine(area, start, goal, size, bodySize, bodies, limit).Run(coarse);
+        return new OlderEngine(area, start, goal, size, bodySize, bodies, limit, range).Run(coarse);
     }
+
+    /// <summary>The bodies by their 23-cell tile, in the order they came, as the terrain lists them. One of these serves every search of a thread
+    /// (as <see cref="t_nodes"/> does): it is filled for each, and makes nothing new.</summary>
+    internal sealed class TileBodies
+    {
+        // The tiles round the start: a search asks no farther than its window and the largest body's reach. One that lies outside is still found, by going through all.
+        const int Span = 32;
+        [ThreadStatic] static TileBodies? t_one;
+        readonly int[] _first = new int[Span * Span], _last = new int[Span * Span];     // a body's number + 1; 0: none
+        int[] _next = new int[64];
+        IReadOnlyList<Body> _bodies = [];
+        int _x, _y;
+
+        public static TileBodies Of(IReadOnlyList<Body> bodies, (int X, int Y) start)
+        {
+            var one = t_one ??= new();
+            one.Fill(bodies, start);
+            return one;
+        }
+
+        void Fill(IReadOnlyList<Body> bodies, (int X, int Y) start)
+        {
+            Array.Clear(_first);
+            (_bodies, _x, _y) = (bodies, start.X / Tile - Span / 2, start.Y / Tile - Span / 2);
+            if (_next.Length < bodies.Count) _next = new int[bodies.Count * 2];
+            for (int k = 0; k < bodies.Count; k++)
+            {
+                _next[k] = 0;
+                int x = bodies[k].X / Tile - _x, y = bodies[k].Y / Tile - _y;
+                if ((uint)x >= Span || (uint)y >= Span) continue;
+                int at = x * Span + y;
+                if (_first[at] == 0) _first[at] = k + 1;
+                else _next[_last[at] - 1] = k + 1;
+                _last[at] = k + 1;
+            }
+        }
+
+        public int Count => _bodies.Count;
+        public Body this[int one] => _bodies[one - 1];
+
+        /// <summary>The first body of a tile, 0 for none.</summary>
+        public int First(int tx, int ty)
+        {
+            int x = tx - _x, y = ty - _y;
+            return (uint)x < Span && (uint)y < Span ? _first[x * Span + y] : Far(0, tx, ty);
+        }
+
+        /// <summary>The one after it in the same tile, 0 for none.</summary>
+        public int Next(int one, int tx, int ty)
+        {
+            int x = tx - _x, y = ty - _y;
+            return (uint)x < Span && (uint)y < Span ? _next[one - 1] : Far(one, tx, ty);
+        }
+
+        int Far(int after, int tx, int ty)
+        {
+            for (int k = after; k < _bodies.Count; k++)
+                if (_bodies[k].X / Tile == tx && _bodies[k].Y / Tile == ty) return k + 1;
+            return 0;
+        }
+    }
+
+    [ThreadStatic] static bool[]? t_gathered;
 
     sealed class Search
     {
         readonly Area _area;
         readonly (int X, int Y) _start, _goal;
         readonly int _size, _bodySize, _radius, _minEllipse;
-        readonly Dictionary<(int X, int Y), List<Body>> _byTile = [];
-        readonly List<Body>?[] _gathered = new List<Body>?[TileSpan * TileSpan];
+        readonly Range _range;
+        readonly TileBodies _byTile;
+        readonly bool[] _gathered;
         readonly (int X, int Y) _tileOrigin, _origin;
         readonly Node[] _nodes;
         readonly List<(int Index, float F)> _heap;
@@ -161,16 +253,14 @@ public static class Poe2Pathfinder
         int _circle, _reach2, _reach, _cap;
         (int X, int Y) _mid;
 
-        public Search(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize, IReadOnlyList<Body> bodies, int minEllipse)
+        public Search(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize, IReadOnlyList<Body> bodies, int minEllipse, Range range)
         {
+            _range = range;
             (_area, _start, _goal, _size, _bodySize, _minEllipse) = (area, start, goal, size, bodySize, minEllipse);
             _radius = unchecked(bodySize - 1 + area.LargestBody);
-            foreach (var b in bodies)
-            {
-                var key = (b.X / Tile, b.Y / Tile);
-                if (!_byTile.TryGetValue(key, out var list)) _byTile[key] = list = [];
-                list.Add(b);
-            }
+            _byTile = TileBodies.Of(bodies, start);
+            _gathered = t_gathered ??= new bool[TileSpan * TileSpan];
+            Array.Clear(_gathered);
             _tileOrigin = (start.X / Tile - 8, start.Y / Tile - 8);
             _origin = (start.X - Half, start.Y - Half);
             _nodes = t_nodes ??= new Node[Window * Window];
@@ -211,9 +301,11 @@ public static class Poe2Pathfinder
             for (int y = y0; y < y1; y++)
                 for (int x = x0; x < x1; x++)
                 {
-                    if ((uint)x > 16 || (uint)y > 16 || _gathered[x * TileSpan + y] is not { } list) continue;
-                    foreach (var b in list)
+                    if ((uint)x > 16 || (uint)y > 16 || !_gathered[x * TileSpan + y]) continue;
+                    int tx = x + _tileOrigin.X, ty = y + _tileOrigin.Y;
+                    for (int one = _byTile.First(tx, ty); one != 0; one = _byTile.Next(one, tx, ty))
                     {
+                        var b = _byTile[one];
                         int dx = b.X - _start.X, dy = b.Y - _start.Y, reach = Math.Max(_bodySize + 1 + b.Size, 1) - 1;
                         if ((uint)(dx * dx + dy * dy) < (uint)(reach * reach)) return true;
                     }
@@ -234,7 +326,7 @@ public static class Poe2Pathfinder
                     if (x >= _tiles.X0 && x < _tiles.X1 && y >= _tiles.Y0 && y < _tiles.Y1) continue;
                     int rx = x - _tileOrigin.X, ry = y - _tileOrigin.Y;
                     if ((uint)rx <= 16 && (uint)ry <= 16)
-                        _gathered[rx * TileSpan + ry] = _byTile.TryGetValue((x, y), out var list) ? list : null;
+                        _gathered[rx * TileSpan + ry] = true;
                     if (_stamp) StampTile(x, y);
                 }
             _tiles = (x0, y0, x1, y1);
@@ -261,9 +353,10 @@ public static class Poe2Pathfinder
         {
             if ((uint)ty >= (uint)_area.TilesHigh || (uint)tx >= (uint)_area.TilesWide) return;
             int rx = tx - _tileOrigin.X, ry = ty - _tileOrigin.Y;
-            if ((uint)rx > 16 || (uint)ry > 16 || _gathered[rx * TileSpan + ry] is not { } list) return;
-            foreach (var b in list)
+            if ((uint)rx > 16 || (uint)ry > 16 || !_gathered[rx * TileSpan + ry]) return;
+            for (int one = _byTile.First(tx, ty); one != 0; one = _byTile.Next(one, tx, ty))
             {
+                var b = _byTile[one];
                 int r = _bodySize + Math.Max(b.Size, 0), inner = r >= 3 ? r - 2 : 1;
                 int outer2 = r * r, inner2 = inner * inner;
                 int x = b.X, y = b.Y;
@@ -330,15 +423,14 @@ public static class Poe2Pathfinder
             return 2;
         }
 
-        // 0x141edc670: the distance to the goal outside the range [0, 0], plus 0.001 × |cross| with the start's line.
+        // 0x141edc670: the distance to the goal outside the range, plus 0.001 × |cross| with the start's line.
         float Heuristic(int x, int y)
         {
             int wx = x - _goal.X, wy = y - _goal.Y, vx = _goal.X - _start.X, vy = _goal.Y - _start.Y;
             float d = MathF.Sqrt((uint)(wx * wx + wy * wy));
             int c = vy * wx - wy * vx;
             float cross = Math.Abs(c) * 0.001f;
-            if (d > 0f) return d - 0f + cross;
-            return 0f;
+            return _range.Outside(d, cross);
         }
 
         // 0x141ee15b0: whether the neighbour of (x, y) in `dir` is a wall; an open one not reached yet gets (x, y) as a
@@ -517,8 +609,8 @@ public static class Poe2Pathfinder
             _mid = ((_goal.X + _start.X) / 2, (_goal.Y + _start.Y) / 2);
             float c = _ellipse * 0.433f;
             _circle = unchecked((int)(long)(c * c));
-            _reach = 0;
-            _reach2 = 0;
+            _reach = _range.Reach;
+            _reach2 = _reach * _reach;
             uint cap = unchecked((uint)(long)(_h0 * 0.33f));
             _cap = (int)(cap < 5 ? 5 : cap > 22 ? 22 : cap);
 
@@ -530,7 +622,7 @@ public static class Poe2Pathfinder
                 if (cf != node.F) continue;
                 int cx = _origin.X + ci / Window, cy = _origin.Y + ci % Window;
                 if (bestH > node.H) { best = (cx, cy); bestH = node.H; }
-                if (node.H == 0f) { end = (cx, cy); reached = true; break; }
+                if (node.H == 0f && _range.EndsAt((cx, cy), _goal)) { end = (cx, cy); reached = true; break; }
                 Touch(ref node);
                 node.Flags |= Closed;
                 int state = node.Flags & 0xf;
@@ -606,7 +698,7 @@ public static class Poe2Pathfinder
         // 0x141eeb010: the line between two cells is clear of narrow ground and of stamped bodies and walls.
         bool LineClear((int X, int Y) a, (int X, int Y) b)
         {
-            foreach (var (x, y) in ClientPathfinder.Line(a, b))
+            foreach (var (x, y) in ClientPathfinder.Cells(a, b))
                 if (!OnLine(x, y)) return false;
             return true;
         }
@@ -646,7 +738,7 @@ public static class Poe2Pathfinder
         bool TerrainLineBlocked((int X, int Y) a, (int X, int Y) b)
         {
             if (_size + 1 == 0) return false;
-            foreach (var (x, y) in ClientPathfinder.Line(a, b))
+            foreach (var (x, y) in ClientPathfinder.Cells(a, b))
                 if ((uint)(_size + 1) > (uint)WalkAt(x, y)) return true;
             return false;
         }
@@ -655,10 +747,10 @@ public static class Poe2Pathfinder
     // 0x142f1f6b8 / 0x142f1f670: the older search's neighbours per parent direction (8: the start, all of them).
     static readonly int[][] Ahead = [[6, 2, 5], [6, 3, 7], [7, 0, 4], [5, 1, 4], [6, 2, 5, 3, 7], [6, 3, 7, 0, 4], [5, 1, 7, 0, 4], [6, 2, 5, 1, 4], [6, 2, 5, 3, 1, 7, 0, 4]];
 
-    sealed class OlderEngine((int X, int Y) start, (int X, int Y) goal, Area area, int size, int bodySize, IReadOnlyList<Body> bodies, int limit)
+    sealed class OlderEngine((int X, int Y) start, (int X, int Y) goal, Area area, int size, int bodySize, IReadOnlyList<Body> bodies, int limit, Range range)
     {
-        public OlderEngine(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize, IReadOnlyList<Body> bodies, int limit)
-            : this(start, goal, area, size, bodySize, bodies, limit) { }
+        public OlderEngine(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize, IReadOnlyList<Body> bodies, int limit, Range range)
+            : this(start, goal, area, size, bodySize, bodies, limit, range) { }
 
         readonly Node[] _nodes = t_nodes ??= new Node[Window * Window];
         readonly List<(int Index, float F)> _heap = t_heap ??= [];
@@ -667,7 +759,7 @@ public static class Poe2Pathfinder
         readonly List<(int X, int Y)> _coarse = [];
         readonly List<float> _coarseLength = [];
         // The bodies by their tile, as the terrain lists them: a miss asks for the bodies round thousands of cells.
-        readonly ILookup<(int X, int Y), Body>? _byTile = bodies.Count == 0 ? null : bodies.ToLookup(b => (b.X / Tile, b.Y / Tile));
+        readonly TileBodies _byTile = TileBodies.Of(bodies, start);
         int _gen;
 
         int WalkAt(int x, int y) => (uint)x < (uint)area.Width && (uint)y < (uint)area.Height ? area.Walk(x, y) : 0;
@@ -682,7 +774,7 @@ public static class Poe2Pathfinder
         bool LineBlocked((int X, int Y) a, (int X, int Y) b)
         {
             if (size + 1 == 0) return false;
-            foreach (var (x, y) in ClientPathfinder.Line(a, b))
+            foreach (var (x, y) in ClientPathfinder.Cells(a, b))
                 if (TooNarrow(x, y)) return true;
             return false;
         }
@@ -691,14 +783,15 @@ public static class Poe2Pathfinder
         // cells, d² < (mover + body size)²).
         bool InBody(int x, int y)
         {
-            if (_byTile is null) return false;
+            if (_byTile.Count == 0) return false;
             int r = bodySize - 1 + area.LargestBody;
             int tx0 = Math.Min(Math.Max((x - r) / Tile, 0), area.TilesWide), ty0 = Math.Min(Math.Max((y - r) / Tile, 0), area.TilesHigh);
             int tx1 = Math.Min(Math.Max((x + r) / Tile + 1, 0), area.TilesWide), ty1 = Math.Min(Math.Max((y + r) / Tile + 1, 0), area.TilesHigh);
             for (int ty = ty0; ty < ty1; ty++)
                 for (int tx = tx0; tx < tx1; tx++)
-                    foreach (var b in _byTile[(tx, ty)])
+                    for (int one = _byTile.First(tx, ty); one != 0; one = _byTile.Next(one, tx, ty))
                     {
+                        var b = _byTile[one];
                         int dx = b.X - x, dy = b.Y - y, reach = Math.Max(bodySize + 1 + b.Size, 1) - 1;
                         if ((uint)(dx * dx + dy * dy) < (uint)(reach * reach)) return true;
                     }
@@ -707,18 +800,18 @@ public static class Poe2Pathfinder
 
         bool LineInBody((int X, int Y) a, (int X, int Y) b)
         {
-            foreach (var (x, y) in ClientPathfinder.Line(a, b))
+            foreach (var (x, y) in ClientPathfinder.Cells(a, b))
                 if (InBody(x, y)) return true;
             return false;
         }
 
-        // 0x141edc670 for the range [0, 0].
+        // 0x141edc670.
         float Heuristic(int x, int y)
         {
             int wx = x - goal.X, wy = y - goal.Y, vx = goal.X - start.X, vy = goal.Y - start.Y;
             float d = MathF.Sqrt((uint)(wx * wx + wy * wy));
             float cross = Math.Abs(vy * wx - wy * vx) * 0.001f;
-            return d > 0f ? d - 0f + cross : 0f;
+            return range.Outside(d, cross);
         }
 
         static float Distance((int X, int Y) a, (int X, int Y) b) =>
@@ -784,7 +877,7 @@ public static class Poe2Pathfinder
                 if (cf != c.F) continue;
                 int cx = start.X - Half + ci / Window, cy = start.Y - Half + ci % Window;
                 if (bestH > c.H) { best = (cx, cy); bestH = c.H; }
-                if (c.H == 0f) { end = (cx, cy); reached = true; break; }
+                if (c.H == 0f && range.EndsAt((cx, cy), goal)) { end = (cx, cy); reached = true; break; }
                 if (++expansions > (uint)limit) break;
                 Touch(ref c);
                 c.Flags |= Closed;

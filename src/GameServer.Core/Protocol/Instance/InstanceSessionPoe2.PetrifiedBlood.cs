@@ -31,6 +31,6 @@ public sealed partial class InstanceSessionPoe2
         if (_playerBlood <= 0 || _playerLife <= 0 || _playerBlood < _maximumLife / 2.0
             || S(CombatStatsLocked(now), "remove_corrupted_blood_when_corrupted_blood_reaches_maximum_to_gain_petrified_blood") == 0) return [];
         _playerBlood = 0;
-        return GrantSupportBuff(0, PetrifiedBuff, PetrifiedSeconds, now, (PetrifiedLoses, Poe2Build.Stat(0x3216), 150), (PetrifiedPrevents, Poe2Build.Stat(0x31d4), 20), (ArmourOfLife, Poe2Build.Stat(0x7307), 100));
+        return GrantSupportBuff(0, PetrifiedBuff, PetrifiedSeconds, now, (PetrifiedLoses, 0x3217u, 150), (PetrifiedPrevents, 0x31d5u, 20), (ArmourOfLife, 0x730bu, 100));
     }
 }

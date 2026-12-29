@@ -89,13 +89,16 @@ public sealed partial class InstanceSessionPoe2
             return MainHand?.Grants is { Levels: [var first, ..] } grants && BaseSkillGem(grants.Id) is { } based ? (based, first[0], byte.MaxValue) : null;
         if (skillId == Poe2StartingSkills.BlockingSkillId)
             return BlockingGem is { } blocking ? (blocking, BlockingSkillLevel, byte.MaxValue - 1) : null;
-        // The hands' own attack, at the level its record is granted with and without supports: a melee one, or a bow's Bow Shot, a crossbow's Crossbow Shot.
-        if (DefaultStrike(skillId) is { } strike) return (strike, strike.Levels[0].GemLevel, byte.MaxValue - 2);
+        // The hands' own attack, at the level its record is granted with and without supports: a melee one, a bow's Bow Shot, a crossbow's Crossbow Shot,
+        // or a trap tool's throw, which the item table does not have.
+        if (DefaultStrike(skillId) is { } strike) return (strike, Poe2StartingSkills.PlainLevel(strike, _level).GemLevel, byte.MaxValue - 2);
         if (IsItemSkill(skillId)) return ItemSkillOf(skillId);
         if (ModSkillRow(skillId) is not null) return ModSkillGem(skillId);
+        if (skillId == Poe2StartingSkills.WeaponAttackId && WeaponAttackGem is { } trap && trap.Is("ThrowsTrap"))
+            return (trap, Poe2StartingSkills.PlainLevel(trap, _level).GemLevel, byte.MaxValue - 2);
         if (skillId == Poe2StartingSkills.WeaponAttackId)
-            return WeaponAttackGem is { } own && (WieldedClass() is Poe2Items.BowWieldable or Poe2Items.CrossbowWieldable || own.Is("Grenade")) && MainHand?.Attack is { } attack
-                ? (own, own.Levels.First(l => l.EffectsPerLevelRow == attack.EffectsPerLevelRow).GemLevel, byte.MaxValue - 2) : null;
+            return WeaponAttackGem is { } own && (WieldedClass() is Poe2Items.BowWieldable or Poe2Items.CrossbowWieldable || own.Is("Grenade")) && MainHand?.Attack is not null
+                ? (own, Poe2StartingSkills.PlainLevel(own, _level).GemLevel, byte.MaxValue - 2) : null;
         if (HandSkillOf(skillId) is { } hand) return (hand.Effect, hand.Level, hand.Slot);
         if (SocketedGemOf(skillId) is { } socketed) return socketed;
         uint slot = InstanceGemsPoe2.SlotOf(skillId);
@@ -156,7 +159,8 @@ public sealed partial class InstanceSessionPoe2
     internal static double ActionSeconds(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat, AttackPoe2? weapon)
     {
         int cast = BaseCastMs(effect, combat);
-        bool attack = effect?.Is("Attack") == true || (effect?.Is("Spell") != true && weapon is not null);
+        // One that is neither an attack nor a spell takes its own time (0x141d86980, OwnUseTime).
+        bool attack = effect?.Is("Attack") == true || (effect?.Is("Spell") != true && weapon is not null && !(OwnUseTime && cast > 0));
         // An attack: the main hand's time as the client asks for it (Poe2AttackTime; the off hand's choice is the
         // session's, PlayerAttackClock).
         if (attack && weapon is { } w) return AttacksPoe2.AttackSeconds(w.AttackMs, combat);
@@ -201,6 +205,10 @@ public sealed partial class InstanceSessionPoe2
         return cast;
     }
 
+    /// <summary>Whether every skill with a behaviour of its own asks for the weapons its gem names, as the others do: Blade Plunge began with a wand
+    /// (Game_POE2_WEAPON_ALWAYS_ASKED).</summary>
+    public static bool WeaponAlwaysAsked { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WEAPON_ALWAYS_ASKED") != "0";
+
     // A use (0x1a5) of a skill with a behaviour: null when it has none (the older paths answer it). Refused (nothing
     // sent, no cost): a cooldown not ready, too little mana. Else the action in progress ends, the cost is paid, the
     // cooldown starts, the action's time is set, a held behaviour keeps the hold, and the echo (0x1c8) and the
@@ -216,7 +224,8 @@ public sealed partial class InstanceSessionPoe2
             _held = null;
             return ReleaseRegistered(now);
         }
-        if ((ReferenceEquals(behaviour, ActionOnly) || ReferenceEquals(behaviour, InstantAction)) && GemOf(skillId) is { } bare && !AttacksPoe2.WeaponAllows(bare.Gem, WieldedClass())) return [];
+        if ((WeaponAlwaysAsked && !repeat || ReferenceEquals(behaviour, ActionOnly) || ReferenceEquals(behaviour, InstantAction)) && GemOf(skillId) is { } bare && !AttacksPoe2.WeaponAllows(bare.Gem, WieldedClass())
+            && !(bare.Gem.Effect.Is("ShieldSkill") && AttacksPoe2.WeaponAllows(bare.Gem, OffHand?.Wieldable ?? 0))) return [];     // Raise Shield and Parry name what the other hand holds
         // Profane Ritual: its corpse is the action's target, so that the client marks the same one.
         Corpse? marked = null;
         if (key == RitualEffect)
@@ -224,6 +233,13 @@ public sealed partial class InstanceSessionPoe2
             var own = Walk.Cell(now);
             marked = RitualCorpse(target, (own.X + aim.X, own.Y + aim.Y), now);
             if (marked is not null) (target, aim) = (marked.Id, (marked.Cell.X - own.X, marked.Cell.Y - own.Y));
+        }
+        if (key == SacrificeRitualEffect)
+        {
+            marked = RareCorpse(target, now);
+            if (marked is null && !SacrificesHimself) return [];
+            target = marked?.Id;
+            if (marked is not null && Walk.Cell(now) is var here) aim = (marked.Cell.X - here.X, marked.Cell.Y - here.Y);
         }
         // A channel that a stun or a freeze cut begins again (InterruptActions): the client's action is gone.
         bool goesOn = repeat && !HeldChannelCut(key, skillId) && _cutChannel != skillId;
@@ -272,11 +288,14 @@ public sealed partial class InstanceSessionPoe2
         int counted = _usesCounted;
         // From the next use on; an attack's path has counted it already, and a channel is one use.
         IEnumerable<byte[]> Counted() => goesOn && (channel || behaviour.OneChannel) || _usesCounted != counted ? [] : GainTailwind(skillId, now);
-        if (behaviour.Instant)   // beside the action in progress
+        if (behaviour.Instant || IsInstant(skillId))   // beside the action in progress
         {
             cast = cast with { Start = now, Seconds = 0 };
             StartCooldown(cast);
-            return [StartPlayerAction(cast.From.X, cast.From.Y, cast.AimCell.X, cast.AimCell.Y, skillId, flags, cast.Monster is not null ? target : null), .. spent, .. behaviour.Use(this, cast), .. Counted()];
+            var instant = sacrificed;
+            cast = SpendTribute(cast, now, instant);
+            var taken = ConsumeSkillCharges(cast, now);     // before the behaviour, as below
+            return [.. instant, StartPlayerAction(cast.From.X, cast.From.Y, cast.AimCell.X, cast.AimCell.Y, skillId, flags, cast.Monster is not null ? target : null), .. spent, .. behaviour.Use(this, cast), .. taken, .. Counted()];
         }
         CancelAttack(now);
         _approach = null;
@@ -298,8 +317,9 @@ public sealed partial class InstanceSessionPoe2
         if (behaviour.Echo && !staffOnly)
         {
             var at = cast.AimCell;
-            sent.Add(StartPlayerAction(cast.From.X, cast.From.Y, at.X, at.Y, skillId, cast.Monster is not null || marked is not null ? flags : GroundFlags(flags),
-                cast.Monster is not null || marked is not null ? target : null));
+            // Herself too when the client says so: AddBuffToTarget (Eclipse) does not start without a target that lives (0x141d99db0).
+            bool aimed = cast.Monster is not null || marked is not null || target == PlayerId;
+            sent.Add(StartPlayerAction(cast.From.X, cast.From.Y, at.X, at.Y, skillId, aimed ? flags : GroundFlags(flags), aimed ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
         sent.AddRange(behaviour.Use(this, cast));
@@ -398,6 +418,7 @@ public sealed partial class InstanceSessionPoe2
         _useToSpend = null;
         _charging = null;
         _rampage = null;
+        _chariotCut = _chariot is not null;
     }
 
     // How long something that began now has lasted at a time (the game's clock stands still in a pause).
@@ -432,12 +453,14 @@ public sealed partial class InstanceSessionPoe2
     // ---- Hits --------------------------------------------------------------------------------------------------------
 
     /// <summary>Grid cells per unit of an area radius stat (active_skill_base_area_of_effect_radius and the like, and a
-    /// hit's radius in gems.json): 10 units are a metre (the wiki), a cell is 250/23 world units and a world unit about a
-    /// centimetre, so 10 / (250/23) = 0.92 (K1's convention, within 8 % of PoE1's live 1 : 1, Righteous Fire). Every
-    /// skill radius goes through <see cref="AreaCells"/>; <see cref="UnitsPerCell"/> stays for world units (positions,
-    /// projectile speeds, the weapons' attack distance). Before the skills merge, Rolling Slam divided its radius by
-    /// UnitsPerCell, about ten times too small.</summary>
-    public const double CellsPerAreaUnit = 10 / UnitsPerCell;
+    /// hit's radius in gems.json): one. The client compares the radius with whole cells as it is, dx² + dy² ≤ (radius + the
+    /// target's targeting size)² (27643583: the getter 0x141c22980, the tests 0x14170b160, 0x141d56d60, 0x141eb5ab0), and
+    /// multiplies it by 250/23 only to draw it. The official server does the same: Lightning Arrow's beams, radius 32, reach 32
+    /// cells and the target's size. The client shows a radius of 10 as one metre, so a metre in its texts is taken as 10 cells.
+    /// The distances that are not areas (bell_distance_limit_for_recall 0x141dc5ba1, arc_chain_distance 0x141faa52e,
+    /// vivid_stag_spacing 0x141ff60b6) are cells too. <see cref="UnitsPerCell"/> stays for world units (positions, projectile
+    /// speeds, the weapons' attack distance).</summary>
+    public const double CellsPerAreaUnit = 1;
 
     /// <summary>An area radius stat's value in grid cells (<see cref="CellsPerAreaUnit"/>).</summary>
     public static double AreaCells(double units) => units * CellsPerAreaUnit;
@@ -490,7 +513,7 @@ public sealed partial class InstanceSessionPoe2
         int before = _monsterLife[monster];
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
-        if (_gasClouds.Count + _minionGas.Count + _spellGas.Count + _oil.Count + _oiled.Count + _spears.Count + _lodged.Count + _trapBombs.Count + _plannedGrenades.Count > 0 && IsDetonator(GemOf(cast.SkillId)?.Gem)) Schedule(now, t => DetonateAround(MonsterCell(monster, t), 0, t));
+        if (_gasClouds.Count + _minionGas.Count + _spellGas.Count + _oil.Count + _oiled.Count + _spears.Count + _explosiveSpears.Count + _lodged.Count + _trapBombs.Count + _plannedGrenades.Count > 0 && IsDetonator(GemOf(cast.SkillId)?.Gem)) Schedule(now, t => DetonateAround(MonsterCell(monster, t), 0, t));
         if (_spearheads.ContainsKey(monster) || _bombs.Exists(b => b.Monster == monster)) Schedule(now, t => DetonateSpearheads(GemOf(cast.SkillId)?.Gem, monster, t));
         Provoke(monster);
         var from = origin ?? Walk.Look(now);
@@ -498,14 +521,21 @@ public sealed partial class InstanceSessionPoe2
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
         sent.Add(TrackHit(projectile && ProjectileHitAction
             ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now, knockback, cast.Sequence)
-            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? _clientSequence : null, knockback: knockback),
+            : InstanceSkillsPoe2.ActionHit(cast.By ?? PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle,
+                cast.By is { } by ? _actionSequences.TryGetValue(by, out ushort n) ? ActionSequence(n) : NoActionSequence : withAction ? _clientSequence : null, knockback: knockback),
             monster, now));
         if (knockback is short push)
         {
             PushMonster(monster, angle, push, now);
             KnockedBack(monster, cast.SkillId, now);
         }
+        if (cast.ByTotem) _hitStunIncrease = TotemStunIncrease(now);
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now, mitigated: byType));
+        if (cast.ByTotem)
+        {
+            _hitStunIncrease = 0;
+            sent.AddRange(TotemHit(monster, now));
+        }
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
         NoteHitKind(cast, monster, projectile, now);
@@ -555,8 +585,14 @@ public sealed partial class InstanceSessionPoe2
     /// </summary>
     internal byte[] PlayerProjectileHit(uint skillId, uint target, ushort flags, byte angle, double now, short? knockback = null, ushort? use = null) =>
         ProjectileHitCast && _clientActionSkill == skillId && now < _clientActionEnds
-            ? InstanceSkillsPoe2.ActionHit(PlayerId, target, flags, angle, _clientSequence, knockback: knockback)
-            : InstanceSkillsPoe2.ProjectileHit(PlayerId, target, flags, angle, knockback, use ?? _clientSequence);
+            ? HitPlacesPoe2.Placed(InstanceSkillsPoe2.ActionHit(PlayerId, target, flags, angle, _clientSequence, knockback: knockback), use ?? _clientSequence, PlayerId, _hitClone)
+            : ShotHit(PlayerId, target, flags, angle, knockback, use ?? _clientSequence);
+
+    // The clone that owns the projectile whose hit is being dealt; null: not known (a fork's, a hit without a projectile).
+    private byte? _hitClone;
+
+    private byte[] ShotHit(uint attacker, uint target, ushort flags, byte angle, short? knockback, ushort sequence) =>
+        HitPlacesPoe2.Placed(InstanceSkillsPoe2.ProjectileHit(attacker, target, flags, angle, knockback, sequence, HitPlacesPoe2.Enabled ? _hitClone : null), sequence, attacker, _hitClone);
 
     // Hooks for one generic pass over a cast's supports (K4's InstanceSessionPoe2.Supports.cs may implement them; an
     // unimplemented one is a no-op): the cast before it runs (more projectiles, damage, radius, action time), a hit's
@@ -567,35 +603,46 @@ public sealed partial class InstanceSessionPoe2
     partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int damage, double now, List<byte[]> sent);
 
     /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
-    internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>
-        monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0 ? [] : DamageMonster(monster, Math.Max(0, damage), now, hit: false);
+    internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now)
+    {
+        if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return [];
+        _beyondSight = true;
+        try { return DamageMonster(monster, Math.Max(0, damage), now, hit: false).ToList(); }
+        finally { _beyondSight = false; }
+    }
 
     /// <summary>Whether the i-th monster is alive.</summary>
     internal bool MonsterAlive(int i) => i >= 0 && i < _monsters.Count && _monsterLife[i] > 0;
 
-    /// <summary>The live monsters whose cell is within <paramref name="radius"/> cells (plus <see cref="AreaSlack"/>) of
-    /// <paramref name="centre"/> at <paramref name="now"/>, nearest first.</summary>
+    // How far past an area's edge the i-th monster's cell may be and still be in it.
+    private double AreaBody(int i) => AreaSlackOn ? AreaSlack : MonsterBody(i).TargetingSize;
+
+    /// <summary>The live monsters within <paramref name="radius"/> cells and their targeting size of <paramref name="centre"/> at
+    /// <paramref name="now"/>, nearest first.</summary>
     internal List<int> MonstersInRadius((double X, double Y) centre, double radius, double now)
     {
-        double r = radius + AreaSlack;
         return [.. Enumerable.Range(0, _monsters.Count).Where(MonsterAlive)
-            .Select(i => (i, d: Dist(MonsterPosition(i, now), centre))).Where(x => x.d <= r).OrderBy(x => x.d).Select(x => x.i)];
+            .Select(i => (i, d: Dist(MonsterPosition(i, now), centre))).Where(x => x.d <= radius + AreaBody(x.i)).OrderBy(x => x.d).Select(x => x.i)];
     }
 
     /// <summary>The live monsters within <paramref name="range"/> cells of <paramref name="from"/> and within
-    /// <paramref name="halfAngle"/> degrees of <paramref name="direction"/> (a cone; plus <see cref="AreaSlack"/> on the
-    /// range), nearest first.</summary>
+    /// <paramref name="halfAngle"/> degrees of <paramref name="direction"/> (a cone; each with its targeting size, as
+    /// <see cref="InWedge"/>), nearest first.</summary>
     internal List<int> MonstersInCone((double X, double Y) from, (double X, double Y) direction, double range, double halfAngle, double now)
     {
-        double cos = Math.Cos(halfAngle * Math.PI / 180), length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+        var (sin, cos) = Math.SinCos(halfAngle * Math.PI / 180);
+        double length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
         var result = new List<(int I, double D)>();
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (!MonsterAlive(i)) continue;
             var p = MonsterPosition(i, now);
             double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
-            if (d > range + AreaSlack) continue;
-            if (d > AreaSlack && length > 0 && (dx * direction.X + dy * direction.Y) / (d * length) < cos) continue;
+            double size = AreaBody(i);
+            if (d > range + size) continue;
+            if (AreaSlackOn && d > size && length > 0 && (dx * direction.X + dy * direction.Y) / (d * length) < cos) continue;
+            if (!AreaSlackOn && length > 0 && Math.Abs(dx * direction.Y - dy * direction.X) / length * cos - (dx * direction.X + dy * direction.Y) / length * sin > size) continue;
+            ReachedNow(true, i, from.X, from.Y, range, now);
             result.Add((i, d));
         }
         return [.. result.OrderBy(x => x.D).Select(x => x.I)];
@@ -742,6 +789,8 @@ public sealed partial class InstanceSessionPoe2
         public double Ends;
         public int Stacks = 1;
         public bool Sent;
+        public uint Source;                     // who put it there; 0: the player
+        public IReadOnlyList<int>? Values;      // as the client has them: a chill's slow, an exposure's share
     }
 
     internal readonly Dictionary<(uint Object, int Row), BuffState> _buffs = [];
@@ -792,23 +841,26 @@ public sealed partial class InstanceSessionPoe2
     /// (<see cref="Poe2Buffs.Buff.Sendable"/>: the client dies on it, the Contagion crash).
     /// <paramref name="inPlace"/>: a buff already there keeps its instance and is not removed: for an instance it has, the client
     /// takes the new stacks, values and list (0x1420cc40d, 0x1420b9770) and tells the buff's object, whose effect goes on.
+    /// <paramref name="sourceless"/>: the message names no source instead of the player.
     /// </summary>
     internal IEnumerable<byte[]> ApplyBuff(uint objectId, string buffId, double seconds, double now, uint skillId = 0,
         int stacks = 1, IReadOnlyList<int>? values = null, uint sourceId = 0, IReadOnlyList<uint>? data = null, ushort action = 0, bool real = false,
-        bool inPlace = false)
+        bool inPlace = false, bool sourceless = false)
     {
         var def = Buffs.Find(buffId);
         int row = def?.Row ?? UnknownBuffRow(buffId);
         // The client is told the time without the rate of the player's own; one that keeps its end itself gives the real time (BuffSeconds).
         double rate = objectId == PlayerId ? PlayerBuffRate(def) : 1;
         if (real) seconds *= rate;
+        bool ailment = AilmentSources && AilmentBuffs.Contains(buffId);
         var sent = new List<byte[]>();
         if (_buffs.TryGetValue((objectId, row), out var old))
         {
             if (old.Sent && !inPlace) sent.Add(InstanceBuffsPoe2.RemoveBuff(objectId, old.Instance));
             _buffs.Remove((objectId, row));
         }
-        var state = new BuffState { Instance = inPlace && old is { Sent: true } ? old.Instance : NextBuffInstance(objectId), Row = row, Ends = now + seconds / rate, Stacks = stacks };
+        if (ailment) (sourceId, skillId) = (sourceId != 0 ? sourceId : objectId == PlayerId ? _ailmentFrom ?? old?.Source ?? 0 : 0, 0);
+        var state = new BuffState { Source = sourceId, Instance = inPlace && old is { Sent: true } ? old.Instance : NextBuffInstance(objectId), Row = row, Ends = now + seconds / rate, Stacks = stacks, Values = values };
         _buffs[(objectId, row)] = state;
         data ??= BuffListOf(buffId, now);
         if (buffId == HinderBuff && values is { Count: 1 }) values = [values[0], 1];   // its second value is is_hindered
@@ -816,7 +868,7 @@ public sealed partial class InstanceSessionPoe2
         else if (def is not null)
         {
             int[] carried = [.. Enumerable.Range(0, def.Values).Select(k => values is not null && k < values.Count ? values[k] : 0)];
-            sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceId == 0 ? PlayerId : sourceId, 0,
+            sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceless || sourceId == NobodysBuff ? 0 : sourceId == 0 ? PlayerId : sourceId, 0,
                 seconds: double.IsFinite(seconds) ? (float)seconds : null, stacks: stacks != 1 ? (ushort)stacks : null,
                 skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data, action: action));
             state.Sent = true;
@@ -827,6 +879,7 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<byte[]> Expire(double t)
         {
             if (!_buffs.TryGetValue((objectId, row), out var s) || !ReferenceEquals(s, state)) return [];
+            if (MonsterSlot(objectId) is int away && IsAway(away)) { _afterReturn.Add((away, Expire)); return []; }     // its time stands still (InstanceSessionPoe2.Sight.cs)
             if (t < s.Ends) { Schedule(s.Ends, Expire); return []; }
             return RemoveBuffNow(objectId, row);
         }
@@ -929,6 +982,11 @@ public sealed partial class InstanceSessionPoe2
             Schedule(at, t =>
             {
                 if (!MonsterAlive(monster)) return [];
+                if (IsAway(monster))     // the rest when it is back (InstanceSessionPoe2.Sight.cs)
+                {
+                    _afterReturn.Add((monster, back => { end = back + end - from; Next(back); return []; }));
+                    return [];
+                }
                 carried += perSecond * (at - from) * AlsoTaken(monster, t, WitheredTaken(monster, t));
                 int whole = (int)carried;
                 carried -= whole;
@@ -978,6 +1036,10 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>A standing object's shared state changes: its .ot's on_state_* events run on the client.</summary>
     internal IEnumerable<byte[]> PropState(uint id, string state, int value) => PropBecomes(id, o => o with { SharedStates = o.WithState(state, value).SharedStates });
 
+    /// <summary>Several of its states in one update.</summary>
+    internal IEnumerable<byte[]> PropStates(uint id, params (string Name, int Value)[] states) =>
+        PropBecomes(id, o => o with { SharedStates = states.Aggregate(o, (p, s) => p.WithState(s.Name, s.Value)).SharedStates });
+
     /// <summary>A standing object goes over into its .ot's on_transition and is removed after so many seconds.</summary>
     internal IEnumerable<byte[]> PropFades(uint id, double now, double seconds)
     {
@@ -987,7 +1049,44 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    internal byte[]? PropGone(uint id) => _bossProps.RemoveAll(p => p.Id == id) > 0 ? RemoveWorldObject(id) : null;
+    internal byte[]? PropGone(uint id)
+    {
+        OpenUnder(id);
+        return _bossProps.RemoveAll(p => p.Id == id) > 0 ? RemoveWorldObject(id) : null;
+    }
+
+    /// <summary>Closes the ground under a model (its .ao, place and turn) in this session's own grids; null where there is no Hull or no grid.</summary>
+    public Func<string, (int X, int Y), float, World.Poe2DoorGround?>? ClosesGround { get; init; }
+
+    // What stands on closed ground of its own, in the order it was closed.
+    private readonly List<(uint Id, Func<World.Poe2DoorGround?> Close, World.Poe2DoorGround Ground)> _propGrounds = [];
+
+    /// <summary>A standing object's TriggerableBlockage goes on: its model's Hull closes the ground, for the client by the message and here in the
+    /// grids; without the Hull neither does. Who stands on it goes to the nearest open cell (its .ot: shunt_objects_away; how the official
+    /// server moves her was not recorded).</summary>
+    internal IEnumerable<byte[]> PropBlocks(uint id, string model, double now)
+    {
+        if (_bossProps.FindIndex(p => p.Id == id) is not (>= 0 and var k)) return [];
+        var prop = _bossProps[k].Object;
+        World.Poe2DoorGround? Close() => ClosesGround?.Invoke(model, (prop.GridX, prop.GridY), prop.Rotation);
+        if (Close() is not { } ground) return [];
+        _propGrounds.Add((id, Close, ground));
+        return ReturnToOpenGround(now) is { } out_ ? [ChestObjectPoe2.BlockageMessage(id, true), out_] : [ChestObjectPoe2.BlockageMessage(id, true)];
+    }
+
+    // Two of them can share cells: all open, the last closed first, and those that stay close again.
+    private bool OpenUnder(uint id)
+    {
+        if (!_propGrounds.Any(g => g.Id == id)) return false;
+        for (int k = _propGrounds.Count - 1; k >= 0; k--) _propGrounds[k].Ground.Open();
+        _propGrounds.RemoveAll(g => g.Id == id);
+        for (int k = 0; k < _propGrounds.Count; k++)
+            if (_propGrounds[k].Close() is { } again) _propGrounds[k] = _propGrounds[k] with { Ground = again };
+        return true;
+    }
+
+    /// <summary>The object's blockage goes off again.</summary>
+    internal byte[]? PropOpens(uint id) => OpenUnder(id) ? ChestObjectPoe2.BlockageMessage(id, false) : null;
 
     private List<byte[]> PropBecomes(uint id, Func<ServerObjectPoe2, ServerObjectPoe2> change)
     {
@@ -1001,6 +1100,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> BossPropsGone(int monster)
     {
+        foreach (var p in _bossProps.Where(p => p.Monster == monster)) OpenUnder(p.Id);
         var gone = _bossProps.Where(p => p.Monster == monster).Select(p => RemoveWorldObject(p.Id)).ToList();
         _bossProps.RemoveAll(p => p.Monster == monster);
         return gone;

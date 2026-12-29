@@ -6,8 +6,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// A monster's hit knocks the player back (Game_POE2_PLAYER_KNOCKBACK, on unless "0"). Which skills do and how far
 /// is the client's data (Poe2Knockback.MonsterSkills); the way is the client's own push (0x14222f400) from the action hit's flag 0x800, its
 /// distance percent and its angle, with the player's base_pushiness 30 (Character.ot): about 4 cells at 0 percent, in 0.1 s. The client pushes by itself; the server
-/// follows on the same way. Inferred: that the client does it to its own player as to every other target, that only a hit that was not blocked pushes, that
-/// it goes away from the monster also for skills with determine_knockback_direction_from_melee_pattern, and that a push waits for no other
+/// follows on the same way. Inferred: that the client does it to its own player as to every other target, that a blocked
+/// hit pushes as far as any other (a node gives "80% less Knockback Distance for Blocked Hits"), that it goes away from the monster also for skills with determine_knockback_direction_from_melee_pattern, and that a push waits for no other
 /// movement: in a roll, a leap, a fall or on the Rhoa there is none.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -20,8 +20,12 @@ public sealed partial class InstanceSessionPoe2
 
     private void NotePush(int monster, Poe2Monsters.Attack attack, double at)
     {
-        if (PlayerKnockback && monster >= 0 && LastDefence == DefenceOutcome.Hit && attack.Effect is { } skill
-            && Poe2Knockback.MonsterSkills.TryGetValue(skill, out short percent)) _playerHitPush = (monster, percent, at);
+        if (monster >= 0) SwingTakesAlong(monster, at);
+        if (!PlayerKnockback || monster < 0 || LastDefence is not (DefenceOutcome.Hit or DefenceOutcome.Blocked) || attack.Effect is not { } skill
+            || !Poe2Knockback.MonsterSkills.TryGetValue(skill, out short percent)) return;
+        if (LastDefence == DefenceOutcome.Blocked && S(PassiveStatBag(), "notable_knockback_distance_+%_final_for_blocked_hits") is not 0 and var more)
+            percent = (short)Math.Max(-100, Math.Round((100 + percent) * (100 + more) / 100.0) - 100);
+        _playerHitPush = (monster, percent, at);
     }
 
     private bool MayBePushed(double now) => _playerLife > 0 && _roll is null && _slamTravel is null && _backflip is null && _ridden is null
@@ -77,16 +81,19 @@ public sealed partial class InstanceSessionPoe2
         MonsterTrace?.Invoke(FormattableString.Invariant($"lab-push {now:0.00} by 0x{MonsterId(monster):x} from {at.X},{at.Y} to {end.X},{end.Y} open {to.X},{to.Y} percent {percent}"));
         if (end == at) return;
         double there = now + Poe2Knockback.Seconds * Distance(at, end) / Distance(at, to);
-        _backflip = new(at, end, now, there, OfClip: true);
+        _backflip = new(at, end, now, there, OfClip: true, Knocked: true);
+        // Her records from before it reached her client, and from the way itself, are of it.
+        if (now >= _ownWay.Until) _ownWay = (at, end, there + DashSettles, OwnWaySlack);
         foreach (var (id, cell) in shoved) Shove(id, cell, now, there - now);
     }
 
     // How far she gets and who steps aside for her, as a pushed monster (PushPast); her own minions are in nobody's way here (inferred, as for her walk).
-    private ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) PlayerPushedPast((int X, int Y) at, (int X, int Y) to, double now)
+    private ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) PlayerPushedPast((int X, int Y) at, (int X, int Y) to, double now,
+        int pushiness = Poe2Shove.PlayerPushiness)
     {
         int size = Poe2ClientReach.Player.Size;
         double far = size + Distance(at, to) + ShoveRoom;
-        var pushed = new Poe2Shove.Body(PlayersBody, at, size, Poe2Shove.PlayerPushiness);
+        var pushed = new Poe2Shove.Body(PlayersBody, at, size, pushiness);
         var bodies = BodiesNear(at, now, pushed: true, living: false).Select(b => new Poe2Shove.Body(FixedBody, (b.X, b.Y), b.Size, 0)).ToList();
         for (int j = 0; j < _monsters.Count; j++)
             if (InTheWay(j, now)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));

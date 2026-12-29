@@ -207,7 +207,7 @@ public static partial class Poe2Crafting
         bool fits = item.Components.Contains("Sockets") && (item.Components.Contains("Weapon") || item.Components.Contains("Armour")
             || HasTag(type, "wand", "staff", "sceptre"));
         // A bejewelled base takes no augments, and its save would make a jewel socket of it.
-        if (!fits || Poe2Items.IsBejewelled(type, item) || item.Sockets.Count >= type.Width * type.Height) return item;
+        if (!fits || Poe2Items.IsBejewelled(type, item) || SocketsClosed(item, type) || item.Sockets.Count >= type.Width * type.Height) return item;
         return item with { Sockets = [.. item.Sockets, new ItemSocket(AugmentSocketColour)] };
     }
 
@@ -388,9 +388,7 @@ public static partial class Poe2Crafting
 
     /// <summary>
     /// A flux: "Transforms a random Cold or Lightning Resistance modifier on an item to an equivalent Fire Resistance
-    /// modifier" (1.0 CurrencyItems; Chilling, Crackling and Void the same way). 0.5.5 turns every one: "Transforms all Cold
-    /// and Lightning Resistance modifiers on an item to equivalent Fire Resistance modifiers" (build 26744644;
-    /// <see cref="Context.FluxTurnsAll"/>). An explicit resistance mod of another element, as likely each, becomes the mod
+    /// modifier" (1.0 CurrencyItems; Chilling, Crackling and Void the same way). An explicit resistance mod of another element, as likely each, becomes the mod
     /// of the target element at "a similar tier", "the numeric value ... rerolled"; hybrid resistances that do not hold the
     /// target element turn too, "all (elemental) resistance" mods and maximum resistances count only by their
     /// element names; fractured mods stay ("can no longer be transformed by Fluxes", 0.5.1)
@@ -408,7 +406,7 @@ public static partial class Poe2Crafting
             .Select(i => (Index: i, Target: c.Mods.ByHash(mods[i].Hash) is { } row ? Equivalent(row, element, c.Mods) : null))
             .Where(p => p.Target is { } t && !HasFamily(mods.Where((_, k) => k != p.Index), t, c)).ToList();
         if (choices.Count == 0) return null;
-        if (!c.FluxTurnsAll) choices = [choices[c.Random.Next(choices.Count)]];
+        choices = [choices[c.Random.Next(choices.Count)]];
         foreach (var (index, target) in choices)
             mods[index] = Poe2ModTable.Rolled(target!, c.Random) with { Flags = mods[index].Flags };
         return item with { Mods = mods, RequiredLevel = Poe2Currency.RequiredLevel(type.DropLevel, c.Mods, mods) };

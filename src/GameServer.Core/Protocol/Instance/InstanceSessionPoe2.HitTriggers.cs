@@ -7,8 +7,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <list type="bullet">
 /// <item>Living Lightning (supports SupportLivingLightningPlayer, ...Two): a lightning hit of the supported skill summons a
 /// Living Lightning (GrantedEffects TriggeredLivingLightningAttackPlayer...: cooldown, stored uses, duration and limit from
-/// gems.json "triggered"). It uses Living Bolt (LivingLightningZapAttack...) at the supported skill's level with the
-/// player's weapon: the client's action (0x141d51900) beams through the target and on to number_of_chains more, each
+/// gems.json "triggered"). It uses Living Bolt at the supported skill's level: for an attack LivingLightningZapAttack... with the
+/// player's weapon, for a spell LivingLightningZapSpell... (summoned by TriggeredLivingLightningSpellPlayer...) with its own damage. The client's action (0x141d51900) beams through the target and on to number_of_chains more, each
 /// living_lightning_beam_attack_time_ms + 100 ms after the last, and ends where the last one is; after
 /// living_lightning_maximum_number_of_attacks bolts it is gone.</item>
 /// <item>Gale Force (TriggeredWindDancerPlayer): the hit that spends Wind Dancer's stages releases it, more damage, area and
@@ -37,9 +37,11 @@ public sealed partial class InstanceSessionPoe2
     public Random MaimRandom { get; set; } = new(505);
 
     // Living Lightning's own state: the bolt it uses, how many it has left.
-    internal sealed class Bolts(AttackUse use, double seconds, int left)
+    // `spell`: what hits, when the bolt is a spell; the use then has only its supports and stats.
+    internal sealed class Bolts(AttackUse use, double seconds, int left, SpellCast? spell = null)
     {
         public AttackUse Use { get; } = use;
+        public SpellCast? Spell { get; } = spell;
         public double Seconds { get; } = seconds;
         public int Left = left;
     }
@@ -55,8 +57,9 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (gem, _) in SupportsPoe2.Compatible(g.Gem, SupportsOf((byte)slot)))
         {
             string tier = gem.Effect.Id switch { "SupportLivingLightningPlayer" => "", "SupportLivingLightningPlayerTwo" => "Two", _ => "-" };
-            if (tier != "-" && _gemTable.Triggered("TriggeredLivingLightningAttackPlayer" + tier) is { } summon
-                && _gemTable.Triggered("LivingLightningZapAttack" + tier) is { } bolt) return (summon, bolt);
+            string kind = g.Gem.Effect.Is("Spell") ? "Spell" : "Attack";
+            if (tier != "-" && GemModifiers(skillId).Stat(TriggersBolts) > 0 && _gemTable.Triggered($"TriggeredLivingLightning{kind}Player{tier}") is { } summon
+                && _gemTable.Triggered($"LivingLightningZap{kind}{tier}") is { } bolt) return (summon, bolt);
         }
         return null;
     }
@@ -98,16 +101,25 @@ public sealed partial class InstanceSessionPoe2
         return new(BoltSkillId, rows.EffectsPerLevelRow, rows.StatSetRows[0], null, SkillStats: stats);
     }
 
-    private readonly Dictionary<(string Effect, int Quality), Poe2Gems.Gem?> _secondEffects = [];
+    private readonly Dictionary<(string Effect, int Quality, bool Further), Poe2Gems.Gem?> _secondEffects = [];
+
+    /// <summary>Whether everything a gem triggers has the gem's quality (57 of the triggered effects have quality stats of their own), and the second
+    /// kind of it with Advanced Thaumaturgy: env <c>Game_POE2_TRIGGERED_QUALITY</c>, on unless "0". Off: only what asks <see cref="SecondEffect(uint, string)"/>.</summary>
+    public static bool TriggeredQuality { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_TRIGGERED_QUALITY") != "0";
+
+    // What a gem triggers, as good as the gem; what has a quality already, and the gem's own skill, stay as they are.
+    private Poe2Gems.Gem AsGoodAs(Poe2Gems.Gem gem, Poe2Gems.Gem triggered) =>
+        TriggeredQuality && triggered.Quality == 0 && gem.Quality > 0 && ReferenceEquals(_gemTable?.Triggered(triggered.Effect.Id), triggered)
+            ? SecondEffect(gem, triggered.Effect.Id) ?? triggered : triggered;
 
     // A gem's second effect at the quality of the gem: GrantedEffectQualityStats has rows of its own for these (Gale Force, the nova of
-    // Iron Ward, Blink ...), whose gem has no other quality stat.
+    // Iron Ward, Blink ...), whose gem has no other quality stat; the further ones too when the gem has them (Freezing Trap's radius).
     private Poe2Gems.Gem? SecondEffect(uint skillId, string effect) => SecondEffect(GemOf(skillId)?.Gem, effect);
 
     private Poe2Gems.Gem? SecondEffect(Poe2Gems.Gem? gem, string effect)
     {
-        var key = (effect, gem?.Quality ?? 0);
-        return _secondEffects.TryGetValue(key, out var made) ? made : _secondEffects[key] = _gemTable.Triggered(effect)?.WithQuality(key.Item2);
+        var key = (effect, gem?.Quality ?? 0, TriggeredQuality && gem?.FurtherQuality == true);
+        return _secondEffects.TryGetValue(key, out var made) ? made : _secondEffects[key] = _gemTable.Triggered(effect)?.WithQuality(key.Item2, key.Item3);
     }
 
     // The use of a skill that a socketed gem or its support triggers: at the gem's level, with the gem's supports.
@@ -117,12 +129,14 @@ public sealed partial class InstanceSessionPoe2
     {
         if (GemOf(skillId) is not { } g || RecordOf(skillId) is not { } record) return null;
         if ((AttackPoe2.Of(record) ?? HandAttack()) is not { } weapon) return null;
+        triggered = AsGoodAs(g.Gem, triggered);
         var supports = SupportsOf(g.Slot);
         var modifiers = SupportsPoe2.Modifiers(triggered, supports, SkillPlayerStats());
         var combat = InstanceGemsPoe2.SupportedCombat(triggered, g.Level, supports, SkillPlayerStats());
         if (deals is var (type, amount) && combat?.Sets is { Count: > 0 } sets)
             combat = combat with { Sets = [sets[0] with { Weapon = new Dictionary<string, (int, int)> { [type] = (amount, amount) }, Critical = Math.Max(sets[0].Critical, sets[0].SpellCritical), OwnShare = false }, .. sets.Skip(1)] };
         var use = new AttackUse(skillId, triggered, combat, weapon, modifiers, false) { Added = added, Infused = infused, WithShades = shade };
+        if (QuenchTriggering && g.Gem.Effect.Id == triggered.Effect.Id) use = use with { ColdGain = QuenchCold(skillId) };     // a channelled use of its own (Blade Plunge)
         return WithPlayerDamage(with?.Invoke(use) ?? use, now);
     }
 
@@ -141,12 +155,14 @@ public sealed partial class InstanceSessionPoe2
         if (full - now > each * (uses - 1) + 1e-9) return [];
         if (LivingLightningType(effects.Bolt, g.Level) is not { } type
             || TriggeredUse(skillId, effects.Bolt, now) is not { } bolt) return [];
+        SpellCast? spell = null;
+        if (effects.Bolt.Effect.Is("Spell") && (spell = TriggeredSpell(skillId, effects.Bolt, MonsterCell(struck, now), now)) is not { Def.Main: not null }) return [];
         _boltsFull[skillId] = full + each;
         int attacks = effects.Summon.Effect.Sets?[0].Stats.GetValueOrDefault("living_lightning_maximum_number_of_attacks") ?? 0;
-        double seconds = PlayerAttackClock(skillId, HandAttack() ?? bolt.Weapon, bolt.Combat).Seconds;
+        double seconds = spell is not null ? ActionSeconds(effects.Bolt.Effect, spell.Cast.Combat, null) : PlayerAttackClock(skillId, HandAttack() ?? bolt.Weapon, bolt.Combat).Seconds;
         var modifiers = SupportsPoe2.Modifiers(effects.Summon, SupportsOf((byte)InstanceGemsPoe2.SlotOf(skillId & ~0xf00u)), SkillPlayerStats());
         return SpawnMinion(type, MonsterCell(struck, now), summon.Stat("base_skill_effect_duration") / 1000.0 * modifiers.DurationMultiplier, skillId,
-            summon.Stat("base_number_of_living_lightning_allowed"), now, m => (m.Untargetable, m.Bolts) = (true, new Bolts(bolt, seconds, attacks)));
+            summon.Stat("base_number_of_living_lightning_allowed"), now, m => (m.Untargetable, m.Bolts) = (true, new Bolts(bolt, seconds, attacks, spell)));
     }
 
     // The Living Lightning's attack: the client's beam to the target and on, the server's hits along it.
@@ -170,7 +186,8 @@ public sealed partial class InstanceSessionPoe2
             else
             {
                 if (_monsterLife[to.Monster] > 0) to.Cell = MonsterCell(to.Monster, t);
-                foreach (var msg in HitMonster(to.Monster, min, max, 0, from, melee: true, t, use, 0, by: m.Id)) yield return msg;
+                foreach (var msg in bolts.Spell is { } spell ? SpellHit(spell with { Cast = spell.Cast with { By = m.Id } }, spell.Def.Main!, to.Monster, from, t)
+                    : HitMonster(to.Monster, min, max, 0, from, melee: true, t, use, 0, by: m.Id)) yield return msg;
             }
             m.Walk.Place(to.Cell, t);
             if (left <= 0 || BeamTargets(to.Cell, radius, 1, monsters, rods, t) is not [var next]) yield break;
@@ -220,7 +237,7 @@ public sealed partial class InstanceSessionPoe2
     public static bool SupportActionsDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SUPPORT_ACTIONS") != "0";
 
     /// <summary>Whether the client is told to run what Crater, Brambleslam and Stomping Ground trigger, which draws it. Its own Actor
-    /// triggers nothing itself (ClientActor 0x143ac4370 +0x220 returns false). Not seen in a real client yet.</summary>
+    /// triggers nothing itself (ClientActor 0x143ac4370 +0x220 returns false; so in 1.0.1, 0x143ae00d8, and +0x228). Not seen in a real client yet.</summary>
     public bool SupportActions { get; set; } = SupportActionsDefault;
 
     // Which further skill of the gem each is: 1 is a gem's own second skill, and one skill may have all three supports.
@@ -231,7 +248,7 @@ public sealed partial class InstanceSessionPoe2
     /// spell_repeat_count or attack_repeat_count of the skill (0x141d7b010). Their calculators (0x14277b760, 0x14277b4a0) add
     /// skill_repeat_count, which an Echoing Shrine gives the player, and are 0 with this stat, which nothing else reads. The server
     /// carries each of these skills out once.</summary>
-    internal static uint DisableRepeatsStat => Poe2Build.Stat(0x37b8);
+    internal static uint DisableRepeatsStat => 0x37b9u;
 
     private readonly Dictionary<uint, (uint Row, int Radius)> _supportSkillsShown = [];
 
@@ -254,7 +271,7 @@ public sealed partial class InstanceSessionPoe2
     private (GrantedSkillPoe2 Record, int Radius)? FurtherRecord(uint skill, Poe2Gems.Gem triggered, int further = 1)
     {
         uint slot = InstanceGemsPoe2.SlotOf(skill & ~0xf00u);     // a socketed skill has its meta gem's
-        if (!Poe2Build.Is100 || !InstanceGemsPoe2.LocationSkillIds || slot >= InstanceGemsPoe2.GemSlotCount || GemOf(skill) is not { } g) return null;
+        if (!InstanceGemsPoe2.LocationSkillIds || slot >= InstanceGemsPoe2.GemSlotCount || GemOf(skill) is not { } g) return null;
         if (InstanceGemsPoe2.Skill(triggered, g.Level, (int)slot, HandOf(_player.Skills), SupportsOf((byte)slot), playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats()) is not { } record) return null;
         var modifiers = SupportsPoe2.Modifiers(triggered, SupportsOf((byte)slot), SkillPlayerStats());
         int radius = SkillModifiers.Radius(triggered.Effect.Sets?[0].Stats.GetValueOrDefault("active_skill_base_area_of_effect_radius") ?? 0, modifiers.RadiusMultiplier);
@@ -324,6 +341,9 @@ public sealed partial class InstanceSessionPoe2
         // Its own distance as a share of the 4 cells the client takes without one (Poe2Knockback), and its quality.
         if (OwnKnockback(own)) factor *= own("base_knockback_distance") / 100.0 / Poe2Knockback.BaseCells;
         factor *= Math.Max(0, 1 + own("active_skill_knockback_distance_+%_final") / 100.0);
+        // Engage's 50 % less with two weapons.
+        if (own("active_skill_knockback_distance_+%_final_while_dual_wielding") is not 0 and var dual && players && SkillPlayerStats()?.ContainsKey(Poe2PassiveStats.DualWielding) == true)
+            factor *= Math.Max(0, 1 + dual / 100.0);
         return factor;
     }
 
@@ -352,26 +372,37 @@ public sealed partial class InstanceSessionPoe2
     private const int PlayersBody = -1, FixedBody = -2;
 
     // How far the i-th monster gets on its way and who steps aside for it: the whole way, else as many of its cells as go (0x1420fa710).
-    private ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) PushPast(int i, (int X, int Y) at, (int X, int Y) to, double now)
+    private ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) PushPast(int i, (int X, int Y) at, (int X, int Y) to, double now, Poe2Shove.Push? push = null)
     {
-        int size = MonsterBody(i).Size, far = size + (int)Math.Ceiling(Distance(at, to));
-        var pushed = new Poe2Shove.Body(i, at, size, _monsters[i].Variety?.Pushiness ?? 0);
-        var bodies = new List<Poe2Shove.Body>();
-        if (_playerLife > 0) bodies.Add(new(PlayersBody, Walk.Peek(now).Cell, Poe2ClientReach.Player.Size, Poe2Shove.PlayerPushiness, _playerWalkable));
-        foreach (var b in FixedBodiesRound(i, now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0));
-        foreach (var b in MinionBodies(now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0, Owner: PlayersBody));
-        for (int j = 0; j < _monsters.Count; j++)
-            if (j != i && InTheWay(j, now)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
-        bodies.RemoveAll(b => Distance(b.Cell, at) > far + b.Size + ShoveRoom);
-        if (Poe2Shove.Aside(pushed, to, bodies) is { } all) return (to, all);
+        var (pushed, bodies) = BodiesToShove(i, at, Distance(at, to), now);
+        if (Poe2Shove.Aside(pushed, to, bodies, push) is { } all) return (to, all);
         ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) last = (at, []);
         foreach (var cell in Poe2Projectiles.LineCells(at, to))
         {
             if (cell == at) continue;
-            if (Poe2Shove.Aside(pushed, cell, bodies) is not { } aside) break;
+            if (Poe2Shove.Aside(pushed, cell, bodies, push) is not { } aside) break;
             last = (cell, aside);
         }
         return last;
+    }
+
+    // The i-th monster as a body that is on its way, and those round it.
+    private (Poe2Shove.Body Mover, List<Poe2Shove.Body> Others) BodiesToShove(int i, (int X, int Y) at, double way, double now)
+    {
+        int size = MonsterBody(i).Size, far = size + (int)Math.Ceiling(way);
+        var bodies = new List<Poe2Shove.Body>();
+        if (_playerLife > 0 && !(LeavesHerAlone && Shoves(i, Poe2Shove.PlayerPushiness))) bodies.Add(new(PlayersBody, Walk.Peek(now).Cell, Poe2ClientReach.Player.Size, Poe2Shove.PlayerPushiness, _playerWalkable));
+        foreach (var b in FixedBodiesRound(i, now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0));
+        foreach (var b in MinionBodies(now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0, Owner: PlayersBody));
+        bodies.RemoveAll(b => Distance(b.Cell, at) > far + b.Size + ShoveRoom);
+        for (int j = 0; j < _monsters.Count; j++)
+        {
+            if (j == i || !InTheWay(j, now)) continue;
+            var (cell, room) = (_monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size);
+            if (Distance(cell, at) > far + room + ShoveRoom) continue;
+            bodies.Add(new(j, cell, room, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
+        }
+        return (new Poe2Shove.Body(i, at, size, _monsters[i].Variety?.Pushiness ?? 0), bodies);
     }
 
     // Bodies farther than this from the way are left out of the count, cells (ours: room for some that are shoved by others).
@@ -379,7 +410,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A body steps aside in the time of the push, however far it goes (0x1420fa84a: recorded 7.8 and 8.5 cells in 0.107 s). The client moves the player by itself; a move of his own goes on (ours: only one who still
     // stands there is put aside).
-    private void Shove(int id, (int X, int Y) cell, double now, double seconds)
+    internal void Shove(int id, (int X, int Y) cell, double now, double seconds)
     {
         if (id >= 0)
         {
@@ -391,6 +422,7 @@ public sealed partial class InstanceSessionPoe2
         }
         var from = Walk.Peek(now).Cell;
         double arrives = now + seconds;
+        if (now >= _ownWay.Until) _ownWay = (from, cell, arrives, OwnWaySlack);
         ScheduleAction(arrives, t =>
         {
             if (_playerLife > 0 && _roll is null && _backflip is null && _slamTravel is null && Walk.Cell(t) == from) CarryPlayer(null, cell, t);
@@ -400,7 +432,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<int, double> _maimedUntil = [];
     private readonly Dictionary<int, double> _maimSlow = [];   // the slow of the monster's maim, percent
 
-    private bool Maimed(int i, double now) => _maimedUntil.TryGetValue(i, out double until) && now < until;
+    internal bool Maimed(int i, double now) => _maimedUntil.TryGetValue(i, out double until) && now < until;
 
     /// <summary>The share of its movement speed a maimed monster keeps.</summary>
     public double MonsterMaimed(int i, double now) => Maimed(i, now) ? 1 - _maimSlow.GetValueOrDefault(i, MaimMovePercent) / 100.0 * MonsterSlowShare(i) : 1;

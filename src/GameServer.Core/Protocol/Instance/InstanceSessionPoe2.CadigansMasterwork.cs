@@ -24,32 +24,32 @@ public sealed partial class InstanceSessionPoe2
     // Expedition2Runes 27491293: the rune, and the stats of its player's mod (Mods 16437 and on; the client key is the Stats row + 1).
     internal static readonly (string Rune, (string Id, uint Key, int Value)[] Stats)[] RunicModifiers =
     [
-        ("Fire", [("non_skill_base_all_damage_%_to_gain_as_fire", Poe2Build.Stat(17449), 15)]),
-        ("Cold", [("non_skill_base_all_damage_%_to_gain_as_cold", Poe2Build.Stat(17450), 15)]),
-        ("Lightning", [("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2Build.Stat(17451), 15)]),
-        ("Tempest", [("all_damage_can_shock", Poe2Build.Stat(4726), 1), ("all_damage_can_chill", Poe2Build.Stat(4725), 1), ("base_avoid_shock_%", 190, 60), ("base_avoid_chill_%", 187, 60)]),
-        ("Momentum", [("base_movement_velocity_+%", 173, 15), ("monster_slow_potency_+%_final", Poe2Build.Stat(19651), -50)]),
-        ("Bloodletting", [("base_life_leech_from_physical_attack_damage_permyriad", Poe2Build.Stat(2974), 19000), ("base_cannot_have_life_leeched_from", 8, 1), ("base_cannot_have_energy_shield_leeched_from", Poe2Build.Stat(8184), 1)]),
-        ("Stone", [("global_armour_evasion_energy_shield_+%", Poe2Build.Stat(1973), 60), ("cannot_be_light_stunned", Poe2Build.Stat(21055), 1)]),
-        ("Adaptive", [("additional_maximum_all_elemental_resistances_%", 948, 5), ("elemental_damage_resistance_+%", Poe2Build.Stat(11892), 30)]),
-        ("Arcane", [("base_maximum_life_%_to_gain_as_total_energy_shield", Poe2Build.Stat(20751), 30)]),
-        ("Toxic", [("all_damage_can_poison", Poe2Build.Stat(5592), 1), ("base_chance_to_poison_on_hit_%", Poe2Build.Stat(3222), 35)]),
-        ("Electrocuting", [("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2Build.Stat(17451), 10), ("base_lightning_damage_can_electrocute", Poe2Build.Stat(17074), 1), ("active_skill_electrocutes_as_though_dealt_damage_+%_final", Poe2Build.Stat(17288), -15)]),
-        ("Protective", [("base_ward_regeneration_per_minute_%", Poe2Build.Stat(24996), 60), ("base_maximum_ward", Poe2Build.Stat(24990), 100)]),
-        ("Cyclonic", [("inflict_exposure_on_hit_%_chance", Poe2Build.Stat(9315), 10), ("withered_on_hit_for_4_seconds_%_chance", Poe2Build.Stat(21223), 10), ("apply_X_armour_break_on_hit", Poe2Build.Stat(17588), 100)]),
-        ("Vision", [("reflect_curses", Poe2Build.Stat(1134), 1), ("reflect_shocks_%_chance", Poe2Build.Stat(26405), 50), ("reflect_chills_%_chance", Poe2Build.Stat(26406), 50)]),
-        ("Prismatic", [("base_resist_all_elements_%", 137, 15), ("all_damage_can_chill", Poe2Build.Stat(4725), 1), ("all_damage_can_shock", Poe2Build.Stat(4726), 1), ("all_damage_can_ignite", Poe2Build.Stat(4727), 1)]),
-        ("Gasp", [("non_skill_base_all_damage_%_to_gain_as_fire", Poe2Build.Stat(17449), 15), ("all_damage_can_ignite", Poe2Build.Stat(4727), 1)]),
+        ("Fire", [("non_skill_base_all_damage_%_to_gain_as_fire", 17450u, 15)]),
+        ("Cold", [("non_skill_base_all_damage_%_to_gain_as_cold", 17451u, 15)]),
+        ("Lightning", [("non_skill_base_all_damage_%_to_gain_as_lightning", 17452u, 15)]),
+        ("Tempest", [("all_damage_can_shock", 4727u, 1), ("all_damage_can_chill", 4726u, 1), ("base_avoid_shock_%", 190, 60), ("base_avoid_chill_%", 187, 60)]),
+        ("Momentum", [("base_movement_velocity_+%", 173, 15), ("monster_slow_potency_+%_final", 19653u, -50)]),
+        ("Bloodletting", [("base_life_leech_from_physical_attack_damage_permyriad", 2975u, 19000), ("base_cannot_have_life_leeched_from", 8, 1), ("base_cannot_have_energy_shield_leeched_from", 8185u, 1)]),
+        ("Stone", [("global_armour_evasion_energy_shield_+%", 1974u, 60), ("cannot_be_light_stunned", 21058u, 1)]),
+        ("Adaptive", [("additional_maximum_all_elemental_resistances_%", 948, 5), ("elemental_damage_resistance_+%", 11893u, 30)]),
+        ("Arcane", [("base_maximum_life_%_to_gain_as_total_energy_shield", 20753u, 30)]),
+        ("Toxic", [("all_damage_can_poison", 5593u, 1), ("base_chance_to_poison_on_hit_%", 3223u, 35)]),
+        ("Electrocuting", [("non_skill_base_all_damage_%_to_gain_as_lightning", 17452u, 10), ("base_lightning_damage_can_electrocute", 17075u, 1), ("active_skill_electrocutes_as_though_dealt_damage_+%_final", 17289u, -15)]),
+        ("Protective", [("base_ward_regeneration_per_minute_%", 24999u, 60), ("base_maximum_ward", 24993u, 100)]),
+        ("Cyclonic", [("inflict_exposure_on_hit_%_chance", 9316u, 10), ("withered_on_hit_for_4_seconds_%_chance", 21226u, 10), ("apply_X_armour_break_on_hit", 17589u, 100)]),
+        ("Vision", [("reflect_curses", 1135u, 1), ("reflect_shocks_%_chance", 26409u, 50), ("reflect_chills_%_chance", 26410u, 50)]),
+        ("Prismatic", [("base_resist_all_elements_%", 137, 15), ("all_damage_can_chill", 4726u, 1), ("all_damage_can_shock", 4727u, 1), ("all_damage_can_ignite", 4728u, 1)]),
+        ("Gasp", [("non_skill_base_all_damage_%_to_gain_as_fire", 17450u, 15), ("all_damage_can_ignite", 4728u, 1)]),
         ("Opulent", [("base_item_found_rarity_+%", 149, 80)]),
         ("Rage", []),
         ("Wisdom", [("experience_gain_+%", 153, 50)]),
-        ("Life", [("maximum_life_+%", 119, 15), ("life_regeneration_rate_+%", Poe2Build.Stat(2328), 15)]),
-        ("Bond", [("gain_1_rare_monster_mods_on_kill_for_20_seconds_%", Poe2Build.Stat(5429), 100)]),
-        ("Ward", [("maximum_life_%_to_gain_as_total_ward", Poe2Build.Stat(25092), 35)]),
-        ("Soul", [("maximum_mana_+%", 123, 20), ("mana_regeneration_rate_+%", 125, 50), ("base_damage_removed_from_mana_before_life_%", Poe2Build.Stat(1891), 20), ("damage_+%_on_full_mana", Poe2Build.Stat(11840), 100)]),
-        ("Death", [("have_unholy_might", Poe2Build.Stat(23599), 1), ("base_culling_strike_threshold_+%", Poe2Build.Stat(18738), 100), ("kill_enemy_on_hit_if_under_10%_life", 579, 1)]),
-        ("Time", [("base_cooldown_speed_+%", Poe2Build.Stat(3195), 50)]),
-        ("Power", [("maximum_life_%_to_gain_as_total_ward", Poe2Build.Stat(25092), 20), ("non_skill_base_all_damage_%_to_gain_as_random_element", Poe2Build.Stat(24069), 20), ("all_damage_can_chill_ignite_shock", Poe2Build.Stat(3762), 1), ("base_movement_velocity_+%", 173, 20), ("skill_speed_+%", Poe2Build.Stat(19624), 20), ("ward_can_overcap", Poe2Build.Stat(26602), 1)]),
+        ("Life", [("maximum_life_+%", 119, 15), ("life_regeneration_rate_+%", 2329u, 15)]),
+        ("Bond", [("gain_1_rare_monster_mods_on_kill_for_20_seconds_%", 5430u, 100)]),
+        ("Ward", [("maximum_life_%_to_gain_as_total_ward", 25095u, 35)]),
+        ("Soul", [("maximum_mana_+%", 123, 20), ("mana_regeneration_rate_+%", 125, 50), ("base_damage_removed_from_mana_before_life_%", 1892u, 20), ("damage_+%_on_full_mana", 11841u, 100)]),
+        ("Death", [("have_unholy_might", 23600u, 1), ("base_culling_strike_threshold_+%", 18739u, 100), ("kill_enemy_on_hit_if_under_10%_life", 579, 1)]),
+        ("Time", [("base_cooldown_speed_+%", 3196u, 50)]),
+        ("Power", [("maximum_life_%_to_gain_as_total_ward", 25095u, 20), ("non_skill_base_all_damage_%_to_gain_as_random_element", 24070u, 20), ("all_damage_can_chill_ignite_shock", 3763u, 1), ("base_movement_velocity_+%", 173, 20), ("skill_speed_+%", 19626u, 20), ("ward_can_overcap", 26606u, 1)]),
     ];
 
     /// <summary>For the lab: these runes instead of the random ones, by their names above (Game_POE2_MASTERWORK_RUNES=Arcane,Vision). Unknown names
@@ -68,7 +68,7 @@ public sealed partial class InstanceSessionPoe2
     // first five seconds are the first of the area.
     internal const int EnragedTakesLess = 33;
     private const double EnragedSeconds = 5, EnragesEvery = 10;
-    private static readonly (string Id, uint Key, int Value)[] Enraged = [("damage_+%", 25, 30), ("skill_speed_+%", Poe2Build.Stat(19624), 25), ("base_movement_velocity_+%", 173, 25)];
+    internal static readonly (string Id, uint Key, int Value)[] Enraged = [("damage_+%", 25, 30), ("skill_speed_+%", 19626u, 25), ("base_movement_velocity_+%", 173, 25)];
 
     private bool Enraging(double now) => HasRune("Rage") && (now - _runesFrom) % EnragesEvery < EnragedSeconds;
 
@@ -97,7 +97,10 @@ public sealed partial class InstanceSessionPoe2
         {
             for (int i = 0; i < _monsters.Count; i++)
                 if (MonsterAlive(i) && InArea(i, at, ShieldBurstCells, now))
-                    sent.AddRange(DamageMonster(i, WholeHit(PhysicalHitTaken(i, RuneRandom.Next(low, high + 1), now)), now, ShieldBurstStun, mitigated: true));
+                {
+                    double burst = PhysicalHitTaken(i, RuneRandom.Next(low, high + 1), now);
+                    sent.AddRange(WithParts(DamagePoe2.Of(DamageType.Physical, burst), () => DamageMonster(i, WholeHit(burst), now, ShieldBurstStun, mitigated: true)));
+                }
         }
         finally { (_hitElements, _hitBy, _hitSourceSet) = source; }
         return sent;

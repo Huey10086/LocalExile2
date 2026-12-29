@@ -27,7 +27,7 @@ public sealed partial class InstanceSessionPoe2
         "ReleaseToxinsGasExplosionPlayer", "PestilentVolleyGasExplosionPlayer", "PoisonTrapGasExplosionPlayer",
     };
 
-    private sealed class GasCloud(AttackUse use, int set, (int X, int Y) cell, double radius, double since, double until)
+    internal sealed class GasCloud(AttackUse use, int set, (int X, int Y) cell, double radius, double since, double until)
     {
         public AttackUse Use { get; } = use;
         public (int X, int Y) Cell { get; } = cell;
@@ -46,7 +46,7 @@ public sealed partial class InstanceSessionPoe2
         public void Expand(double share, double now, double seconds) => _blown.Add((share, now, seconds));
     }
 
-    private readonly List<GasCloud> _gasClouds = [];
+    internal readonly List<GasCloud> _gasClouds = [];
 
     /// <summary>The gas clouds: their cell and their radius (cells) at <paramref name="now"/>.</summary>
     public IReadOnlyList<((int X, int Y) Cell, double Radius)> GasClouds(double now)
@@ -55,15 +55,16 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A cloud from now on: what stands in it is poisoned at once and at each tick.
-    private IEnumerable<byte[]> AddGasCloud(AttackUse use, int set, (int X, int Y) centre, double radius, double seconds, double now)
+    private IEnumerable<byte[]> AddGasCloud(AttackUse use, int set, (int X, int Y) centre, double radius, double seconds, double now, CarriedPoison? spread = null)
     {
         var cloud = new GasCloud(use, set, centre, radius, now, now + seconds);
         _gasClouds.Add(cloud);
+        AddResidue(use.Modifiers, centre, cloud.Radius, now, cloud.Until, _ => _gasClouds.Contains(cloud));
         for (double after = PoisonCloudTickSeconds; after <= seconds + 1e-6; after += PoisonCloudTickSeconds)
-            Schedule(now + after, t => _gasClouds.Contains(cloud) ? PoisonArea(use, set, centre, cloud.Radius(t), null, t, gas: true) : []);
+            Schedule(now + after, t => _gasClouds.Contains(cloud) ? PoisonArea(use, set, centre, cloud.Radius(t), null, t, gas: true, spread) : []);
         Schedule(cloud.Until, _ => { _gasClouds.Remove(cloud); return []; });
         RiddleWithVipers(use.SkillId, use.Modifiers, centre, t => _gasClouds.Contains(cloud) && t < cloud.Until ? cloud.Radius(t) + AreaSlack : null, now);
-        return PoisonArea(use, set, centre, radius, null, now, gas: true);
+        return PoisonArea(use, set, centre, radius, null, now, gas: true, spread);
     }
 
     // The area of a Detonator skill.
@@ -79,8 +80,10 @@ public sealed partial class InstanceSessionPoe2
         foreach (var msg in DetonateMinionGas(centre, radius, now)) yield return msg;
         foreach (var msg in DetonateLodged(centre, radius, now)) yield return msg;
         foreach (var msg in DetonateSpellGas(centre, radius, now)) yield return msg;
+        EndResidues(now);
         foreach (var msg in LightOil(centre, radius, now)) yield return msg;
         foreach (var msg in DetonateSpears(centre, radius, now)) yield return msg;
+        foreach (var msg in DetonateExplosives(centre, radius, now)) yield return msg;
         foreach (var msg in DetonateBombs(centre, radius, now)) yield return msg;
         DetonatePlanned(centre, radius, now);
     }
@@ -131,7 +134,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Poisoned by any poison, a gas cloud's too: "behaves identically to regular Poison".
-    private bool Poisoned(uint id, double now) => HasBuff(id, "poison", now) || HasBuff(id, GasPoisonBuff, now);
+    internal bool Poisoned(uint id, double now) => HasBuff(id, "poison", now) || HasBuff(id, GasPoisonBuff, now);
 
     // Voltaic Grenade: "causing all Lightning Hits against enemies to contribute to Electrocution buildup for a duration".
     private const string ElectrocutedByAll = "receive_electrocution_buildup";

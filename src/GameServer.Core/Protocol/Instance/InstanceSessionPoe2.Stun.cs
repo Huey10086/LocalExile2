@@ -57,7 +57,7 @@ public sealed partial class InstanceSessionPoe2
     // The hit in progress is a melee hit (set by HitMonster around its damage).
     private bool _stunHitMelee;
 
-    private StunPoe2.Poise PoiseOf(int i)
+    internal StunPoe2.Poise PoiseOf(int i)
     {
         if (_monsterPoise.Length != _monsters.Count)
         {
@@ -70,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Maximum life (wave 82), or with the stun bar the client's poise threshold (wave 92, InstanceSessionPoe2.StunBar.cs),
     // times the monster's mods' stun threshold (wave 98).
-    private double MonsterStunThreshold(int i) =>
+    internal double MonsterStunThreshold(int i) =>
         (StunBar ? MonsterBarThreshold(i) * Poe2MonsterModEffects.OwnStunThreshold(s => MonsterModStat(i, s))   // the bar has the rarity in it
             : Math.Max(1, (int)_monsters[i].Object.Life) * MonsterStunThresholdFactor(i)) * OverwhelmingFactor(i, "stun", observationTime);
 
@@ -108,7 +108,7 @@ public sealed partial class InstanceSessionPoe2
     // sprinting stuns it (InstanceSessionPoe2.SprintFall.cs).
     private bool PlayerStunBlocks(double now) =>
         PlayerHeldAt(now) || _sekhemas is { } run && now < run.PetrifiedUntil;
-    private bool PlayerHeldAt(double now) => _playerPoise.Stunned(now) || PlayerFrozen(now) || InScene(now);
+    private bool PlayerHeldAt(double now) => _playerPoise.Stunned(now) || PlayerFrozen(now) || now < _playerImprisonedUntil || InScene(now);
 
     // A stun or a freeze holds the player's walk until `until`, its direction kept: InterruptActionsForDuration
     // (0x141e601a0) cancels the actions but leaves the stored direction (Actor +0x400), which the Actor tries again each
@@ -116,11 +116,15 @@ public sealed partial class InstanceSessionPoe2
     // still held, without a new 0x63 (the sender 0x142122ea0 sends only a changed direction, 0x142122f32-0x142122f40).
     // Placing the estimate standing (before) left it behind by the rest of the walk until the next turn.
     // Of several holds that overlap the last one to end counts.
-    private void HoldWalk(double now) => Walk.PauseUntil(Math.Max(WalkHeldUntil, now));
+    private void HoldWalk(double now)
+    {
+        HoldRoll(now);
+        Walk.PauseUntil(Math.Max(WalkHeldUntil, now));
+    }
     // The hold itself is in what stunned or froze him already.
     private void HoldWalk(double until, double now) => HoldWalk(now);
     private void InterruptAttack(double now) => InterruptActions(now);
-    private double WalkHeldUntil => Math.Max(Math.Max(_playerFrozenUntil, _sceneUntil), _playerPoise.StunnedUntil);
+    private double WalkHeldUntil => Math.Max(Math.Max(Math.Max(_playerFrozenUntil, _playerImprisonedUntil), _sceneUntil), _playerPoise.StunnedUntil);
 
     // A stun's or a freeze's InterruptActionsForDuration (0x141e601a0; after upstream ecf4e717b): the action in progress goes with
     // its hits not landed and its casts and projectiles not released, and so do the walk into reach, the use waiting for it and a
@@ -160,14 +164,23 @@ public sealed partial class InstanceSessionPoe2
     private double _hitStunMore = 1;
     private bool _hitLightStuns;
 
+    /// <summary>Whether the cold part of a hit leaves the heavy stun bar alone (env <c>Game_POE2_COLD_NO_STUN</c>, on unless "0"). Recorded on the official
+    /// server, 28 Dec, 1.0.1: over 1,420 hits physical damage built up 1.5 times itself, fire and lightning once, cold nothing. The light stun's chance fits
+    /// better with the cold in it (1,092 hits, 75 stuns), so it keeps the whole hit.</summary>
+    public static bool ColdBuildsNoStun { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_COLD_NO_STUN") != "0";
+
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
     private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool critical = false)
     {
-        if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0 || BossBeaten(i)) yield break;
+        if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0 || IsAway(i) || BossBeaten(i) || CrowbellChanges(i)) yield break;
         foreach (var m in BreakPinned(i, PinOf(i, now), now)) yield return m;
         // The physical part of the hit alone stuns more: its share as the hit's parts have it, else by its elements, each alike.
-        double physical = _hitPhysicalShare ?? Poe2MonsterModEffects.Types(_hitSourceSet ? _hitElements : _playerHitElements).Average(t => t == Poe2DamageType.Physical ? 1.0 : 0);
+        double ByElements(Poe2DamageType type) => Poe2MonsterModEffects.Types(_hitSourceSet ? _hitElements : _playerHitElements).Average(t => t == type ? 1.0 : 0);
+        double physical = _hitPhysicalShare ?? ByElements(Poe2DamageType.Physical);
+        // What of the stun damage is not cold's.
+        double warm = ColdBuildsNoStun ? Math.Clamp(1 - (_hitColdShare ?? ByElements(Poe2DamageType.Cold)) / (1 + (StunPoe2.PlayerPhysicalMore - 1) * physical), 0, 1) : 1;
+        if (warm < 1e-9) warm = 0;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, physical, _stunHitMelee, byPlayer: true) * PlayerStunFactor(i, now) * _skillStunMore * MarkedImmobilisation(i, now) * (_hitBy is null ? _hitStunMore : 1);
         var supports = HitSkillModifiers(i);     // their "more" stun (stunScale is the same for a hit without them)
         stunDamage *= supports is null ? stunScale : SupportStunMore(supports) * RetaliatedStun(supports, now);
@@ -181,15 +194,15 @@ public sealed partial class InstanceSessionPoe2
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's poise threshold (the client
         // applies the threshold modifiers itself, so not the mods' factor here).
         bool never = NeverImmobilises;
-        bool builds = !poise.HeavyStunned(now) && !pinsInstead && !never && !_hitBuildsNoStun;
-        double barShare = _hitOpens ? 1 : stunDamage / MonsterBarThreshold(i);
+        bool builds = warm > 0 && !poise.HeavyStunned(now) && !pinsInstead && !never && !_hitBuildsNoStun;
+        double barShare = _hitOpens ? 1 : stunDamage * warm / MonsterBarThreshold(i);
         double longer = _hitOfWeapon ? Math.Max(0, 1 + StrikingHandLocal("local_base_stun_duration_+%") / 100.0) : 1;   // "{0}% increased Stun Duration"
-        double scale = (MonsterDazed(i, now) ? 1 + DazeStun(i) / 100.0 : 1) * (StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1) / ThresholdModifiersOf(i).Factor(now);
+        double scale = (MonsterDazed(i, now) ? 1 + DazeStun(i) / 100.0 : 1) * (StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1) / (ThresholdModifiersOf(i).Factor(now) * BossStunThreshold(i));
         var outcome = poise.Hit(stunDamage, threshold * ImmobilisesAt, _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
             crushing: !pinsInstead && (_hitBy is { } minion ? minion == _bonebreaker : _hitCrushes || Keystone(CrushingBlow) || MarkedBy(i, AssassinsMark, now)),
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
-            buildupScale: scale,
-            canHeavyStun: !pinsInstead && !never && !_hitBuildsNoStun, lightThreshold: MonsterLightStunThreshold(i, now), fillsBar: supports is null || !OnlyBuildsStun(supports), fills: _hitOpens ? 1 : 0, alwaysLight: _hitLightStuns && _hitBy is null,
+            buildupScale: scale * warm,
+            canHeavyStun: (warm > 0 || _hitOpens) && !pinsInstead && !never && !_hitBuildsNoStun, lightThreshold: MonsterLightStunThreshold(i, now), fillsBar: supports is null || !OnlyBuildsStun(supports), fills: _hitOpens ? 1 : 0, alwaysLight: _hitLightStuns && _hitBy is null,
             heavySeconds: HeavyStunLength(i) * longer, lightSeconds: StunPoe2.LightStunSeconds * longer,
             lightScale: LightStunScale ? Poe2AilmentConstants.LightStunRatioScale : 1);
         if ((builds || outcome == StunPoe2.Outcome.Heavy) && !StampStun(i, poise, barShare, scale, outcome == StunPoe2.Outcome.Heavy, now) && builds)
@@ -208,10 +221,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // What a stun just begun does: the monster is held until it ends.
-    private IEnumerable<byte[]> HoldStunned(int i, StunPoe2.Outcome outcome, double now)
+    internal IEnumerable<byte[]> HoldStunned(int i, StunPoe2.Outcome outcome, double now)
     {
         if (outcome == StunPoe2.Outcome.Heavy)
             ThresholdModifiersOf(i).Add(Poe2AilmentConstants.HeavyStunThresholdModifier, Poe2AilmentConstants.HeavyStunModifierSeconds, now);
+        if (outcome == StunPoe2.Outcome.Heavy && FlammabilityShown) Schedule(PoiseOf(i).StunnedUntil, t => _monsterLife[i] > 0 && !PoiseOf(i).HeavyStunned(t) ? ShowJustHeavyStunned(i, t) : []);
         // "Enemies you Heavy Stun are permanently Crushed".
         if (outcome == StunPoe2.Outcome.Heavy && _hitBy is null && Poe2PassiveStats.Enabled && S(PassiveStatBag(), "enemies_you_heavy_stun_are_permanently_crushed") != 0)
             foreach (var m in CrushMonster(i, double.PositiveInfinity, now)) yield return m;
@@ -232,7 +246,13 @@ public sealed partial class InstanceSessionPoe2
             ChainCut(i, now);
             s.FreeAt = Math.Max(s.FreeAt, until);
             s.NextDecision = Math.Max(s.NextDecision, until);
-            if (outcome == StunPoe2.Outcome.Light && StunKeepsWay) s.Walk.Pause(now, until);
+            foreach (var m in StopsRunning(i, now)) yield return m;
+            if (outcome == StunPoe2.Outcome.Light && StunKeepsWay)
+            {
+                // Its next attack order comes in the same frame and waits for the stun's end (recorded on the official server, 28 Dec, 1.0.1).
+                if (OrdersThroughStun(i, s, now) is { } order) yield return order;
+                s.Walk.Pause(now, until);
+            }
             else if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
             if (facing is { } way && StunMessages) CarriedByStun(i, way, until - now, now);
         }
@@ -248,9 +268,9 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return PlayerHeavyStunnableLocked(now);
     }
 
-    private bool PlayerHeavyStunnableLocked(double now) => PlayerHeavyStunnableOverride
-        ?? StunPoe2.PlayerHeavyStunnable(_player.Stats ?? [],
-            actionWindow: HeavyStunWindowOpen(now) || Refuting(now), mounted: _ridden is not null);
+    private bool PlayerHeavyStunnableLocked(double now, bool own = false) => PlayerHeavyStunnableOverride
+        ?? StunPoe2.PlayerHeavyStunnable(own ? [.. _player.Stats ?? [], (StunPoe2.SelfHitsApplyHeavyStunKey, 1)] : _player.Stats ?? [],
+            actionWindow: HeavyStunWindowOpen(now) || Refuting(now), mounted: _ridden is not null, ownHit: own);
 
     /// <summary>Whether the player's action holds its heavy stun window open at <paramref name="now"/> (Actor +0x2a1 bit
     /// 0x40 on the client, <see cref="StunPoe2.WindowOf"/>).</summary>
@@ -304,8 +324,8 @@ public sealed partial class InstanceSessionPoe2
     private void SetPoiseDecay(double now) => _playerPoise.DecayShare = StunPoe2.PlayerDecaySharePerSecond
         * (Poe2PassiveStats.Enabled ? Math.Max(0, 1 + S(CombatStatsLocked(now), "heavy_stun_poise_decay_rate_+%") / 100.0) : 1);
 
-    private double DecayHeldUntil() => Math.Max(_refutation?.Until ?? double.NegativeInfinity, _decayHold is { } h ? (h.Cut ? h.End : _heavyStunWindow is { } w && HoldsBlock(w.SkillId) ? double.PositiveInfinity : Math.Min(h.End, _attackFreeAt)) + h.Delay
-        : double.NegativeInfinity);
+    private double DecayHeldUntil() => Math.Max(_swarm > 0 || _swarmHolds ? double.PositiveInfinity : _swarmGoneAt, Math.Max(_refutation?.Until ?? double.NegativeInfinity, _decayHold is { } h ? (h.Cut ? h.End : _heavyStunWindow is { } w && HoldsBlock(w.SkillId) ? double.PositiveInfinity : Math.Min(h.End, _attackFreeAt)) + h.Delay
+        : double.NegativeInfinity));
 
     // Chaos Inoculation makes the maximum life 1, not the life the thresholds go by.
     private int LifeForThresholds(Poe2CharacterStats.Sheet sheet) => sheet.LifeForThresholds == sheet.MaximumLife ? _maximumLife : sheet.LifeForThresholds;
@@ -341,6 +361,11 @@ public sealed partial class InstanceSessionPoe2
     // light stun's alone. The client leaves out one with disable_default_attacker_monster_stats, which the server does not know.
     private int InherentLightStun(int monster) => monster >= 0 && monster < _monsters.Count ? _monsters[monster].LevelStats?.LightStunDamage ?? 0 : 0;
 
+    /// <summary>Whether a light stun ends a roll where it is, as a heavy one does (env <c>Game_POE2_STUN_ENDS_ROLL</c>, on unless "0": the roll goes on to its
+    /// end). Recorded on the official server, 28 Dec, 1.0.1: the client changes from the roll's clip to the flinch in the frame of the hit, and the server's next
+    /// cells of her are the one she stands on; before, the server rolled on, 31 to 43 cells past her.</summary>
+    public bool StunEndsRoll { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STUN_ENDS_ROLL") != "0";
+
     // A monster's hit of `damage` on the player (alive after it): its physical part stuns more (all of it when its parts are not
     // known), melee unless it is a projectile. The stun is
     // kept for the hit's action hit (CarryPlayerStun); here only the server's side of it.
@@ -349,10 +374,11 @@ public sealed partial class InstanceSessionPoe2
         if (!StunMessages || _playerLife <= 0) yield break;
         // Only an attacker's action hit tells the client of a stun, and the wearer's own hit from a unique (PainOfCosts) has none: its stun
         // would hold the player on the server alone. That it does not stun is ours.
-        if (attack.Effect == OwnHitEffect) yield break;
+        if (attack.Effect == OwnHitEffect && !_swarmHits) yield break;
+        if (!_swarmHits && SwarmKeepsOn) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
         double stunDamage = StunPoe2.StunDamage(damage, monster >= 0 && _playerHitParts.Count > 0 ? _playerHitKind.Stat("hit_damage_stun_multiplier_+%") : 0, _playerHitParts.Any(p => p.Amount > 0) ? ShareOfHit(Poe2DamageType.Physical) : 1.0,
-            melee: attack.Projectile is null, byPlayer: false);
+            melee: attack.Projectile is null && !_swarmHits, byPlayer: _swarmHits) * (_swarmHits ? SwarmStunMore : 1);
         var keystones = PassiveStatBag();
         double threshold = PlayerStunThreshold(now);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
@@ -367,7 +393,7 @@ public sealed partial class InstanceSessionPoe2
         if (Poe2PassiveStats.Enabled && _spellChannel is not null && Roll(S(keystones, "avoid_stun_%_while_channelling"))) yield break;
         var outcome = _playerPoise.Hit(stunDamage, threshold * HeavyThresholdInAction(now), MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
             canLightStun: light && !unwavering && !Refuting(now), buildupScale: 1 / _playerThresholdModifiers.Factor(now),
-            canHeavyStun: PlayerHeavyStunnableLocked(now), heavySeconds: StunPoe2.PlayerHeavyStunSeconds / StunRecovery(now),
+            canHeavyStun: PlayerHeavyStunnableLocked(now, _swarmHits), heavySeconds: StunPoe2.PlayerHeavyStunSeconds / StunRecovery(now),
             lightSeconds: StunPoe2.PlayerLightStunSeconds / StunRecovery(now),
             lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count),
             lightScale: LightStunScale ? Poe2AilmentConstants.LightStunRatioScalePlayer * (1 + InherentLightStun(monster) / 100.0) : 1);
@@ -384,8 +410,11 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in ScaleLostToStun(now)) yield return m;
         // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and
         // the current one cancelled, and no action starts until the stun ends. The action's heavy stun window goes with it.
+        var walked = WalkOf(now);
+        if (StunEndsRoll) CutRoll(now);
         InterruptActions(now);
         CancelMounting(now);
+        if (walked is { } unit) FollowIntoStun(unit, now);
     }
 
     // The player's heavy stun, by a hit's size (StunPlayer) or while sprinting (SprintFall): what goes with it, its way (`fall`, FallOf before
@@ -403,14 +432,16 @@ public sealed partial class InstanceSessionPoe2
         _playerThresholdModifiers.Add(Poe2AilmentConstants.HeavyStunThresholdModifierPlayer, Poe2AilmentConstants.HeavyStunModifierSecondsPlayer, now);
         _bait = null;
         bool rode = _ridden is not null;
+        var walked = rode ? WalkOf(now) : null;
         CutRoll(now);
         InterruptActions(now);
         CancelMounting(now);
+        if (walked is { } unit) FollowIntoStun(unit, now);
         foreach (var m in EndRide(now)) yield return m;
         foreach (var m in EndRefutation(now)) yield return m;
         // A sprint is over with the fall, its key still held or not.
         _rollHeldSince = null;
-        foreach (var m in EndSprint(now)) yield return m;
+        foreach (var m in EndSprint(now, lingers: true)) yield return m;    // the client plays the fall with the flag
         _sprintStunUntil = Math.Min(_sprintStunUntil, now);
         if (fall is { } falls && !rode) BeginFall(falls.Facing, falls.Forward, now);   // off the Rhoa she stays on her cell (StunFalls.cs)
         // is_heavy_stunned on the player for the stun (its stun bar and buff); off at its end (StunTick).
@@ -464,7 +495,9 @@ public sealed partial class InstanceSessionPoe2
     {
         var dealt = DamageCarryingStun(damage);
         // A hit the roll avoids is none at all: the client's own check leaves the player out of the skill's targets.
-        return LastDefence == DefenceOutcome.Rolled ? dealt : [.. CarryPlayerStun(hit), .. dealt];
+        // An evaded projectile flies on, and nothing tells it (EvadedUntold).
+        return LastDefence == DefenceOutcome.Rolled || EvadedUntold && LastDefence == DefenceOutcome.Evaded && InstanceSkillsPoe2.OfDetachedClone(hit)
+            ? dealt : [.. CarryPlayerStun(hit), .. dealt, .. JoinsFight(hit) is { } joins ? [joins] : Array.Empty<byte[]>()];
     }
 
     // When the last blow of a monster reached the player.

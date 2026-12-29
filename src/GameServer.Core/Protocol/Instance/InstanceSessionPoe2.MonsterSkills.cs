@@ -30,6 +30,8 @@ public sealed partial class InstanceSessionPoe2
         public bool Started;
         public double KiteAt = double.NegativeInfinity;
         public bool DeathDone;
+        public (int X, int Y)? Along;   // where a fellow's charge takes it (InstanceSessionPoe2.ChargePauses.cs)
+        public double RoomAsked = double.NegativeInfinity;      // when it was last without room for a charge
         public MonsterMove? Wants;      // an everyday move it has rolled that does not start from where it stands: it walks there first
         public double SteppingSince = double.NegativeInfinity;     // when it began to walk into the distance of a slam
     }
@@ -76,8 +78,10 @@ public sealed partial class InstanceSessionPoe2
             k.Started = true;
             foreach (var m in kit.Moves.Where(m => m.CooldownSeconds > 0))
                 k.Ready[m] = now + _random.NextDouble() * m.CooldownSeconds * 0.5;
+            PauseBeforeCharge(kit, k, now);
         }
-        double d = DistanceFrom(i, foe, now), toPlayer = Distance(at, player), reach = MonsterReach(i, s.Target);
+        // (By orders its blow begins where the client's range test first holds, and that counts whole cells.)
+        double d = s.Walk.ByOrder ? Distance(at, foe) : DistanceFrom(i, foe, now), toPlayer = Distance(at, player), reach = MonsterReach(i, s.Target);
         bool clear = ShotLineClear(at, player);
         bool immobile = KitImmobile(i, kit);
         // The line the client asks before an action that names no target (all but a melee's), to the cell it is aimed at. Not asked of one that never
@@ -90,6 +94,8 @@ public sealed partial class InstanceSessionPoe2
         bool Usable(MonsterMove m)
         {
             if (m.Generic || k.Ready.TryGetValue(m, out double ready) && now < ready) return false;
+            if (HiddenApproach && m.Effect == Submerge) return !_hidden.Contains(i) && toPlayer >= SubmergeCells && OrdersMoves(i, s, now);
+            if (HiddenApproach && m.Effect == EmergeReap && !_hidden.Contains(i)) return false;
             // A melee or a slam. All but the melee name no target, so they start from minimum - 1 to maximum - 1 cells of the aimed cell
             // (KitGround). Not through a wall from farther off than the plain reach.
             if (m.FromReach && !KitBlowSeen(i, m, reach, swings)) return false;
@@ -99,6 +105,8 @@ public sealed partial class InstanceSessionPoe2
                 case MonsterMoveKind.Projectile: return toPlayer <= (kit.ClosesIn ? Math.Max(m.MaxCells, reach) : m.MaxCells) && clear && sees;      // (also one that needs no line: its shot would stop there)
                 case MonsterMoveKind.Mortar or MonsterMoveKind.Area or MonsterMoveKind.Curse:
                     return toPlayer >= m.MinCells && toPlayer <= KitFarthest(i, m, reach) && Open(m) && KitReaches(i, m, at, player, reach);
+                case MonsterMoveKind.Dash when TableChargeOf(i, m) is { } row: return !immobile && toPlayer >= LeastFrom(row.Near ?? 0)
+                    && toPlayer <= Poe2ClientReach.Reach(row.Far ?? (int)m.MaxCells, MonsterBody(i), Poe2ClientReach.Player) && clear && sees && ChargeHasRoom(i, k, m, at, player, now);
                 case MonsterMoveKind.Dash: return !immobile && toPlayer >= m.MinCells && toPlayer <= m.MaxCells && clear && sees;
                 case MonsterMoveKind.Teleport: return !immobile && toPlayer <= m.MaxCells && (!MonsterStartLine || KitTeleport(i, m, at, player) is not null);
                 case MonsterMoveKind.Summon: return toPlayer <= m.MaxCells && DormantOf(m.SummonVariety).Count > 0 && Open(m);
@@ -110,6 +118,33 @@ public sealed partial class InstanceSessionPoe2
         // To where KitUse aims it: a healing at the ally, the others at the player. (An explosion round its user aims at its own cell, which needs no
         // line; ours: it goes off where the monster sees the player, not behind a wall.)
         bool Open(MonsterMove m) => m.NeedsNoLine || (m.Shot is null && MonsterHeals.Of(m.Effect) is not null ? Line(HurtAlly(i, m.MaxCells, now) ?? at) : sees);
+        // Under the ground it comes to her for its Reap alone.
+        if (_hidden.Contains(i) && OrdersMoves(i, s, now) && kit.Moves.FirstOrDefault(m => m.Effect == EmergeReap) is { } reap && !HoldsOrderTo(s, reap))
+        {
+            if (MoveInRange(i, reap, at, player)) sent.AddRange(KitUse(i, kit, k, reap, at, player, player, now));
+            else sent.Add(OrderAttack(i, s, player, now, move: reap));
+            return (true, sent);
+        }
+        if (GoesAlong(i, kit, k, s, at, player, immobile, now) is { } goal)
+        {
+            sent.AddRange(KitUse(i, kit, k, kit.Moves.First(m => m.Effect == RhoaCharge), at, goal, goal, now, along: true));
+            return (true, sent);
+        }
+        // Ordered to one of them: on until that begins.
+        if (s.Walk.HoldsOrder && s.OrderMove is { } told)
+        {
+            if (!OrdersMoves(i, s, now)) s.Walk.OrderOver();
+            else if (MoveInRange(i, told, at, player) && ChargeHasRoom(i, k, told, at, player, now))
+            {
+                sent.AddRange(KitUse(i, kit, k, told, at, player, player, now));
+                return (true, sent);
+            }
+            else
+            {
+                if (OrderDue(i, s, player, now)) sent.Add(OrderAttack(i, s, player, now, move: told));
+                return (true, sent);
+            }
+        }
         // A ready move with a cooldown, else an everyday one that is not the plain melee (with the plain melee in reach,
         // one of the two by an even roll).
         // (Ours: an explosion that ends it has no cooldown, but goes before the swing: it is what the monster comes for.)
@@ -126,6 +161,10 @@ public sealed partial class InstanceSessionPoe2
             if (s.Walk.Go(there, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
+        // One that chases by its swing's order goes on to swing: a shot told on the way would be a second order.
+        // (But one whose begin on the client is not known is only ever used from where it stands: it takes that on its way, as before.)
+        bool goesOn = pick is null && s.Walk.HoldsOrder && s.OrderMove is null && swings && d > reach && !kit.KeepsDistance && !kit.ClosesIn && OrdersMoves(i, s, now);
+        if (goesOn && !kit.Moves.Any(m => m.Basic && m is { FromReach: false, StartCells: 0 } && Usable(m))) return (false, sent);
         if (pick is null)
         {
             k.Wants = null;
@@ -135,8 +174,9 @@ public sealed partial class InstanceSessionPoe2
             bool meleeInReach = swings && d <= reach;
             // (One whose own range ends about where it swings from has no other place to be used from than the swing's: in the same roll.)
             // (But one that keeps its distance does not come on to swing: beyond its swing's reach it shoots, or it would stand there for good.)
-            bool Close(MonsterMove m) => m.FromReach || KitWalksOn && swings && m.MaxCells <= reach + CloseCells && (meleeInReach || !kit.KeepsDistance);
-            var ranged = basics.Where(m => !Close(m)).ToList();
+            // (A hand that reaches as far as a shot is a bow, whose arrow the data lacks: its other shot goes into the roll with it, or it would never come.)
+            bool Close(MonsterMove m) => m.FromReach || m.StartCells > 0 && meleeInReach && reach > Poe2MonsterSkills.AreaSpellCells || KitWalksOn && swings && m.MaxCells <= reach + CloseCells && (meleeInReach || !kit.KeepsDistance);
+            var ranged = basics.Where(m => !Close(m) && !(goesOn && m.StartCells > 0)).ToList();
             var melee = basics.Where(Close).ToList();
             // Those that would start from nearer: rolled like the rest, and then it walks there (KitStep).
             var nearer = KitWalksOn && meleeInReach && !immobile && sight && now - k.SteppingSince > StepSeconds + StepPauseSeconds
@@ -180,11 +220,22 @@ public sealed partial class InstanceSessionPoe2
             if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
             return (true, sent);
         }
-        if (!kit.KeepsDistance && !round) return (false, sent);
+        if (!kit.KeepsDistance && !round)
+        {
+            if (shaped && MoveToOrder(i, s, kit, k, at, player, now) is { } shape) { sent.Add(OrderAttack(i, s, player, now, move: shape)); return (true, sent); }
+            // Recorded: the Twig Monster (a caster that is melee, too) chased nine times by its swing and three times by its beam; its caster kind by the
+            // beam alone. Ours: an even roll, once a chase.
+            if (swings && !kit.ClosesIn && !s.Walk.HoldsOrder && MoveToOrder(i, s, kit, k, at, player, now, everyday: true) is { } cast && (kit.FromAfar || _random.Next(2) == 0))
+            {
+                sent.Add(OrderAttack(i, s, player, now, move: cast));
+                return (true, sent);
+            }
+            return (false, sent);
+        }
         // A ranged monster: back off from a player who came near, walk into range, else hold its ground.
         // (A monster whose own attack is a shot has no melee reach to keep clear of: its "reach" is that shot's range.)
         double keep = Math.Max((kit.BasicShot ? 0 : reach) + 4, kit.RangeCells * Poe2MonsterSkills.KiteShare);
-        if (sees && !kit.BarelyMoves && toPlayer < keep && now >= k.KiteAt && KiteCell(i, at, player) is { } away)
+        if (!StandsItsGround && sees && !kit.BarelyMoves && toPlayer < keep && now >= k.KiteAt && KiteCell(i, at, player) is { } away)
         {
             k.KiteAt = now + Poe2MonsterSkills.KiteEverySeconds;
             s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
@@ -193,6 +244,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (toPlayer > kit.RangeCells || !clear || !sees)
         {
+            if (MoveToOrder(i, s, kit, k, at, player, now) is { } shot) { sent.Add(OrderAttack(i, s, player, now, move: shot)); return (true, sent); }
             // (Behind a wall on to the player himself: the nearest place in range can lie behind it too, and it would turn back there on its way round.)
             double stopAt = sees && toPlayer > kit.RangeCells ? kit.RangeCells * ShotApproach : 1;
             (int X, int Y) target;
@@ -274,7 +326,7 @@ public sealed partial class InstanceSessionPoe2
         KitMaximum(i, m, reach) is var most && KitWalksOn && (KitGround(i, m) || m is { FromReach: false, Kind: MonsterMoveKind.Area }) ? OrTouching(most, TouchCells(i)) : most;
 
     private const int TouchesShort = 3;
-    private static double OrTouching(double most, int touch) => most <= touch && touch - most <= TouchesShort ? touch + 1 : most;
+    private static double OrTouching(double most, int touch) => most < touch + 1 && touch - most <= TouchesShort ? touch + 1 : most;
 
     // The cell an attack at the ground is aimed at from `at`: the target's, or the last one towards it that is within `most` cells.
     private static (int X, int Y) StartAim((int X, int Y) at, (int X, int Y) target, double most)
@@ -417,18 +469,32 @@ public sealed partial class InstanceSessionPoe2
         return count;
     }
 
+    /// <summary>Whether a wolf's howl is ordered as recorded (env <c>Game_POE2_HOWL_ORDER</c>, on unless "0": flags 0x408, no target, no begin). Official server, 28 Dec 2026,
+    /// 1.0.1: 30 of 30 howls of the Pack Werewolf and the Prowler were ordered with flags 0x880 and a target (24 another, 6 the wolf itself: when, is not known, so not built) and
+    /// began by 0x1ca, in the order's frame or up to 2.5 s later (here: in its frame). 0x400, the begin at once, is in none of 27,428 orders of monsters.
+    /// In our client (29 Dec) a prowler that had got its skills by 0x1ec began its howl by the old form with the clip it was running in, and never ended it.
+    /// Its number and last byte are every order's. Other actions without a blow have 0x880 too (TauntWolf, at itself), 0x1880 or 0x1800; only these two are played here.</summary>
+    public static bool HowlsAsRecorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HOWL_ORDER") != "0";
+
+    internal const ushort HowlOrderFlags = 0x880;
+
     private IEnumerable<byte[]> KitUse(int i, MonsterKit kit, KitState k, MonsterMove move, (int X, int Y) at, (int X, int Y) foe,
-        (int X, int Y) player, double now)
+        (int X, int Y) player, double now, bool along = false)
     {
         var s = _monsterStates[i];
         var sent = new List<byte[]>();
-        if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
+        // (What it was ordered to and walked in for begins now: the order is told already.)
+        bool ordered = HoldsOrderTo(s, move);
+        sent.AddRange(ComesUp(i, now));
+        sent.AddRange(StopsRunning(i, now));
+        if (StandsToAct(i, s, now) is { } stop) sent.Add(stop);
         sent.AddRange(ResyncIfDrifted(i, now));
         double slow = MonsterActionSpeed(i, now) * MonsterAttackSpeed(i, move.Spell, move.Effect);
         double seconds = move.ActionSeconds / slow, delay = move.DelaySeconds / slow;
         // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length; the
         // action's own sequence seeds the clip the client picks.
-        s.SwingSequence = NextActionSequence(MonsterId(i));
+        bool howls = !ordered && HowlsAsRecorded && s.Walk.ByOrder && move.Effect is "WerewolfPackHowlEAS" or "WerewolfProwlerHowlEAS";
+        s.SwingSequence = ordered ? s.Order : howls || TellsAsRecorded(s) ? NextOrderNumber(MonsterId(i)) : NextActionSequence(MonsterId(i));
         bool queueable = false;
         string? clipKey = TakeChainPart(i, KeyOfMove(i, move), now);
         var swing = ClockedSwing(_monsters[i], clipKey, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
@@ -465,18 +531,29 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var other in kit.Moves.Where(m => m != move && m.CooldownSeconds > 0 && m.CooldownGroup == move.CooldownGroup))
                     k.Ready[other] = Math.Max(k.Ready.GetValueOrDefault(other), ready);
         }
+        PauseAfterCharge(move, k, now);
         var aim = move.FromReach ? foe : player;
         // Its clip may carry it: what it does then starts from where it is by that time (InstanceSessionPoe2.MonsterClipMoves.cs).
         ushort sequence = s.SwingSequence;
         s.Sweep = null;
-        var air = move.Kind == MonsterMoveKind.Dash ? AirOf(i, move, slow, sequence) : null;
+        bool charges = TableChargeOf(i, move) is not null && at != player && StartTableCharge(i, move.Charge, false, at, player, sequence, slow, now);
+        if (charges)
+        {
+            // Its hit falls where it runs into her, once, in the row's reach; busy until its end has played.
+            var (strikes, by) = ((move.Damage.Min, Math.Max(move.Damage.Min, move.Damage.Max)), ImpactOf(move));
+            int reach = s.ClipMove!.Reach;
+            s.ClipMove.NamesNobody = along;
+            if (!along) TakesAlong(i, move, at, player, now);
+            s.ClipMove.Meets = (cell, t) => KitCircle(i, by, cell, reach, strikes, t, needsAlive: true);
+        }
+        var air = move.Kind == MonsterMoveKind.Dash && !charges ? AirOf(i, move, slow, sequence) : null;
         bool moves = MonsterClipMoves(i, clipKey, move.ActionSeconds, at, aim, sequence, _ => slow, now, air);
         (int X, int Y) From(double t) => ActionCell(i, at, sequence, t);
         // A shot, a shell or an area whose clip takes the aim along (InstanceSessionPoe2.MonsterAim.cs); null: it aims where its target stood.
         var follow = s.Barred is null && move is { Kind: MonsterMoveKind.Projectile or MonsterMoveKind.Mortar } or { Kind: MonsterMoveKind.Area, RoundItself: false }
-            ? FollowMonsterAim(i, clipKey, move.ActionSeconds, slow, at, aim, move.FromReach ? s.Target : null, sequence, [.. contacts.Append(delay).Select(c => now + c)], now) : null;
+            ? FollowMonsterAim(i, clipKey, move.ActionSeconds, slow, at, aim, move.FromReach ? s.Target : null, sequence, [.. contacts.Append(delay).Select(c => now + c)], now, ordered) : null;
         (int X, int Y) Aimed((int X, int Y) began) => follow?.Cell ?? began;
-        uint? target = move.Kind == MonsterMoveKind.Melee ? s.Barred?.Id ?? s.Target ?? PlayerId
+        uint? target = charges ? along ? null : PlayerId : move.Kind == MonsterMoveKind.Melee ? s.Barred?.Id ?? s.Target ?? PlayerId
             : follow is null ? null : (move.FromReach ? s.Target : null) ?? PlayerId;
         var damage = (move.Damage.Min, Math.Max(move.Damage.Min, move.Damage.Max));
         var impact = ImpactOf(move);
@@ -496,13 +573,13 @@ public sealed partial class InstanceSessionPoe2
                     if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || IsTimeStopped(i, t) || _playerLife <= 0) return [];
                     IEnumerable<byte[]> crystals = _standing.Count == 0 ? [] : SwingReachesCrystals(i, Blow(share), at, aim, t);
                     if (_shieldWall.Count > 0) crystals = [.. crystals, .. SwingReachesWall(i, Blow(share), at, aim, t)];
-                    if (swingTarget is uint minion) return crystals.Concat(MonsterHitMinion(i, Blow(share), minion, t));
+                    if (swingTarget is uint minion) return crystals.Concat(MonsterHitMinion(i, Blow(share) with { Sequence = sequence }, minion, t));
                     var p = Walk.Cell(t);
                     var from = StrikesFrom(i, p, strike);
                     return crystals.Concat(Distance(from, p) <= reach + DodgeSlack
                         // The monster named: a kit melee is an attack, so the player's evasion and block apply to it
                         // (AvoidHit) and its hit types and ailments are the monster's, as the plain swing's.
-                        ? Told(MeleeHitOnPlayer(i, from, p, DamagePlayer(Weakened(i, Blow(share), t), t, i, strikeAt: strike), queued, strike), from, t, true).Concat(StrikeBack(i, t))
+                        ? Told(MeleeHitOnPlayer(i, from, p, DamagePlayer(Weakened(i, Blow(share), t) with { Sequence = sequence }, t, i, strikeAt: strike), queued, strike), from, t, true).Concat(StrikeBack(i, t))
                         : Told([], from, t, false));
                 }
                 IEnumerable<byte[]> Told(IEnumerable<byte[]> sent, (int X, int Y) from, double t, bool inside)
@@ -513,9 +590,10 @@ public sealed partial class InstanceSessionPoe2
                 // A swept one strikes when one of its sweeps comes to where its target is then (SweptSwing).
                 if (SweepOf(swing, clipKey, at, aim, (int)Math.Round(move.ActionSeconds * 1000), s.SwingSequence,
                         // (A triggered part's damage has no set of this skill's.)
-                        swing is not null && (move.HitEffect ?? move.Effect) == move.Effect ? AnimationClips.StrikeShares(move.Effect, swing.SweepSets) : null) is { } sweep)
+                        swing is not null && (move.HitEffect ?? move.Effect) == move.Effect ? AnimationClips.StrikeShares(move.Effect, swing.SweepSets) : null, move.DefersSwing) is { } sweep)
                 {
                     s.Sweep = sweep;
+                    FollowSwing(i, sweep, slow, at, aim, swingTarget, now);
                     ScheduleSweep(i, sweep with { Rate = slow }, now, lead, (swingTarget is null ? reach : MonsterReach(i)) + DodgeSlack,
                         (when, run) => Schedule(when, run),
                         t => !MonsterAlive(i) ? null : swingTarget is not uint struck ? Walk.Cell(t)
@@ -693,6 +771,7 @@ public sealed partial class InstanceSessionPoe2
                     });
                 }
                 break;
+            case MonsterMoveKind.Dash when charges: break;
             case MonsterMoveKind.Dash:
             {
                 // A long melee reach can leave a charge outside its own impact circle. The original stand-off stays for geometric slams and
@@ -783,11 +862,33 @@ public sealed partial class InstanceSessionPoe2
             if (BossGroundSpec(ground.AsBossSkill(), aim, hit, $"kit:{i}:{ground.Id}") is { } spec)
                 Schedule(now + delay, t => MonsterAlive(i) ? AddGround(spec, t) : []);
         }
+        if (HiddenApproach && move.Effect == Submerge)
+        {
+            // (Its time is its clip's, action_attack_or_cast_time_uses_animation_length: recorded, the order to the Reap came as that ended.)
+            if (ClipSecondsOf(i, clipKey, 0, s.SwingSequence) is > 0 and var clip) s.FreeAt = s.NextDecision = now + clip / slow;
+            var acts = StillActs(i, now);
+            Schedule(now + SubmergedSeconds / slow, t => acts(t) ? Hide(i, t) : []);
+        }
         if (move.EndsIt) Schedule(now + (move.EndsAtHit ? delay : seconds * (move.EndsAtShare ?? 1)), t => MonsterEnds(i, t));
         TurnsTo(i, aim.X - at.X, aim.Y - at.Y);
         if (move.Kind == MonsterMoveKind.Melee) sent.AddRange(LosesRocks(i));
-        sent.Add(InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target,
-            s.SwingSequence));
+        if (howls)
+        {
+            sent.AddRange(ToldAsRecorded(i, at, foe, move.SkillId, s.Target ?? PlayerId, s.SwingSequence, HowlOrderFlags));
+            return sent;
+        }
+        if (!ordered && TellsAsRecorded(s))
+        {
+            bool self = AtItself(move.Effect);
+            if (self || target is not null || charges || !BendsWhenNamed(i, clipKey, move.ActionSeconds, sequence))
+            {
+                uint? named = self ? MonsterId(i) : charges && along ? null : target ?? (move.FromReach ? s.Target : null) ?? PlayerId;
+                sent.AddRange(ToldAsRecorded(i, at, self ? at : aim, move.SkillId, named, sequence));
+                return sent;
+            }
+        }
+        sent.Add(ordered ? OrderBegins(MonsterId(i), now - s.OrderAt < HalfAFrame)
+            : InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target, s.SwingSequence));
         return sent;
     }
 
@@ -891,8 +992,9 @@ public sealed partial class InstanceSessionPoe2
     // The released effect's object at the target, removed when its clip ends (S→C 0x2f7, then 0x2fa).
     private byte[] ReleasedEffectObject(Poe2MonsterSkills.ReleasedData r, (int X, int Y) at, double now) => ShowEffect(r.Ao, at, now, r.LengthMs / 1000.0);
 
-    internal byte[] ShowEffect(string ao, (int X, int Y) at, double now, double seconds) =>
-        SpawnObject(ReleasedEffectType, new ServerObjectPoe2(ReleasedEffectType, at.X, at.Y, ["Positioned", "BaseEvents", "Animated"], Model: ao).Blob(), now, seconds).Create;
+    internal byte[] ShowEffect(string ao, (int X, int Y) at, double now, double seconds, float scale = 1) =>
+        SpawnObject(ReleasedEffectType, new ServerObjectPoe2(ReleasedEffectType, at.X, at.Y, ["Positioned", "BaseEvents", "Animated"], Model: ao)
+            { Pose = scale == 1 ? null : new(System.Numerics.Quaternion.Identity, scale, false) }.Blob(), now, seconds).Create;
 
     // Where a teleport goes: a cell the client starts it to (StartLineClear), null without one.
     private (int X, int Y)? KitTeleport(int i, MonsterMove m, (int X, int Y) at, (int X, int Y) player) =>
@@ -947,8 +1049,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (needsAlive && !MonsterAlive(i) || helper is { Gone: true } || _playerLife <= 0) return [];
             var p = Walk.Cell(t);
-            var shape = new BlowShape("circle", "circle", centre, radius + AreaSlack);
-            if (Distance(p, centre) > radius + AreaSlack)
+            var shape = new BlowShape("circle", "circle", centre, radius + AreaToPlayer);
+            if (Distance(p, centre) > radius + AreaToPlayer)
             {
                 TraceBlow(i, effect, action, shape, t, inside: false);
                 return [];

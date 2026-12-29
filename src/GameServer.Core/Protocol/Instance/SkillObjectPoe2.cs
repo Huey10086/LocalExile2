@@ -25,11 +25,19 @@ public sealed record SkillObjectPoe2(string TypePath, int GridX, int GridY)
     public const ushort ArrowTask = 0xac4e;
     public const uint NoName = 0xfe050685;
 
+    /// <summary>The name a rod is listed under, the hash of "lightning_rod" (<see cref="InstanceGealPoe2.NameHash"/>): the client's beams of
+    /// chaining lightning ask the area for the objects of this name before they look for monsters (1.0.1: 0x141f9d50e). A rod without it is
+    /// never drawn as struck.</summary>
+    public const uint RodName = 0x1d6cb376;
+
+    /// <summary>The name the arrow's task has (<see cref="NoName"/>: the object is not listed).</summary>
+    public uint ArrowName { get; init; } = NoName;
+
     /// <summary>The tornado's stats, as the client's code asks for them.</summary>
-    public static uint TornadoCopies => Poe2Build.Stat(0x4c91);
-    public static uint TornadoCopyRange => Poe2Build.Stat(0x4c92);
-    public static uint TornadoCopyDamage => Poe2Build.Stat(0x4c93);
-    public static uint TornadoOwner => Poe2Build.Stat(0x4c94);
+    public static uint TornadoCopies => 0x4c93u;
+    public static uint TornadoCopyRange => 0x4c94u;
+    public static uint TornadoCopyDamage => 0x4c95u;
+    public static uint TornadoOwner => 0x4c96u;
 
     /// <summary>The ProjectileOverrides row of the arrow in the ground (0: BasicArrow), or null for none.</summary>
     public int? Arrow { get; init; }
@@ -68,6 +76,12 @@ public sealed record SkillObjectPoe2(string TypePath, int GridX, int GridY)
     /// <summary>The object that owns it, as the base data entry <see cref="MonsterObjectPoe2.OwnerKey"/>, or null for none.</summary>
     public uint? Owner { get; init; }
 
+    /// <summary>A whole number the type's own script reads by name (base data, as the owner), or null for none.</summary>
+    public (string Name, int Value)? Variable { get; init; }
+
+    /// <summary>The size of its model (Positioned's scale), 1: as drawn.</summary>
+    public float Scale { get; init; } = 1;
+
     /// <summary>Its place among the type's components, by which a component update (0x2f9) names it; -1 without it.</summary>
     public static int ComponentIndex(string typePath, string component) =>
         World.Poe2SkillObjects100.ByPath.TryGetValue(typePath, out var type) ? Array.IndexOf(type.Components, component) : -1;
@@ -79,12 +93,13 @@ public sealed record SkillObjectPoe2(string TypePath, int GridX, int GridY)
             throw new ArgumentException($"{TypePath} has no shared state {unknown}");
         var w = new BlobWriter();
         w.U8(0x02);
-        if (Owner is uint owner) w.U8(1).U32(MonsterObjectPoe2.OwnerKey).U8(0).U8(1).U8(1).U32(owner);
-        else w.U8(0);
+        w.U8((byte)((Owner is null ? 0 : 1) + (Variable is null ? 0 : 1)));
+        if (Owner is uint owner) w.U32(MonsterObjectPoe2.OwnerKey).U8(0).U8(1).U8(1).U32(owner);
+        if (Variable is var (name, value)) w.U32(InstanceGealPoe2.NameHash(name)).U8(0).U8(1).U8(0x0b).I32(value);
         foreach (string component in type.Components)
             switch (component)
             {
-                case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
+                case "Positioned": PositionedPoe2.Write(w, GridX, GridY, Rotation, null, Scale == 1 ? null : new(System.Numerics.Quaternion.Identity, Scale, false)); break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Stats":
                     var stats = type.Components.Contains("Life") ? Stats.Append((Poe2CharacterStats.MaximumLife, Life)) : Stats;
@@ -103,7 +118,7 @@ public sealed record SkillObjectPoe2(string TypePath, int GridX, int GridY)
                 case "BaseEvents" or "Pathfinding" or "Preload" or "LimitedLifespan" or "DiesAfterTime" or "Functions": break;
                 default: throw new ArgumentException($"{TypePath}: component {component} is not known");
             }
-        if (Arrow is int arrow) w.U8(1).U16(ArrowTask).U32(NoName).I32(arrow).U8(1); else w.U8(0);
+        if (Arrow is int arrow) w.U8(1).U16(ArrowTask).U32(ArrowName).I32(arrow).U8(1); else w.U8(0);
         return w.ToArray();
     }
 
@@ -138,7 +153,7 @@ public sealed record SkillObjectPoe2(string TypePath, int GridX, int GridY)
         Pool(w, 1); w.Zeros(14); Pool(w, 0); w.Zeros(14); Pool(w, 0);       // Life
         w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
         w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, []); w.Zeros(14);   // Actor, without skills
-        if (Arrow is int arrow) w.U8(1).U16(ArrowTask).U32(NoName).I32(arrow).U8(1); else w.U8(0);   // tasks
+        if (Arrow is int arrow) w.U8(1).U16(ArrowTask).U32(ArrowName).I32(arrow).U8(1); else w.U8(0);   // tasks
         return w.ToArray();
     }
 

@@ -468,6 +468,12 @@ public sealed class Poe2Gems
     /// <summary>The off hand of a <see cref="WeaponAttack"/> row that takes whatever it holds.</summary>
     public const int AnyWieldable = 30;
 
+    IReadOnlyList<int> _formAttacks = [];
+
+    /// <summary>A talisman's basic attack by the form chosen for it, a row of the client's CharacterShapeShiftBasicSkills (gems.json
+    /// "formAttacks"): Maul, Shred or Rend. "Each form grants a basic attack skill" (ClientStrings 9067). Null without the data.</summary>
+    public Gem? FormAttack(int row) => (uint)row < (uint)_formAttacks.Count ? FindRow(_formAttacks[row]) : null;
+
     IReadOnlyDictionary<(int Main, int Off), int> _weaponAttacks = new Dictionary<(int, int), int>();
 
     /// <summary>The default attack of a character by what the hands hold (WieldableClasses rows, 0 an empty hand): the first
@@ -571,18 +577,21 @@ public sealed class Poe2Gems
     {
         var folder = Path.GetDirectoryName(path) ?? "";
         var gems = WithSupports(LoadGems(path), Poe2Supports.Load(Path.Combine(folder, "supports.json")));
-        if (!ReferenceEquals(gems, Empty)) gems.ClientTables = Poe2ClientTables.Load(folder);
+        if (!ReferenceEquals(gems, Empty)) (gems.ClientTables, gems.ReadFrom) = (Poe2ClientTables.Load(folder), path);
         return gems;
     }
 
-    public Poe2ClientTables ClientTables { get; private set; } = Poe2ClientTables.Empty;
+    public Poe2ClientTables ClientTables { get; internal set; } = Poe2ClientTables.Empty;
+
+    /// <summary>The gems.json these tables were read from.</summary>
+    public string ReadFrom { get; private set; } = DefaultPath;
 
     /// <summary>The gems with their supports.json entries (<see cref="Gem.SupportData"/>, <see cref="Gem.SkillData"/>).</summary>
     public static Poe2Gems WithSupports(Poe2Gems gems, Poe2Supports supports)
     {
         if (ReferenceEquals(supports, Poe2Supports.Empty)) return gems;
         return new([.. gems.Gems.Select(g => g with { SupportData = supports.SupportOf(g.Row), SkillData = supports.SkillOf(g.Row) })],
-            gems._uncut, gems._starting) { _tags = gems._tags, _triggered = gems._triggered, _supportData = supports, _weaponAttacks = gems._weaponAttacks };
+            gems._uncut, gems._starting) { _tags = gems._tags, _triggered = gems._triggered, _supportData = supports, _weaponAttacks = gems._weaponAttacks, _formAttacks = gems._formAttacks };
     }
 
     private Poe2Supports _supportData = Poe2Supports.Empty;
@@ -666,7 +675,8 @@ public sealed class Poe2Gems
         if (doc.RootElement.TryGetProperty("weaponAttacks", out var hands))
             foreach (var h in hands.EnumerateArray())
                 if (h[2].GetArrayLength() > 0) weaponAttacks.TryAdd((h[0].GetInt32(), h[1].GetInt32()), h[2][0].GetInt32());
-        return new(gems, uncut, starting) { _tags = tagsOf, _triggered = triggered, _weaponAttacks = weaponAttacks };
+        int[] formAttacks = doc.RootElement.TryGetProperty("formAttacks", out var forms) ? [.. forms.EnumerateArray().Select(f => f.GetInt32())] : [];
+        return new(gems, uncut, starting) { _tags = tagsOf, _triggered = triggered, _weaponAttacks = weaponAttacks, _formAttacks = formAttacks };
     }
 
     static Combat WithShares(Combat c, HashSet<int> shares) =>

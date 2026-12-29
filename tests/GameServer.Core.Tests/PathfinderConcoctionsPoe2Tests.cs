@@ -11,7 +11,7 @@ public class PathfinderConcoctionsPoe2Tests
     const int Explosive = 38004, Shattering = 18940, Fulminating = 56618, Acidic = 58379, Bleeding = 9710;
     const ushort Brew = 57141;      // Brew Concoction, whose choices they are
     static readonly uint Granted = InstanceGemsPoe2.GemSkillId(InstanceGemsPoe2.FirstAscendancySlot);
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // Every roll is this one.
     sealed class Rolls(double roll) : SteadyRandom

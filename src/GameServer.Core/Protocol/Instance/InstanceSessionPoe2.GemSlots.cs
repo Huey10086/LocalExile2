@@ -48,6 +48,7 @@ public sealed partial class InstanceSessionPoe2
         var messages = new List<byte[]>();
         messages.AddRange(LeaveSlot(slot));
         _gems[slot] = (gem.As(held.Item, AddedGemQuality()), level);
+        EnterSlot(slot);
         if (supports.Count > 0) _supports[slot] = supports;
         _gemItems[slot] = held.Item;
         if (_skillSlots.Place(SlotItem(slot), 1, 1, slot, 0, 1) is { } done) messages.Add(done.Change);
@@ -67,10 +68,23 @@ public sealed partial class InstanceSessionPoe2
         return messages;
     }
 
+    // The gem that was in a slot last.
+    private readonly Dictionary<byte, int> _leftSlot = [];
+
+    // Cooldowns and loaded bolts are kept by skill id, which is the slot's: another gem in it does not wait for the last one's (the client sends its use at
+    // once). The same gem put back goes on with its own.
+    internal void EnterSlot(byte slot)
+    {
+        if (!_leftSlot.Remove(slot, out int left) || !_gems.TryGetValue(slot, out var g) || g.Gem.Row == left) return;
+        foreach (uint skill in _skillCooldowns.Skills.Where(id => InstanceGemsPoe2.SlotOf(id & 0xffff0000) == slot).ToList()) _skillCooldowns.Clear(skill);
+        Unload(slot);
+    }
+
     // The slot's gem goes: an action of its skill ends, its persistent buff and minions too.
     internal List<byte[]> LeaveSlot(byte slot)
     {
         OwnKept(slot);
+        if (_gems.TryGetValue(slot, out var leaves)) _leftSlot[slot] = leaves.Gem.Row;
         if (!_gems.Remove(slot)) return [];
         if (_spiritVessel?.Skills.Any(copy => copy.Slot == slot) == true) DismissVessel();
         _supports.Remove(slot);
@@ -93,7 +107,7 @@ public sealed partial class InstanceSessionPoe2
 
     private const string AdditionalSlotStat = "num_additional_skill_slots";
 
-    private int AdditionalSkillSlots => Poe2Build.Is100 && Poe2PassiveStats.Enabled ? Math.Clamp(S(PassiveStatBag(), AdditionalSlotStat), 0, 3) : 0;
+    private int AdditionalSkillSlots => Poe2PassiveStats.Enabled ? Math.Clamp(S(PassiveStatBag(), AdditionalSlotStat), 0, 3) : 0;
 
     // A slot whose item came off keeps its gem; the client shows the skill as disabled, and it cannot be used (ours: a persistent
     // one goes off).

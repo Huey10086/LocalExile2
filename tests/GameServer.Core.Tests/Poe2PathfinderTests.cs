@@ -140,4 +140,45 @@ public class Poe2PathfinderTests
         }
         Assert.Equal(3, stopped);
     }
+
+    /// <summary>The searches keep the bodies by tile in arrays that are used again. They give what a table made anew gives, in the same order: for every tile round the
+    /// start and far from it, for bodies everywhere, and after a search with more bodies than this one.</summary>
+    [Fact]
+    public void The_bodies_of_a_tile_are_those_of_a_table_made_anew()
+    {
+        var r = new Random(5);
+        int seen = 0, far = 0;
+        for (int round = 0; round < 300; round++)
+        {
+            var start = (X: r.Next(2000), Y: r.Next(2000));
+            int around = round % 3 == 0 ? 2000 : 150;
+            var bodies = Enumerable.Range(0, r.Next(200)).Select(_ => new Poe2Pathfinder.Body(Math.Max(0, start.X + r.Next(-around, around)), Math.Max(0, start.Y + r.Next(-around, around)), r.Next(12))).ToList();
+            var table = bodies.ToLookup(b => (b.X / 23, b.Y / 23));
+            var tiles = Poe2Pathfinder.TileBodies.Of(bodies, start);
+            Assert.Equal(bodies.Count, tiles.Count);
+            var asked = table.Select(g => g.Key).Concat(from x in Enumerable.Range(-12, 25) from y in Enumerable.Range(-12, 25) select (start.X / 23 + x, start.Y / 23 + y));
+            foreach (var (tx, ty) in asked)
+            {
+                var found = new List<Poe2Pathfinder.Body>();
+                for (int one = tiles.First(tx, ty); one != 0; one = tiles.Next(one, tx, ty)) found.Add(tiles[one]);
+                Assert.Equal(table[(tx, ty)], found);
+                seen += found.Count;
+                if (Math.Abs(tx - start.X / 23) > 16) far += found.Count;
+            }
+        }
+        Assert.True(seen > 10_000 && far > 1000, $"{seen}, {far}");
+    }
+
+    /// <summary>The searches' own line is the client's line, cell for cell.</summary>
+    [Fact]
+    public void The_cells_of_a_line_are_the_line()
+    {
+        for (int x = -40; x <= 40; x++)
+            for (int y = -40; y <= 40; y++)
+            {
+                var cells = new List<(int X, int Y)>();
+                foreach (var c in ClientPathfinder.Cells((7, 9), (7 + x, 9 + y))) cells.Add(c);
+                Assert.Equal(ClientPathfinder.Line((7, 9), (7 + x, 9 + y)), cells);
+            }
+    }
 }

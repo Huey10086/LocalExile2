@@ -58,7 +58,8 @@ public sealed partial class InstanceSessionPoe2
     {
         int each = gem.Effect.Stat(c, 0, "shielding_cry_grant_X_guard_per_5_mp"), cap = gem.Effect.Stat(c, 0, "shielding_cry_grant_X_guard_per_5_mp_mp_cap");
         if (each <= 0 || power <= 0) return [];
-        return GainGuard(each * Math.Max(gem.Effect.Flag(0, "warcry_minimum_benefit_if_monster_power_present") ? 1 : 0, Math.Min(power, cap) / 5), c.Stat("base_secondary_skill_effect_duration", 0) / 1000.0 * m.DurationMultiplier, now);
+        double more = QualityGifts ? 1 + gem.Effect.Stat(c, 0, "fortifying_cry_guard_gained_+%_final") / 100.0 : 1;
+        return GainGuard((int)(more * each * Math.Max(gem.Effect.Flag(0, "warcry_minimum_benefit_if_monster_power_present") ? 1 : 0, Math.Min(power, cap) / 5)), c.Stat("base_secondary_skill_effect_duration", 0) / 1000.0 * m.DurationMultiplier, now);
     }
 
     // An empowered shield attack dealt damage: one Shield Wave a use, where the player is (inferred: the skill is AttackInPlace, its
@@ -114,17 +115,20 @@ public sealed partial class InstanceSessionPoe2
             var to = MonsterCell(i, now);
             short? push = KnockbackOf(s => gem.Effect.Stat(c, 0, s), gem.Effect.Flag(0, "global_knockback"), modifiers, i, from);
             byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+            var was = LookBefore(i, now);
             NoteHitSkill(i, skillId);
             sent.Add(TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null, knockback: push), i, now));
             if (push is short percent) PushMonster(i, angle, percent, now);
             (_hitCrushes, _hitStunnedHeavily) = (gem.Effect.Flag(0, CrushingBlow), false);
             try
             {
+                int before = _monsterLife[i];
                 sent.AddRange(HitWith(ElementsOf(rolled, Poe2SkillKinds.Element.Physical), null, () => DamageMonster(i, rolled.Sum(r => r.Amount), now)));
+                TraceKindHit(i, gem.Effect.Id, from, rolled, before, now);
                 empowers |= _hitStunnedHeavily;
             }
             finally { (_hitCrushes, _hitStunnedHeavily) = (false, false); }
-            sent.AddRange(WarcryHit(skillId, i, now));
+            sent.AddRange(WarcryHit(skillId, i, was, rolled, now));
         }
         return (sent, empowers);
     }

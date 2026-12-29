@@ -30,24 +30,23 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Client stat keys (Stats.datc64 row + 1): base_spirit and spirit (virtual).</summary>
-    public static uint BaseSpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3de9u) : 0x3edfu;
-    public static uint SpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3debu) : 0x3ee1u;
+    public static uint BaseSpiritKey => 0x3deau;
+    public static uint SpiritKey => 0x3decu;
 
-    /// <summary>The Spirit the player's skills reserve together: 1.0's spirit_reserved, which its spirit_unreserved takes off
+    /// <summary>The Spirit the player's skills reserve together: spirit_reserved, which the client's spirit_unreserved takes off
     /// spirit (0x142647db0, build 27491293). Not <see cref="SpiritReservationKey"/>: that is one skill's own cost, and every
     /// action reads the player's stats with its skill's. With a herald's 30 there the client took each attack, spell and
     /// dodge roll for one that reserves 30 itself, refused it (0x141c15783, 0x141c1587f) and dropped it without a word, while
-    /// the server went on (live 2026-12-25). 0.5.5's Stats has no spirit_reserved, so it keeps the other; whether that
-    /// client refuses actions too is not known.</summary>
-    public static uint SpiritReservedKey => Poe2Build.Is101 ? 0x6f77u : Poe2Build.Is100 ? Poe2Build.Stat(0x6f73) : SpiritReservationKey;
+    /// the server went on (live 2026-12-25).</summary>
+    public static uint SpiritReservedKey => 0x6f77u;
 
     /// <summary>spirit_reservation (virtual): what one skill reserves.</summary>
-    public static uint SpiritReservationKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3dfdu) : 0x3ef3u;
+    public static uint SpiritReservationKey => 0x3dfeu;
 
     /// <summary>The player's Spirit as the client reads it: spirit and, of it, spirit_reserved (free Spirit is the one less the
     /// other, 0x14265c2f0 on 1.0.1).</summary>
     public static IReadOnlyList<(uint Key, int Value)> SpiritStats(int maximum, int reserved) =>
-        Poe2Build.Is100 ? [(SpiritKey, maximum), (SpiritReservedKey, reserved)] : [(SpiritKey, maximum)];
+        [(SpiritKey, maximum), (SpiritReservedKey, reserved)];
 
     /// <summary>Spirit added to the player's pool (a test aid: Game_POE2_SPIRIT).</summary>
     public int BonusSpirit { get; set; }
@@ -59,7 +58,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Replaces the message that takes a buff off an object (object id, BuffDefinitions Id); null: K0's 0x1ec.</summary>
     public Func<uint, string, byte[]?>? BuffRemovedMessage { get; set; }
 
-    private IEnumerable<byte[]> ShowBuff(uint objectId, string? buff, double seconds, double now, uint skillId = 0, ushort action = 0, IReadOnlyList<int>? values = null, int stacks = 1)
+    internal IEnumerable<byte[]> ShowBuff(uint objectId, string? buff, double seconds, double now, uint skillId = 0, ushort action = 0, IReadOnlyList<int>? values = null, int stacks = 1)
     {
         if (buff is null) return [];
         if (BuffMessage is { } make)
@@ -292,11 +291,12 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_activePersistent.ContainsKey(slot)) continue;
             if (SkillKind(PersistentSkillId(slot)) is not { } k || !IsPersistent(k.Info)) continue;
-            if (!CanManifest(k.Gem) || GemUnusable(PersistentSkillId(slot), now)) continue;
+            if (!CanManifest(k.Gem)) continue;
+            if (GemUnusable(PersistentSkillId(slot), now)) { NoteRefused(PersistentSkillId(slot), now, once: true); continue; }
             bool met = !_metPersistent.Add(slot);
             if (met && !Wanted(slot)) continue;
             var sent = Activate(slot, now);
-            if (sent is null) continue;
+            if (sent is null) { NoteRefused(PersistentSkillId(slot), now, once: true); continue; }
             if (!met && !OfItem(slot)) _chosenPersistent[slot] = InstanceProtocolPoe2.SkillSwitch.On;
             changed = true;
             foreach (var m in sent) yield return m;
@@ -321,9 +321,8 @@ public sealed partial class InstanceSessionPoe2
     {
         yield return InstanceCombatPoe2.StatsUpdate(PlayerId, SpiritStats(SpiritMaximum, SpiritReserved));
         foreach (var m in CompanionCountMessages()) yield return m;
-        if (Poe2Build.Is100)
-            for (byte set = 0; set < WeaponSetCount; set++)
-                yield return InstanceCombatPoe2.SpiritReservation(PlayerId, set, ReservedIn(set));
+        for (byte set = 0; set < WeaponSetCount; set++)
+            yield return InstanceCombatPoe2.SpiritReservation(PlayerId, set, ReservedIn(set));
     }
 
     // What the skills chosen for a weapon set reserve. For the set not in hand: the gems' that fit, with the pool and the
@@ -435,6 +434,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(SwitchedSkillRecord(skillId));
         // With its skill: the client shows a skill as on by the skill buff that names it (0x1420cbaf0).
         sent.AddRange(ShowBuff(PlayerId, k.Info.Buff, double.PositiveInfinity, now, skillId, k.Gem.Effect.Action, stacks: EnergyPercent(skillId) ?? 1));
+        if (k.Info.Buff == "herald_of_thunder") sent.AddRange(ThunderSound(ThunderOnSound, now));
         if (DodgeReplacements.ContainsKey(k.Gem.Effect.Id)) sent.AddRange(BuiltUpChanged(now));
         return sent;
     }
@@ -459,11 +459,8 @@ public sealed partial class InstanceSessionPoe2
             else if (_resummons.FindLastIndex(r => r.SkillId == active.SkillId) is >= 0 and var due) _resummons.RemoveAt(due);
             else break;
             have--;
-            // Its place in the client's list, which was kept for its return.
-            uint number = _deployed.LastOrDefault(d => d.Value.Waiting && d.Value.SkillId == active.SkillId).Key;
-            if (number == 0) continue;
-            sent.AddRange(Deployed(InstanceGemsPoe2.DeployedChange.Remove, number));
-            _deployed.Remove(number);
+            // Its place in the list, which was kept for its return.
+            _deployed.Remove(_deployed.LastOrDefault(d => d.Value.Waiting && d.Value.SkillId == active.SkillId).Key);
         }
         for (int k = _minions.Count - 1; k >= 0 && have > active.Minions; k--)
             if (_minions[k].SkillId == active.SkillId)
@@ -481,7 +478,7 @@ public sealed partial class InstanceSessionPoe2
     // A minion is what its gem was when it was summoned. After a change of the gem the living ones go and as many rise again, as when
     // the skill is switched off and on; the dead ones come back changed anyway. That they are replaced at once and not changed in place
     // is inferred: neither the client nor a source says it. It waits for the next check, which first weighs the skill's new cost.
-    private void GemChanged(byte slot)
+    internal void GemChanged(byte slot)
     {
         if (_spiritVessel?.Skills.Any(copy => copy.Slot == slot) == true) DismissVessel();
         _changedGems.Add(slot);
@@ -521,9 +518,11 @@ public sealed partial class InstanceSessionPoe2
                 _minions[k].Persistent = false;
                 foreach (var m in Unsummon(k--, now)) yield return m;
             }
-        foreach (var m in Undeploy(d => d.SkillId == active.SkillId)) yield return m;     // the dead ones that waited
+        Undeploy(d => d.SkillId == active.SkillId);     // the dead ones that waited
         foreach (var m in SwitchedSkillRecord(active.SkillId)) yield return m;
         foreach (var m in HideBuff(PlayerId, active.Info.Buff, now)) yield return m;
+        if (active.Info.Buff == "herald_of_thunder")
+            foreach (var m in ThunderSound(ThunderOffSound, now)) yield return m;
         if (DodgeReplacements.ContainsKey(active.Effect))
             foreach (var m in BuiltUpChanged(now)) yield return m;
     }
@@ -539,6 +538,10 @@ public sealed partial class InstanceSessionPoe2
             if (Poe2SkillKinds.RuleOf(slot == WeaponSkillSlot ? MainHand?.Grants?.Id : OfItem(slot) ? ModSkillOf((byte)(slot - FirstModSkillSlot))?.Gem.Effect.Id : _gems.TryGetValue(slot, out var g) ? g.Gem.Effect.Id : null) == effectId) return true;
         return false;
     }
+
+    /// <summary>Whether each swing of a held attack spends an empowered attack, as a press does (env <c>Game_POE2_HELD_SWINGS_SPEND=0</c>: only the
+    /// press did, and every later swing kept what the first one had). The shield's beats are one channel and stay one use.</summary>
+    public static bool HeldSwingsSpend { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_SWINGS_SPEND") != "0";
 
     // A use of any player skill: the elements its hits will have (its gem's tags; Default Attack and Punch physical, the
     // wand's Chaos Bolt chaos) and an empowered attack spent.
@@ -598,11 +601,12 @@ public sealed partial class InstanceSessionPoe2
     public int EmpoweredAttacks { get { lock (_lock) return _empowered; } }
 
     // DamageMonster's adjustment of a hit: the monster's curses for the hit's elements (unless its parts met them already).
-    private int AdjustHit(int i, int damage, double now, bool mitigated)
+    private int AdjustHit(int i, int damage, double now, bool mitigated, ref double factor)
     {
         if (_dotDamage) return damage;      // damage over time has met the resistances already and is no hit
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
+        factor *= more;
         return more == 1 ? damage : Math.Max(1, (int)Math.Round(damage * more, MidpointRounding.AwayFromZero));
     }
 
@@ -612,6 +616,7 @@ public sealed partial class InstanceSessionPoe2
         if (WarcriesInRoar(skillId, gem) is { Count: > 0 } socketed) return RoarTriggers(socketed, now);
         _warcries.Add(now);
         _warcriesAt[skillId] = now;
+        if (echo == 0) _stormMessages.AddRange(BlessedByWarcry(now));
         var at = place ?? Walk.Cell(now);
         var modifiers = GemModifiers(skillId);
         double radius = AreaCells(c.Stat("active_skill_base_area_of_effect_radius"), modifiers.RadiusMultiplierWith(EchoArea(modifiers, echo))) + AreaSlack;
@@ -667,7 +672,7 @@ public sealed partial class InstanceSessionPoe2
         empowered += RageOfWarcry(empowered > 0, now, sent);
         if (empowered > 0) _empoweredBy = skillId;
         if (empowered > 0) (_empowersAnyAttack, _empowerCold, _empowerChillsSeconds) = (info.EmpowersAnyAttack, default, 0);
-        if (empowered > 0 && howls) sent.AddRange(HowlEmpowers(c, now));
+        if (empowered > 0 && howls) sent.AddRange(HowlEmpowers(gem, c, now));
         if (empowered > 0) (_empowerBreaks, _empowerDamage) = (Of(RoarBreaks), RoarGives(skillId)?.GetValueOrDefault(GivesEmpoweredDamage) ?? 0);
         if (power > 0 && Of(RoarRage) is > 0 and var centirage) sent.AddRange(GainRage(power * centirage / 100.0, now));
         if (empowered > 0) _empowerChaos = c.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats?.GetValueOrDefault("dark_whispers_cry_gain_all_damage_%_as_chaos") ?? 0;
@@ -709,8 +714,11 @@ public sealed partial class InstanceSessionPoe2
             {
                 var rolled = KindRoll(skillId, c, Poe2DamageType.Physical, i, now);
                 NoteHitSkill(i, skillId);
+                int before = _monsterLife[i];
+                var was = LookBefore(i, now);
                 sent.AddRange(HitWith(ElementsOf(rolled, Poe2SkillKinds.Element.Physical), null, () => DamageMonster(i, rolled.Sum(r => r.Amount), now)));
-                sent.AddRange(WarcryHit(skillId, i, now));
+                TraceKindHit(i, gem.Effect.Id, Walk.Cell(now), rolled, before, now);
+                sent.AddRange(WarcryHit(skillId, i, was, rolled, now));
             }
         CorruptedCry(skillId, inRange);
         // "Recover {0}% of maximum Life when you use a Warcry", cut to a whole number (the client's 0x1427f050a).
@@ -731,6 +739,7 @@ public sealed partial class InstanceSessionPoe2
     private void OnMonsterKilled(int i, int overkill, double now)
     {
         PreyKilled(i, now);
+        SpiritKill(i, now);
         _stormMessages.AddRange(KillstreakOnKill(i, now));
         _stormMessages.AddRange(ReapersTouchOnKill(i, now));
         CorpseGoes(i, now);                 // where Unearth and the other corpse skills look for its corpse (CorpseCell)
@@ -741,6 +750,7 @@ public sealed partial class InstanceSessionPoe2
         if (_immuneFrom.ContainsValue(i)) Schedule(now, _ => ImmunityEnds(i));
         _overkill = overkill;
         BloodhoundsOnDeath(i, now);
+        _stormMessages.AddRange(ActivatePredatorsMark(i, now));
         MonsterTrace?.Invoke($"lab-death {MonsterId(i)}");
         HeraldsOnDeath(i, now);
         DoomOnDeath(i, now);
@@ -766,6 +776,7 @@ public sealed partial class InstanceSessionPoe2
         GloomExplodes(i, now);
         BloodBoilsPop(i, now);
         BeastDied(i, now);
+        RevivedByRare(i, now);              // InstanceSessionPoe2.RevivesMinions.cs
     }
 
     // The wave 64 work of a frame: persistent skills and Spirit, resummons, raises and explosions, curses, the hound's

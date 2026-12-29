@@ -15,11 +15,25 @@ internal static class Poe2Shields
     internal const ushort RaiseShieldImplicitHash = 50721;
     private const ushort RaiseShieldVisualIdentity = 44893;
 
+    // BucklerImplicitDisplayParry1, and Metadata/Items/Gem/SkillGemParry.
+    internal const ushort ParryImplicitHash = 26869;
+    internal const uint ParryGemHash = 2996355574;
+
+    /// <summary>The type hash of the blocking skill's gem that a shield's implicits grant, null without one.</summary>
+    internal static uint? BlockingGemOf(IEnumerable<ushort> implicits)
+    {
+        foreach (ushort hash in implicits)
+        {
+            if (hash == RaiseShieldImplicitHash) return InstanceSessionPoe2.RaiseShieldGemHash;
+            if (hash == ParryImplicitHash) return ParryGemHash;
+        }
+        return null;
+    }
+
     /// <summary>The nested Raise Shield gem of a shield that grants it, else null. Level 1 (experience 0) and no support
-    /// sockets: the server supports neither more levels nor supports on it yet.</summary>
+    /// sockets: what is sent while the server gives no granted skill an item (<see cref="Poe2GrantedSkillItems"/>, which has both).</summary>
     internal static Item? RaiseShieldGem(Item item)
     {
-        if (!Poe2Build.Is101) return null;
         foreach (var mod in item.Mods)
             if (mod.Section == ModSection.Implicit && mod.Hash == RaiseShieldImplicitHash)
                 return new Item(InstanceSessionPoe2.RaiseShieldGemHash, ["Base", "SkillGem", "Quality", "Sockets"], RaiseShieldVisualIdentity);

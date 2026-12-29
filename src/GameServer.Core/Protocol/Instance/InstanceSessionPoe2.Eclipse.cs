@@ -48,9 +48,9 @@ public sealed partial class InstanceSessionPoe2
             return [.. RemoveBuff(PlayerId, EclipseKey), .. GiveSpiritStats(EclipseEffect, now)];
         }
         int steps = e.Every > 0 && now >= e.From ? (int)Math.Floor((now - e.From) / e.Every + 1e-9) : 0;
-        return [.. GiveSpiritStats(EclipseEffect, now, (AmbushesAtMaximum, Poe2Build.Stat(0x7090), 1), ("eclipse_cannot_gain_glory", Poe2Build.Stat(0x7093), 1),
-            ("base_skills_count_as_used_from_stealth", Poe2Build.Stat(0x6d6f), 1), ("shades_do_not_expire", Poe2Build.Stat(0x7094), 1),
-            (EclipseLoss, Poe2Build.Stat(0x70ac), now >= e.From ? (int)(e.Base * (100L + (long)e.More * steps) / 100) : 0), (EclipseGain, Poe2Build.Stat(0x71d3), e.Gained))];
+        return [.. GiveSpiritStats(EclipseEffect, now, (AmbushesAtMaximum, 0x7094u, 1), ("eclipse_cannot_gain_glory", 0x7097u, 1),
+            ("base_skills_count_as_used_from_stealth", 0x6d73u, 1), ("shades_do_not_expire", 0x7098u, 1),
+            (EclipseLoss, 0x70b0u, now >= e.From ? (int)(e.Base * (100L + (long)e.More * steps) / 100) : 0), (EclipseGain, 0x71d8u, e.Gained))];
     }
 
     /// <summary>What an Ambushing attack consumes: all Darkness, or with Eclipse nothing, and it counts as the maximum.</summary>

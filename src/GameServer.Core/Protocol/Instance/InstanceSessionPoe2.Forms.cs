@@ -21,6 +21,61 @@ public sealed partial class InstanceSessionPoe2
     /// wants sent it returns.</summary>
     internal event Func<Poe2ShapeShiftForm, Poe2ShapeShiftForm, double, IEnumerable<byte[]>>? FormChanged;
 
+    /// <summary>
+    /// C→S 0x323 (wire 0x351 on 1.0.1, built by 0x14250e620 from the bear, wolf and wyvern buttons on a weapon set's panel, body
+    /// 0x14217aca0): u8 route, u8 weapon set, u8 row of CharacterShapeShiftBasicSkills: the form whose basic attack the talisman of that
+    /// set has. The client has stored it already (+0x7cc0 + 16 × set) and starts each area with the three rows of enter area.
+    /// </summary>
+    public const ushort ChooseTalismanFormId = 0x323;
+
+    /// <summary>The rows of a character who never chose (ours; the official server's are not known).</summary>
+    internal static readonly byte[] FirstTalismanForms = [0, 1, 2];
+
+    private byte[] _talismanForms = [.. FirstTalismanForms];
+
+    // Of the talisman in hand.
+    private int TalismanForm => MainHandBase?.Wieldable == Poe2Items.TalismanWieldable ? _talismanForms[_weaponSet] : 0;
+
+    /// <summary>weapon_set_inherent_shapeshift_form, in each weapon set's own list: the form (ShapeShiftForms' number: 1, 2 or 4) of the
+    /// talisman in that set, none without one. "Talismans allow you to use Shapeshifting Skills associated with the Talisman's current form"
+    /// (KeywordPopups 119). The client's weapon check looks the form up and refuses an animal's skill of another (1.0.1: 0x1422b6020), but
+    /// for a skill with <see cref="AnyTalismanForm"/>; nothing in the client sets the stat.</summary>
+    public static uint TalismanFormStat => 0x5d8eu;
+    private const string AnyTalismanForm = "ignore_talisman_inherent_form_restriction";
+
+    /// <summary>Whether a talisman takes only its form's skills (env <c>Game_POE2_TALISMAN_FORMS</c>; on unless "0").</summary>
+    public static bool TalismanForms { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_TALISMAN_FORMS") != "0";
+
+    // The form of the talisman in a weapon set; human without one.
+    private Poe2ShapeShiftForm SetForm(int set) =>
+        TalismanForms && WornType(Poe2Equipment.MainRow((byte)set))?.Wieldable == Poe2Items.TalismanWieldable
+        && _gemTable.FormAttack(_talismanForms[set]) is { } attack ? (Poe2ShapeShiftForm)attack.Effect.Form : Poe2ShapeShiftForm.Human;
+
+    // Whether a weapon set's talisman, if it holds one, takes a skill of that animal.
+    private bool TalismanTakes(Poe2Gems.Gem gem, int set) =>
+        SetForm(set) is var held && (held == Poe2ShapeShiftForm.Human || Poe2ShapeShiftForms.Of(gem.Effect) is not { } wanted
+            || wanted == Poe2ShapeShiftForm.Human || wanted == held
+            || BagStat(AnyTalismanForm) != 0 || (gem.Effect.Sets ?? []).Any(s => s.Flags.Contains(AnyTalismanForm)));
+
+    /// <summary>The weapon set and the row of a C→S <see cref="ChooseTalismanFormId"/>; null for any other message.</summary>
+    public static (byte Set, byte Row)? ReadTalismanForm(ReadOnlySpan<byte> m) =>
+        m.Length >= 5 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(m) == ChooseTalismanFormId ? (m[3], m[4]) : null;
+
+    // The basic attack of the talisman in hand is another skill now: its record goes out as after a change of weapon.
+    private IReadOnlyList<byte[]> ChooseTalismanForm(byte set, byte row)
+    {
+        if (set >= _talismanForms.Length || row >= FirstTalismanForms.Length || _talismanForms[set] == row) return [];
+        _talismanForms[set] = row;
+        SaveSkillBar();
+        return SetForm(set) != Poe2ShapeShiftForm.Human || set == _weaponSet && EquippedHands() != _handsWorn ? EquipmentChanged() : [];
+    }
+
+    // For a scene that is set up: the talisman in hand takes the form of the first of these gems that has an animal's.
+    internal IReadOnlyList<byte[]> ChooseTalismanFormOf(IEnumerable<Poe2Gems.Gem> gems) =>
+        SetForm(_weaponSet) != Poe2ShapeShiftForm.Human && gems.Select(g => (int)g.Effect.Form).FirstOrDefault(f => f is 1 or 2 or 4) is > 0 and var form
+            && Array.FindIndex(FirstTalismanForms, r => _gemTable.FormAttack(r)?.Effect.Form == form) is >= 0 and var row
+            ? ChooseTalismanForm(_weaponSet, (byte)row) : [];
+
     private const int BoonMaximum = 80, BoonSeconds = 8;
     private (int SpellDamage, double Until) _boon;
 
@@ -66,7 +121,7 @@ public sealed partial class InstanceSessionPoe2
     // an animal's form already, only another animal's is refused by the second.
     private bool FormRefused(uint skillId, double now) =>
         FormFor(skillId) is { } wanted && wanted != Poe2ShapeShiftForm.Human
-        && (CannotShapeshift(now) || wanted != _form && now - _revertedAt < PassiveStatBag().GetValueOrDefault(NoShapeshiftAfterReverting));
+        && (CannotShapeshift(now) || GemOf(skillId) is { } g && !TalismanTakes(g.Gem, _weaponSet) || wanted != _form && now - _revertedAt < PassiveStatBag().GetValueOrDefault(NoShapeshiftAfterReverting));
 
     // What the use takes longer when it has to change the form first (use_time_+_ms_if_shapeshift_required, added after the
     // speed: 0x141d863a0): Maul 0.3 s, Furious Slam 0.4 s.

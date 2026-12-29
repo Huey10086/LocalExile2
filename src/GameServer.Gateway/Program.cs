@@ -6,6 +6,11 @@ if (!GameServer.Core.Protocol.Poe2Build.AcceptsClient(Environment.GetEnvironment
     Console.Error.WriteLine("Only PoE2 is supported. Unset Game_CLIENT or use poe2.");
     return 2;
 }
+if (GameServer.Core.Protocol.Poe2Build.Refusal(Environment.GetEnvironmentVariable("Game_POE2_BUILD")) is { } otherBuild)
+{
+    Console.Error.WriteLine($"[gateway] {otherBuild}");
+    return 2;
+}
 
 ServerLog.Install("gateway");
 

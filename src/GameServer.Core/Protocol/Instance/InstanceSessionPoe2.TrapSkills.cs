@@ -18,10 +18,10 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // Stats keys (row + 1, build 27491293).
-    private static uint ManualTriggerStat => Poe2Build.Stat(0x6e2c);
-    private static uint MoreThrownStat => Poe2Build.Stat(0x7228);
+    private static uint ManualTriggerStat => 0x6e30u;
+    private static uint MoreThrownStat => 0x722du;
     private const uint MoreAllowedStat = 0x3b6;
-    private static uint TrapRecoveryStat => Poe2Build.Stat(0xdcb);
+    private static uint TrapRecoveryStat => 0xdccu;
 
     private sealed record ContingencyPlan(uint SkillId, double From, double Until, int Thrown, int Allowed, int Recovery);
 
@@ -43,13 +43,23 @@ public sealed partial class InstanceSessionPoe2
             + (_plan is { } p && now < p.Until ? p.Allowed : 0);
     }
 
+    private const string MoreTrapsThrown = "base_number_of_additional_traps_to_attempt_to_throw";
+
+    // The traps a throw lays beside the one, but for Contingency Plan's.
+    private int MoreTraps(SkillModifiers m) => m.Stat(MoreTrapsThrown) + PassiveStatBag().GetValueOrDefault(MoreTrapsThrown);
+
+    // virtual_number_of_additional_traps_to_attempt_to_throw: the client's action throws as many more (1.0.1: 0x141ca3284). It has no final of its own,
+    // and a number of the record stands instead of the player's: the whole sum is in it.
+    private GrantedSkillPoe2 WithMoreTraps(GrantedSkillPoe2 record, Poe2Gems.Gem gem) =>
+        !TrapsPoe2.Throws(gem.Effect.Id) || MoreTraps(GemModifiers(record.Id)) + (_plan?.Thrown ?? 0) is not (> 0 and var more) ? record
+            : record with { SkillStats = [.. record.SkillStats ?? [], (0x722eu, more)] };
+
     // What a use throws: the skill whose trap it is, what that sets off, and where it goes. The use has spent one of the skill's own
     // cooldown already. Weaver's Trap has none: it throws one trap for each socketed one and spends that one's use; a socketed trap
     // without a use is passed over for the next, and round again (0x141c95460).
     private IReadOnlyList<(uint Skill, TrapsPoe2.Detonation Detonation, (int X, int Y) Cell)> ThrownTraps(AttackUse use, (int X, int Y) from, (int X, int Y) aim, double now)
     {
-        var bag = PassiveStatBag();
-        int count = 1 + use.Modifiers.Stat("base_number_of_additional_traps_to_attempt_to_throw") + bag.GetValueOrDefault("base_number_of_additional_traps_to_attempt_to_throw") + (_plan is { } p && now < p.Until ? p.Thrown : 0);
+        int count = 1 + MoreTraps(use.Modifiers) + (_plan is { } p && now < p.Until ? p.Thrown : 0);
         bool weaves = use.Gem.Effect.Id == TrapsPoe2.Weaver;
         List<uint> socketed = weaves ? SocketedTraps(use.SkillId) : [];
         if (weaves) count += socketed.Count - 1;
@@ -145,7 +155,7 @@ public sealed partial class InstanceSessionPoe2
         {
             _plan = new(skillId, t, t + seconds, Stat("contingency_plan_additional_traps_to_attempt_to_throw"),
                 Stat("contingency_plan_additional_max_number_of_active_traps"), Stat("contingency_plan_trap_cooldown_speed_granted_+%"));
-            return [.. ShowBuff(PlayerId, info.Buff, seconds, t, skillId), .. PlanStats(_plan)];
+            return [.. ShowBuff(PlayerId, info.Buff, seconds, t, skillId), .. PlanStats(_plan), .. PassiveSkillRecordsChanged()];
         }, cancellable: true);
     }
 
@@ -157,7 +167,7 @@ public sealed partial class InstanceSessionPoe2
         [
             (MoreAllowedStat, bag.GetValueOrDefault("number_of_additional_traps_allowed") + (plan?.Allowed ?? 0)),
             (TrapRecoveryStat, bag.GetValueOrDefault("placing_traps_cooldown_recovery_+%") + (plan?.Recovery ?? 0)),
-            (MoreThrownStat, bag.GetValueOrDefault("base_number_of_additional_traps_to_attempt_to_throw") + (plan?.Thrown ?? 0)),
+            (MoreThrownStat, bag.GetValueOrDefault(MoreTrapsThrown) + (plan?.Thrown ?? 0)),
         ]);
     }
 
@@ -168,6 +178,6 @@ public sealed partial class InstanceSessionPoe2
         _plan = null;
         _skillCooldowns.TrySpend(p.SkillId, RepeatsCooldown(p.SkillId), p.Until);
         while (_traps.Count > TrapsAllowed(now)) _traps.RemoveAt(0);
-        _stormMessages.AddRange(PlanStats(null));
+        _stormMessages.AddRange([.. PlanStats(null), .. PassiveSkillRecordsChanged()]);
     }
 }

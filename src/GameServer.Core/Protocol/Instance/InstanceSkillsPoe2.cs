@@ -15,14 +15,14 @@ public static class InstanceSkillsPoe2
     public const ushort WeaponRecordsId = 0x324;
 
     /// <summary>The hand type of an empty hand: no ItemClasses row (0x141e862c0 refuses it for a weapon requirement).</summary>
-    public static byte NoWeaponType => Poe2Build.Is100 ? (byte)0x7d : (byte)0x77;
+    public static byte NoWeaponType => (byte)0x7d;
 
     /// <summary>The hand type of a bare hand: ItemClasses row 36 "Unarmed" + 1, what the client puts in the player's
     /// records after its creation blob.</summary>
     public const byte UnarmedType = 37;
 
     internal static bool UsesSwordStance((byte Main, byte Off) pair) =>
-        Poe2Build.Is100 && pair == (16, NoWeaponType);
+        pair == (16, NoWeaponType);
 
     /// <summary>
     /// S→C 0x324 (world group, vtable 0x14350c450, reader 0x141f6b3a0; the Actor's handler 0x1421497c0, case at
@@ -54,7 +54,7 @@ public static class InstanceSkillsPoe2
         string Stance(int set)
         {
             if (UsesSwordStance(sets[set])) return "TwoHandSword";
-            return Poe2Build.Is100 && set == active ? activeStance ?? "" : "";
+            return set == active ? activeStance ?? "" : "";
         }
         flag |= Stance(active).Length != 0;
         var w = new LoginWriter().U16(WeaponRecordsId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(flag ? 1 : 0));
@@ -97,30 +97,62 @@ public static class InstanceSkillsPoe2
     /// <param name="height">How high its projectiles start (<see cref="ProjectileHeight"/>): 0x20 of flag 0x200's first byte, an i32 before
     /// the list (+0x2c of the block, reader 0x141d98f30 of build 27643583, → action +0x18c). A triggered action has no contact event, so the
     /// client makes one at the actor's own place, 138 units up (0x141c27b90), which this height replaces (0x141d06470).</param>
+    /// <param name="block">Flag 0x200 with its two bytes 0 and nothing after them, as the official server sends it with a boss's parts (recorded, 28 Dec, 1.0.1).</param>
     public static byte[] TriggeredAction(uint objectId, uint skillId, ushort sequence, int x, int y, ushort flags = 0,
-        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null, int? height = null)
+        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null, int? height = null, bool block = false)
     {
         flags = (ushort)(flags & ~(0x20 | 0x200 | 0x2000));
         if (start is not null) flags |= 0x2000;
         if (targetObjectId is not null) flags |= 0x20;
-        if (!Poe2Build.Is100 || data is { Count: 0 or > 0x7f }) data = null;
-        if (!Poe2Build.Is100) height = null;
-        if (data is not null || height is not null) flags |= 0x200;
+        if (data is { Count: 0 or > 0x7f }) data = null;
+        block = (block || data is not null || height is not null);
+        if (block) flags |= 0x200;
         var w = new LoginWriter().U16(TriggeredActionId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence).U16(flags);
         // 1.0.0 (reader 0x142462da0): a u32 (+0x28) before the target object; not known, 0 works.
-        if (Poe2Build.Is100) w.U32(0);
+        w.U32(0);
         if (targetObjectId is { } t) w.U32(t);
         if (start is { } s)
         {
             InstanceProtocol.CompactInt(w, s.X); InstanceProtocol.CompactInt(w, s.Y);
         }
-        if (data is not null || height is not null)
+        if (block)
         {
             w.U8((byte)((data is null ? 0 : 0x80) | (height is null ? 0 : 0x20))).U8(0);
             if (height is { } up) w.U32(unchecked((uint)up));
             if (data is not null) w.U8((byte)data.Count);
             foreach (int v in data ?? []) w.RawU32(unchecked((uint)v));
         }
+        InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
+        return w.ToArray();
+    }
+
+    public const ushort SetStanceId = 0x1da;
+
+    /// <summary>
+    /// S→C 0x1da: the object stands in another stance of its ACT from now on, without an action. Read in the 1.0.1 client (handler 0x142232390): the number is
+    /// held against the ACT's count of stances and written to the actor's +0x2d6. Recorded on the official server, 28 Dec, 1.0.1: all 45 axe helpers of the
+    /// Executioner get it as they leap in, he himself three times; no ChangeToStance action was sent in that fight.
+    /// </summary>
+    /// <param name="stance">The stance as the ACT names it, from 1 (its top level).</param>
+    public static byte[] SetStance(uint objectId, int stance) =>
+        new LoginWriter().U16(SetStanceId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(stance - 1)).ToArray();
+
+    public const ushort TriggeredAtEventId = 0x1fa;
+
+    /// <summary>
+    /// S→C 0x1fa (reader 0x141f791b0): a triggered action (0x1f9) that carries the event of the clip that set it off, so that the client places its shape where the clip
+    /// has that event. Read off the official server's messages, 28 Dec, 1.0.1 (the Executioner's 15 parts): after the flags a u32 that varies and is not
+    /// known (0x7df6, 0; 0 here), the target object with flag 0x20, the clip's number in the .ao's list, the event's time, 16 bits of its name's hash, its place
+    /// and its contact_ref (three floats each), the two bytes of flag 0x200, the cell.
+    /// </summary>
+    public static byte[] TriggeredAtEvent(uint objectId, uint skillId, ushort sequence, ClipEventPoe2 on, int x, int y, uint? targetObjectId = null)
+    {
+        var w = new LoginWriter().U16(TriggeredAtEventId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence)
+            .U16((ushort)(targetObjectId is null ? 0x281 : 0x2a1)).U32(0);
+        if (targetObjectId is { } t) w.U32(t);
+        w.U32(on.Clip).U32(BitConverter.SingleToUInt32Bits(on.Seconds)).U16(on.Name);
+        foreach (float f in (float[])[on.Place.X, on.Place.Y, on.Place.Z, on.Reference.X, on.Reference.Y, on.Reference.Z]) w.U32(BitConverter.SingleToUInt32Bits(f));
+        w.U16(0);
         InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
         return w.ToArray();
     }
@@ -200,6 +232,10 @@ public static class InstanceSkillsPoe2
         return value;
     }
 
+    /// <summary>Whether an action hit is one of a detached clone, a projectile's: kind bit 0x20 without a skill part (0x40), whose misses are told.</summary>
+    internal static bool OfDetachedClone(byte[] hit) =>
+        hit.Length > HitBuildupPoe2.KindAt && (hit[0] << 8 | hit[1]) == ActionHitId && (hit[HitBuildupPoe2.KindAt] & 0x60) == 0x20;
+
     /// <summary>An action hit's angle byte (<see cref="HitAngle"/>).</summary>
     internal static byte? AngleOf(byte[] hit) =>
         hit.Length > HitBuildupPoe2.KindAt + 4 && TargetAt(hit) is var at && at + CompactLength(hit[at]) + 2 is var angle && angle < hit.Length ? hit[angle] : null;
@@ -236,6 +272,11 @@ public static class InstanceSkillsPoe2
     /// </summary>
     public const byte FirstDetachedClone = 2;
 
+    /// <summary>The flag of a 0x1c8 with which the client's queue test lets the action start at once (1.0.1: 0x14221e469; without it the
+    /// action waits for the one in progress). Build 27491293 set it itself for every 0x1c8; 1.0.1 takes the message's flags as they
+    /// are (0x142547247), so it is the server's to send.</summary>
+    public const ushort StartAtOnce = 0x8000;
+
     /// <summary>The sequence of an action the server started (0x1c8 with 0xffff, <see cref="ActionStarted"/>): the
     /// client keeps it at the action's +0x122 (live, poe2-hit-timing.js: the player's casts carry 65535).</summary>
     public const ushort ServerActionSequence = 0xffff;
@@ -247,8 +288,8 @@ public static class InstanceSkillsPoe2
     /// the player's current action. Without the binding (kind 0x01, no sequence) the client plays it with no action at
     /// all (live: every player spell hit reached ProcessDamagePackageInternal with a null action).
     /// </summary>
-    public static byte[] ProjectileHit(uint attacker, uint target, ushort flags, byte angle, short? knockback = null, ushort sequence = ServerActionSequence) =>
-        ActionHit(attacker, target, flags, angle, sequence, FirstDetachedClone, knockback: knockback);
+    public static byte[] ProjectileHit(uint attacker, uint target, ushort flags, byte angle, short? knockback = null, ushort sequence = ServerActionSequence, byte? clone = null) =>
+        ActionHit(attacker, target, flags, angle, sequence, clone ?? FirstDetachedClone, knockback: knockback);
 
     // The client's compact unsigned int (0x1408746f0): 7 bits in one byte, then 0x80 + 14 bits, 0xC0 + 21, 0xE0 + 28,
     // else 0xF0 and the four bytes.
@@ -398,13 +439,36 @@ public static class InstanceSkillsPoe2
     /// client starts it), u8 (+0x3c).
     /// </summary>
     public static byte[] ActionStarted(uint objectId, int posX, int posY, int targetX, int targetY, uint skillId,
-        ushort flags, uint? targetObjectId = null, ushort sequence = 0xffff)
+        ushort flags, uint? targetObjectId = null, ushort sequence = 0xffff, byte last = 0)
     {
         var w = new LoginWriter().U16(ActionStartedId).U32(objectId).U32(0).U8(0).U16(0)
             .U16((ushort)(targetObjectId is null ? flags & 0xff7f : flags | 0x80));
         if (targetObjectId is { } t) w.U32(t);
         InstanceProtocol.CompactInt(w, posX); InstanceProtocol.CompactInt(w, posY);
         InstanceProtocol.CompactInt(w, targetX); InstanceProtocol.CompactInt(w, targetY);
-        return w.U32(skillId).U16(sequence).U8(0).ToArray();
+        return w.U32(skillId).U16(sequence).U8(last).ToArray();
     }
+
+    /// <summary>S→C 0x1ca: the object's waiting action begins now. The object header alone. A client in lockstep begins it by itself.</summary>
+    public static byte[] ActionBegins(uint objectId) => new LoginWriter().U16(ActionBeginsId).U32(objectId).U32(0).U8(0).U16(0).ToArray();
+    public const ushort ActionBeginsId = 0x1ca;
+
+    /// <summary>
+    /// The same message, applied during an object's own update of the frame. The object header is u32 object, u32 cause, u8 phase, u16 step, and says when in the frame the client
+    /// applies the message (read in 1.0.1: 0x14252e190 and 0x14252dcf0): cause 0 before any object is updated, an object's id while that one is updated and as soon as it is at the
+    /// phase and step, 0xffffffff after all of them.
+    /// </summary>
+    public static byte[] During(byte[] message, uint cause, byte phase, ushort step)
+    {
+        BinaryPrimitives.WriteUInt32BigEndian(message.AsSpan(6), cause);
+        message[10] = phase;
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(11), step);
+        return message;
+    }
+}
+
+/// <summary>An event of a clip as S→C 0x1fa names it: the clip's number in its .ao, when it comes, 16 bits of its name's hash (as recorded), where it is on the model.</summary>
+public sealed record ClipEventPoe2(uint Clip, float Seconds, ushort Name, (float X, float Y, float Z) Place = default, (float X, float Y, float Z) Reference = default)
+{
+    public const ushort Contact = 0x9b8d;
 }

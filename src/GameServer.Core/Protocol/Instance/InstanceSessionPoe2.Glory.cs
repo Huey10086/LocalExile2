@@ -37,14 +37,14 @@ public sealed partial class InstanceSessionPoe2
         new(WarBannerEffect, "WarBannerPlayer", new(WarBannerBuff,
             [("attack_speed_+%", 71, "base_skill_buff_banner_attack_speed_+%_to_apply"), ("accuracy_rating_+%", 85, "base_skill_buff_banner_accuracy_+%_to_apply")])),
         new("DefianceBannerReservationPlayer", "DefianceBannerPlayer", new("armour_evasion_banner_buff_aura",
-            [("armour_evasion_+%_final_from_defiance_banner", Poe2Build.Stat(0x4be1), "base_skill_buff_armour_evasion_+%_final_to_apply"),
+            [("armour_evasion_+%_final_from_defiance_banner", 0x4be2u, "base_skill_buff_armour_evasion_+%_final_to_apply"),
                 ("base_movement_velocity_+%", 173, "base_skill_buff_movement_speed_+%_to_apply")])),
         new("DreadBannerReservationPlayer", "DreadBannerPlayer", new("puresteel_banner_buff_aura",
-            [("ailment_threshold_+%_final_from_dread_banner", Poe2Build.Stat(0x5c1f), "base_skill_buff_ailment_threshold_+%_final_to_apply"),
-                ("generate_x_charges_for_any_flask_per_minute", Poe2Build.Stat(0x4adc), "base_skill_buff_flask_charge_per_min_to_apply"),
+            [("ailment_threshold_+%_final_from_dread_banner", 0x5c20u, "base_skill_buff_ailment_threshold_+%_final_to_apply"),
+                ("generate_x_charges_for_any_flask_per_minute", 0x4addu, "base_skill_buff_flask_charge_per_min_to_apply"),
                 ("additional_maximum_all_elemental_resistances_%", 0x3b4, "base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply")])),
-        new(IronWardEffect, "IronWardNovaPlayer", Release: (s, cast, now) => s.ReleaseIronWard(cast, now)),
-        new(PlagueBearerEffect, "PlagueBearerNovaPlayer", Release: (s, cast, now) => s.ReleasePlague(cast, now)),
+        new(IronWardEffect, "IronWardNovaPlayer", Release: (s, cast, now) => s.ReleaseIronWard(cast, now), Ready: (s, _) => s._ironWard >= 1),
+        new(PlagueBearerEffect, "PlagueBearerNovaPlayer", Release: (s, cast, now) => s.ReleasePlague(cast, now), Ready: (s, _) => s._plague >= 1),
         new(ConvalescenceEffect, "ConvalescenceActivePlayer", Release: (s, cast, now) => s.Convalesce(cast, now), Ready: (s, now) => s._convalescing is null && s._playerEnergyShield < s._maximumEnergyShield, OwnCooldown: true),
         new(GrimFeastEffect, "GrimFeastResummonPlayer", Release: (s, cast, now) => s.GrimResurrection(cast, now), Ready: (s, _) => s._reviving.Any(dead => dead.Life <= s._grimLife)),
         new(BloodReservoirEffect, "LeechBearerActivePlayer", Release: (s, cast, now) => s.ExpelBlood(cast, now), Ready: (s, _) => s._blood >= 1),
@@ -67,14 +67,17 @@ public sealed partial class InstanceSessionPoe2
     // A socketed one: the hand skill's id, its gem's slot, its effect and the gem's level.
     internal readonly record struct HandSkill(uint Id, byte Slot, Poe2Gems.Gem Effect, int Level, HandRule Rule);
 
-    private sealed class GloryHeld
+    internal sealed class GloryHeld
     {
         public double Amount, At;
         public readonly Dictionary<int, double> From = [];   // by monster, when it gives Glory again
         public (uint SkillId, int Amount, double At)? Told;
+        public double Owed;     // spent, and not told yet: its action has to start first (GloryBehindStarts)
+        public bool OwedLeft;   // that action has left
+        public bool Emptied;    // its skill's record went out since the amount was told: the client holds 0
     }
 
-    private readonly Dictionary<string, GloryHeld> _glory = [];   // by the banner's reservation effect
+    internal readonly Dictionary<string, GloryHeld> _glory = [];   // by the banner's reservation effect
     private object? _handSkillsSeen;                  // the skill list the hand skills' records were made for
     private bool _gloryHolderSent;
 
@@ -91,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
 
     internal IEnumerable<HandSkill> SecondSkills()
     {
-        if (!GloryEnabled || !Poe2Build.Is100 || !InstanceGemsPoe2.LocationSkillIds) yield break;
+        if (!GloryEnabled || !InstanceGemsPoe2.LocationSkillIds) yield break;
         foreach (var (slot, g) in _gems)
             if (HandRules.FirstOrDefault(r => r.Reservation == g.Gem.Effect.Id) is { } rule && SecondEffect(g.Gem, rule.Effect) is { } effect)
                 yield return new(InstanceGemsPoe2.FurtherSkillId(slot), slot, effect, EquippedLevel(g.Gem, g.Level, slot), rule);
@@ -133,16 +136,18 @@ public sealed partial class InstanceSessionPoe2
     {
         if (HandSkillOf(rule) is not { } hand)
         {
+            if (rule == ChariotBanner && GlorySkills().FirstOrDefault(s => s.Effect == ChariotEffect) is { Required: > 0 } chariot) return (chariot.Required, 0, 0, 0, 0);
             var own = SocketedSkill(WarBannerEffect) is uint reservation ? GemModifiers(reservation) : new SkillModifiers();
             int level = SocketedSkill(WarBannerEffect) is uint id ? GemOf(id)?.Level ?? 1 : 1;
             return (WarBannerGlory, 100, -50, SkillModifiers.Radius(Math.Max(45, 41 + level), own.RadiusMultiplier), WarBannerSeconds * own.DurationMultiplier);
         }
         var (stats, m) = HandStats(hand);
+        var planter = SocketedSkill(rule.Reservation) is uint by && GemOf(by) is { } socketed ? socketed.Gem : hand.Effect;     // the quality is the reservation's
         int required = stats.GetValueOrDefault("active_skill_requires_X_glory", WarBannerGlory);
         required = (int)Math.Round(required * Math.Max(0, 100 + m.Stat("support_glory_required_+%_final")) / 100.0, MidpointRounding.AwayFromZero);
         return (required, stats.GetValueOrDefault("active_skill_generates_mp_%_glory_per_attack_hit", 100),
             stats.GetValueOrDefault("glory_generated_from_unique_monsters_+%_final", -50),
-            SkillModifiers.Radius(stats.GetValueOrDefault("active_skill_base_area_of_effect_radius", 45), m.RadiusMultiplier),
+            SkillModifiers.Radius(stats.GetValueOrDefault("active_skill_base_area_of_effect_radius", 45), m.RadiusMultiplierWith(1 + SupportsPoe2.OwnArea(planter) / 100.0)),
             stats.GetValueOrDefault("base_skill_effect_duration", (int)(WarBannerSeconds * 1000)) / 1000.0 * m.DurationMultiplier);
     }
 
@@ -227,7 +232,8 @@ public sealed partial class InstanceSessionPoe2
     private List<GrantedSkillPoe2> HandRecords(IReadOnlyList<GrantedSkillPoe2>? skills)
     {
         var held = HandOf(skills);
-        return [.. SecondSkills().Select(h => HandRecord(h, held)).OfType<GrantedSkillPoe2>(), .. AmmunitionRecords(skills, held)];
+        // With what the panel shows, as RecordsOf makes them: else each renewal of the records sent these twice.
+        return [.. WithPanelDamage([.. SecondSkills().Select(h => HandRecord(h, held)).OfType<GrantedSkillPoe2>()]), .. AmmunitionRecords(skills, held)];
     }
 
     // Before the player object goes out: the second skills are among its skills, and on the bar in the reservations' place.
@@ -258,7 +264,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The second skills follow their gems, the supports and the player's stats; then the holder and the amounts. An added record
     // sets the client's amount to 0 (0x1422775d0), so the amounts go out again after every change of the skills.
-    private IEnumerable<byte[]> GloryTick(double now)
+    internal IEnumerable<byte[]> GloryTick(double now)
     {
         if (!ReferenceEquals(_handSkillsSeen, _player.Skills))
         {
@@ -289,13 +295,14 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         if (!_gloryHolderSent) yield break;
+        foreach (var held in _glory.Values.Where(h => h.OwedLeft)) (held.Owed, held.OwedLeft) = (0, false);
         foreach (var (id, held) in ShownGlory().ToList())
         {
-            int amount = (int)Math.Round(held.Amount * 100);
+            int amount = (int)Math.Round((held.Amount + held.Owed) * 100);
             var told = held.Told;
             if (told?.SkillId != id || told?.Amount != amount)
             {
-                held.Told = (id, amount, held.At);
+                (held.Told, held.Emptied) = ((id, amount, held.At), false);
                 yield return InstanceTasksPoe2.SetGlory(PlayerId, id, amount, gained: told is { } t && t.SkillId == id && amount > t.Amount);
             }
             // Full, and hit again: only the client's own 15 s start anew. Once a second is enough for them (ours).
@@ -305,6 +312,32 @@ public sealed partial class InstanceSessionPoe2
                 yield return InstanceTasksPoe2.KeepGlory(PlayerId, id);
             }
         }
+    }
+
+    // As the costs (InstanceSessionPoe2.Flasks.cs): the client asks whether the skill has its Glory after it has read the whole frame of the
+    // action (0x141c2b490), and drops the action without a word when not. So the frame of an action tells no Glory it spent, and tells what
+    // was gained before it if the client has not heard of that yet. A record of the skill in that frame (the banner's own aura changes them)
+    // sets the client's amount to 0: then it is told once more behind it.
+    private IReadOnlyList<byte[]> GloryBehindStarts(IReadOnlyList<byte[]> batch)
+    {
+        if (!_gloryHolderSent || !InWorld || LeavingTo is not null || !_glory.Values.Any(h => h is { Owed: > 0, OwedLeft: false })) return batch;
+        List<byte[]> before = [], behind = [];
+        foreach (var (id, held) in ShownGlory().ToList())
+        {
+            int amount = (int)Math.Round((held.Amount + held.Owed) * 100);
+            if (held.Owed <= 0 || held.OwedLeft || held.Told is { } t && t.SkillId == id && t.Amount == amount) continue;
+            (held.Emptied ? behind : before).Add(InstanceTasksPoe2.SetGlory(PlayerId, id, amount, gained: !held.Emptied));
+            (held.Told, held.Emptied) = ((id, amount, held.At), false);
+        }
+        return before.Count + behind.Count == 0 ? batch : [.. before, .. batch, .. behind];
+    }
+
+    // An added record makes the skill's entry in the client anew, at 0 (GloryTick).
+    private void GloryEmptied(IReadOnlyList<GrantedSkillPoe2> added)
+    {
+        if (!_gloryHolderSent || added.Count == 0) return;
+        foreach (var (id, held) in ShownGlory().ToList())
+            if (added.Any(s => s.Id == id)) (held.Told, held.Emptied) = (null, true);
     }
 
     // Whether a hand skill can be used now.
@@ -343,8 +376,8 @@ public sealed partial class InstanceSessionPoe2
         var m = GemModifiers(gem);
         return new (string Id, uint Key, int Value)[]
         {
-            ("armour_%_applies_to_fire_cold_lightning_damage", Poe2Build.Stat(0x3c61), m.Stat("support_tempered_valour_%_armour_to_apply_to_elemental_damage")),
-            ("base_deflection_rating_%_of_evasion_rating", Poe2Build.Stat(0x437a), m.Stat("support_tempered_valour_deflection_rating_%_of_evasion_rating")),
+            ("armour_%_applies_to_fire_cold_lightning_damage", 0x3c62u, m.Stat("support_tempered_valour_%_armour_to_apply_to_elemental_damage")),
+            ("base_deflection_rating_%_of_evasion_rating", 0x437bu, m.Stat("support_tempered_valour_deflection_rating_%_of_evasion_rating")),
         }.Where(s => s.Value != 0);
     }
 
@@ -354,6 +387,19 @@ public sealed partial class InstanceSessionPoe2
         if (rule.Banner is not { } banner || !BannerReady(rule)) return [];
         var values = BannerValues(rule);
         ConsumeGlory(HeldGlory(rule), values.Required, now);
+        var sent = BannerPlaced(now);
+        if (_banner is { } old) sent.AddRange(TakeBannerDown(old));
+        var effect = HandSkillOf(rule) is { } hand ? HandStats(hand).Stats : null;
+        _banner = BannerAt(rule, AreaCells(values.Radius), now + values.Seconds, skill, from => effect?.GetValueOrDefault(from)
+            ?? WarBannerWithoutEffect(banner.Stats.First(s => s.From == from).Id), Walk.Cell(now));
+        sent.AddRange(BuiltUpTick(now));
+        if (SocketedSkill(rule.Reservation) is uint gem) sent.AddRange(GainTailwind(gem, now));
+        return sent;
+    }
+
+    // What the player gets for placing one.
+    private List<byte[]> BannerPlaced(double now)
+    {
         var sent = new List<byte[]>();
         var nodes = CombatStatsLocked(now);
         // "Recover {0}% of maximum Life (Mana) when you place a Banner", "Remove all Damaging Ailments on you when you place a Banner".
@@ -363,19 +409,20 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(RecoverPlayer(InstanceCombatPoe2.ManaPool, _maximumMana * mana / 100.0));
         if (S(nodes, "remove_all_damaging_ailments_when_you_place_a_banner") != 0)
             foreach (var ailment in new[] { PlayerAilmentPoe2.Ignite, PlayerAilmentPoe2.Bleed, PlayerAilmentPoe2.Poison }) CleansePlayerAilment(ailment, now, sent);
-        if (_banner is { } old) sent.AddRange(TakeBannerDown(old));
-        var cell = Walk.Cell(now);
-        var effect = HandSkillOf(rule) is { } hand ? HandStats(hand).Stats : null;
+        return sent;
+    }
+
+    // A banner with what its stats and the player's give inside it.
+    private PlacedBanner BannerAt(HandRule rule, double radius, double until, uint skill, Func<string, int> value, (int X, int Y) cell)
+    {
+        var nodes = CombatStatsLocked(observationTime);
         // "Banners also grant {0}% of Life Regenerated per second to affected targets": with the aura's magnitude as the banner's own (0x14281b741).
         int regenerated = Poe2PassiveStats.Enabled ? AuraMagnitude(S(PassiveStatBag(), "base_banner_life_regeneration_rate_per_minute_%_to_apply"), banner: true) : 0;
-        _banner = new(rule, cell, AreaCells(values.Radius), now + values.Seconds, skill, _clientSequence,
-            [.. banner.Stats.Select(s => (s.Id, s.Key, AuraMagnitude(effect?.GetValueOrDefault(s.From) ?? WarBannerWithoutEffect(s.Id), banner: true))), .. RefractivePlating(rule),
+        return new(rule, cell, radius, until, skill, _clientSequence,
+            [.. rule.Banner!.Stats.Select(s => (s.Id, s.Key, AuraMagnitude(value(s.From), banner: true))), .. RefractivePlating(rule),
                 .. regenerated != 0 ? new[] { (BannerRegeneration, BannerRegenerationKey, regenerated) } : [],
                 // "Banners also grant +{0}% to all Elemental Resistances for affected targets" (skill_banner_resist_all_elements_%_magnitude_to_apply, 0x14281b570).
                 .. S(nodes, "base_banner_resist_all_elements_%_to_apply") is not 0 and var resist ? new[] { ("base_resist_all_elements_%", 137u, AuraMagnitude(resist, banner: true)) } : []]);
-        sent.AddRange(BuiltUpTick(now));
-        if (SocketedSkill(rule.Reservation) is uint gem) sent.AddRange(GainTailwind(gem, now));
-        return sent;
     }
 
     // With a gems.json from before the hand skills: War Banner's level 1 to 20, which are the same.
@@ -390,11 +437,16 @@ public sealed partial class InstanceSessionPoe2
     // The client makes the standard and the ring of its area itself: PlaceBanner's contact (0x141fb77b0) detaches a copy of the action, and
     // the copy places them (0x1417867d0) and keeps them until it ends (0x1417864d0). It has no time of its own; 0x30e ends it (0x1415faf40).
     // Seen in the real client on 2026-12-26: the standard goes with it, at its end and when the next one is planted.
-    private byte[][] TakeBannerDown(PlacedBanner banner) => [InstanceSkillsPoe2.DetachedActionEvent(PlayerId,
+    private byte[][] TakeBannerDown(PlacedBanner banner) => banner.Rule == ChariotBanner ? [] : [InstanceSkillsPoe2.DetachedActionEvent(PlayerId,
         PlaceBannerAction, banner.Skill, banner.Sequence, InstanceSkillsPoe2.FirstDetachedClone, [])];
 
     // A banner that stands, with the skill and the sequence of the action that placed it.
-    private sealed record PlacedBanner(HandRule Rule, (int X, int Y) Cell, double Radius, double Until, uint Skill, ushort Sequence, (string Id, uint Key, int Value)[] Stats);
+    private sealed record PlacedBanner(HandRule Rule, (int X, int Y) Cell, double Radius, double Until, uint Skill, ushort Sequence, (string Id, uint Key, int Value)[] Stats)
+    {
+        // The Liberator's Chariot carries its own along and leaves it behind (InstanceSessionPoe2.LiberatorsChariot.cs).
+        public (int X, int Y) Cell { get; set; } = Cell;
+        public double Until { get; set; } = Until;
+    }
 
     private double _bannerLeftAt = double.NegativeInfinity;
     private PlacedBanner? _banner, _bannerInside;   // the one that stands, and the one the player is in
@@ -428,7 +480,7 @@ public sealed partial class InstanceSessionPoe2
         var before = _bannerInside;
         _bannerInside = inside;
         if (before is not null && before.Rule != inside?.Rule) sent.AddRange(RemoveBuff(PlayerId, before.Rule.Banner!.Buff));
-        if (inside is not null) sent.AddRange(ApplyBuff(PlayerId, inside.Rule.Banner!.Buff, inside.Until - now, now));
+        if (inside is not null) sent.AddRange(ApplyBuff(PlayerId, inside.Rule.Banner!.Buff, inside.Until - now, now, values: BannerBuffValues(inside)));
         sent.AddRange(BuiltUpChanged(now));
         return sent;
     }

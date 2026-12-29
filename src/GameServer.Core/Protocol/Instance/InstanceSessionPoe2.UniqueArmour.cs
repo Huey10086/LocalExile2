@@ -94,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
         if (damage > 0 && S(s, "lose_X_endurance_charges_when_damaged_by_deflected_hit") is > 0 and var lost) sent.AddRange(LoseCharges(ChargeTypePoe2.Endurance, lost, now));
         if (S(s, "use_a_random_charm_when_you_deflect_a_hit") != 0)
             foreach (var cell in _flasks.Items.Select(e => (e.X, e.Y)).OrderBy(_ => ChargeRandom.Next()).ToList())
-                if (TriggerCharms(Poe2FlaskRules.CharmTrigger.None, now, null, only: cell) is { Count: > 0 } used) { sent.AddRange(used); break; }
+                if (TriggerCharms(Poe2FlaskRules.CharmTrigger.None, now, null, only: cell, cause: _lastHitBy) is { Count: > 0 } used) { sent.AddRange(used); break; }
         return sent;
     }
 
@@ -215,7 +215,7 @@ public sealed partial class InstanceSessionPoe2
         CountPresence(double.IsNegativeInfinity(_nextPresenceAura) ? 0 : Math.Min(2 * PresenceAuraStep, now - _nextPresenceAura + PresenceAuraStep), now);
         _nextPresenceAura = now + PresenceAuraStep;
         AggravateOnEntering(s, now);
-        if (Poe2Build.Is101) BodachPresence(s, now);
+        BodachPresence(s, now);
         foreach (var m in ReserveEnemyLife(s, now)) yield return m;
         bool blinds = S(s, "enemies_in_presence_are_blinded") != 0 || S(s, "enemies_in_presence_are_blinded_by_the_wendigo") != 0,
             intimidates = S(s, "enemies_in_presence_are_intimidated") != 0;

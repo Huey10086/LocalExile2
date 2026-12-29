@@ -114,7 +114,7 @@ public sealed partial class InstanceSessionPoe2
         _onLeyline = more is not null;
         if (more is not { } gives) return was ? [.. RemoveBuff(PlayerId, LeylineBuff), .. GiveSpiritStats(LeylineBuff, now)] : [];
         return [.. was ? [] : ApplyBuff(PlayerId, LeylineBuff, EndlessSeconds, now, skill),
-            .. GiveSpiritStats(LeylineBuff, now, (LeylineMore, Poe2Build.Stat(25894), gives), (WardLoss, Poe2Build.Stat(25899), loss), (NoWard, Poe2Build.Stat(25000), 1))];
+            .. GiveSpiritStats(LeylineBuff, now, (LeylineMore, 25898u, gives), (WardLoss, 25903u, loss), (NoWard, 25003u, 1))];
     }
 
     private IEnumerable<byte[]> LeaveLeylines(double now)

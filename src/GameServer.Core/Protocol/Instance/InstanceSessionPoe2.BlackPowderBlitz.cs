@@ -17,7 +17,7 @@ public sealed partial class InstanceSessionPoe2
     private const string BlitzDistance = "black_powder_blitz_travel_distance";
 
     // The Stats rows + 1 of what its action reads.
-    private static readonly (uint Key, string Id)[] BlitzRecordStats = [(Poe2Build.Stat(0x5c54), BlitzDistance), (Poe2Build.Stat(0x5010), "dodge_roll_additional_pathfinder_pushiness_modifier")];
+    internal static readonly (uint Key, string Id)[] BlitzRecordStats = [(0x5c55u, BlitzDistance), (0x5012u, "dodge_roll_additional_pathfinder_pushiness_modifier")];
 
     // The root motion of the clip dodge_*_01 of Uniques/Shankgonne/OneRig.amd, the same for every weapon but wands (0.002 of 500 more):
     // the units gone at each sixtieth.

@@ -14,10 +14,10 @@ public sealed partial class InstanceSessionPoe2
     public const int BaseDamageDeflected = 40;
 
     /// <summary>deflection_rating, chance_to_deflect_%_estimate with its effective one, and damage_%_deflected on the sheet.</summary>
-    public static uint DeflectionKey => Poe2Build.Stat(0x4379);
-    public static uint DeflectEstimateKey => Poe2Build.Stat(0x5b05);
-    public static uint EffectiveDeflectEstimateKey => Poe2Build.Stat(0x5b06);
-    public static uint DamageDeflectedKey => Poe2Build.Stat(0x437d);
+    public static uint DeflectionKey => 0x437au;
+    public static uint DeflectEstimateKey => 0x5b06u;
+    public static uint EffectiveDeflectEstimateKey => 0x5b07u;
+    public static uint DamageDeflectedKey => 0x437eu;
 
     /// <summary>The player's deflection rating (0x1427f74d0): shares of the evasion and the armour, whole each, and the flat
     /// rating, × the increases. Its parts for a state this server does not keep (surrounded, stealth, tribute) are left out.</summary>

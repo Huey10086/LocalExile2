@@ -16,23 +16,23 @@ public sealed partial class InstanceSessionPoe2
     public static readonly IReadOnlyDictionary<Poe2DamageType, (uint Capped, uint Uncapped, uint Maximum)> ResistanceKeys =
         new Dictionary<Poe2DamageType, (uint, uint, uint)>
         {
-            [Poe2DamageType.Cold] = (0x12b, Poe2Build.Stat(0x7e0), 0x8d), [Poe2DamageType.Fire] = (0x12c, Poe2Build.Stat(0x7df), 0x8b),
-            [Poe2DamageType.Lightning] = (0x12d, Poe2Build.Stat(0x7e1), 0x8f), [Poe2DamageType.Chaos] = (0x12e, Poe2Build.Stat(0x7e2), 0x91),
+            [Poe2DamageType.Cold] = (0x12b, 0x7e1u, 0x8d), [Poe2DamageType.Fire] = (0x12c, 0x7e0u, 0x8b),
+            [Poe2DamageType.Lightning] = (0x12d, 0x7e2u, 0x8f), [Poe2DamageType.Chaos] = (0x12e, 0x7e3u, 0x91),
         };
 
     /// <summary>block_%, chance_to_evade_%_estimate with its effective one, and
     /// display_estimated_physical_damage_reduction_%.</summary>
     public const uint BlockKey = 0x3ad;
     public const uint EvadeEstimateKey = 0x2b4;
-    public static uint EffectiveEvadeEstimateKey => Poe2Build.Stat(0x5b02);
+    public static uint EffectiveEvadeEstimateKey => 0x5b03u;
     public const uint PhysicalReductionEstimateKey = 0x2dd;
 
     /// <summary>The other stats that show the block chance: display_effective_block_% (the panel's big number,
     /// CharacterPanelStats row 37), projectile_block_% and display_effective_projectile_block_%. The effective ones are the
     /// chance with virtual_extra_block_rolls ("Lucky", 0x14263c37f); projectiles are blocked as
     /// other hits are, and the client shows them apart as soon as one of the pairs differs (0x14263ce50).</summary>
-    public static readonly IReadOnlyList<uint> BlockShownKeys = [Poe2Build.Stat(0x54ee), ProjectileBlockKey, Poe2Build.Stat(0x54f1)];
-    private static uint ProjectileBlockKey => Poe2Build.Stat(0x429);
+    public static readonly IReadOnlyList<uint> BlockShownKeys = [0x54f1u, ProjectileBlockKey, 0x54f4u];
+    private static uint ProjectileBlockKey => 0x42au;
 
     /// <summary>item_found_rarity_+% and display_skill_increased_item_rarity_+%: the player's item rarity as the client's
     /// calculators sum it (<see cref="Poe2ItemFind"/>). The panel shows the second (CharacterPanelStats row 613, "On Kill
@@ -53,7 +53,7 @@ public sealed partial class InstanceSessionPoe2
 
     private List<(uint Key, int Value)> SheetDefencesLocked(double now)
     {
-        if (!CombatRules || !Poe2Build.Is100) return [];
+        if (!CombatRules) return [];
         var s = CombatStatsLocked(now);
         var (armour, evasion) = ArmourAndEvasionLocked(now);
         var stats = new List<(uint, int)>

@@ -121,7 +121,7 @@ public sealed partial class InstanceSessionPoe2
         var life = ApplyRelicLife(run);
         // KeywordPopups: Honour. Only count actual final Ward and a live Mind Over Matter keystone.
         // maximum_ward, Stats key 24989 on 1.0 and 24992 on 1.0.1. Do not infer it from an item base.
-        int ward = Poe2Build.Is100 ? Math.Max(0, _player.Stats?.FirstOrDefault(p => p.Key == Poe2Build.Stat(24989)).Value ?? 0) : 0;
+        int ward = Math.Max(0, _player.Stats?.FirstOrDefault(p => p.Key == 24992u).Value ?? 0);
         bool mind = PassiveModifiers().Any(m => m.Id == "keystone_mana_shield" && m.Value > 0);
         long basis = Math.Max(1L, (long)_maximumLife + _maximumEnergyShield + ward + (mind ? _maximumMana : 0));
         run.BaseHonour = (int)Math.Min(int.MaxValue, basis);

@@ -73,7 +73,7 @@ public static class Poe2Items
     /// support gem on the cursor (<c>0x140c01390</c>) goes through the test <c>0x14290f9b0</c>, which takes a support gem into
     /// kind 1 only (2: jewels, 3: augments); for any other it says "This support can't be socketed into this skill" and sends
     /// nothing.</summary>
-    public static SocketColour SupportSocketColour => Poe2Build.Is100 ? (SocketColour)1 : SocketColour.White;
+    public static SocketColour SupportSocketColour => (SocketColour)1;
 
     /// <summary>The type's implicit mods with each value rolled (none for a type without Implicit_Mods; nothing is drawn
     /// from <paramref name="random"/> then).</summary>
@@ -133,8 +133,11 @@ public static class Poe2Items
     /// <summary>The WieldableClasses row of a dagger.</summary>
     public const int DaggerWieldable = 1;
 
+    /// <summary>WieldableClasses row of a talisman.</summary>
+    public const int TalismanWieldable = 26;
+
     /// <summary>The WieldableClasses rows of the swords, one and two handed.</summary>
-    public const int SwordWieldable = 3, TwoHandSwordWieldable = 8;
+    public const int SwordWieldable = 3, TwoHandSwordWieldable = 8, TwoHandMaceWieldable = 10;
 
     /// <summary>The weapon a class starts with (Characters StartWeapons), or null.</summary>
     public static ItemType? StartingWeapon(IReadOnlyDictionary<string, ItemType> types, int classRow) =>

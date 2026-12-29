@@ -10,7 +10,7 @@ public sealed partial class InstanceSessionPoe2
     {
         trigger = null!;
         shape = null!;
-        if (!Poe2Build.Is101 || !Poe2GeometryAttack.HitsEnabled ||
+        if (!Poe2GeometryAttack.HitsEnabled ||
             move is not { Kind: MonsterMoveKind.Area, Active: "geometry_trigger", Geometry: null,
                 Released: null, Damage.Max: > 0, HitEffect: { } hit } ||
             m.Monster.Kit?.Rows is not { } rows ||

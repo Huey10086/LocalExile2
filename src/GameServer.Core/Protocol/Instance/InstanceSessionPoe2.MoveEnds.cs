@@ -96,7 +96,9 @@ public sealed partial class InstanceSessionPoe2
                     return;
                 }
                 bool living = monster is int i && _monsterLife[i] > 0;
-                var target = living ? MonsterCell(monster!.Value, t) : goal;
+                // The client reads the action's cell (+0x178) when the step begins (0x14234ce55 on build 27643583), so a turn before that moves its end;
+                // the way is laid out once then (0x14234ae00, called by the event's two constructors only), so a later one does not.
+                var target = living ? MonsterCell(monster!.Value, t) : TurnedAim(goal, t) ?? goal;
                 // At the ground the same range test as at a monster (0x1423344fe), without a size. The byte +0x188 (0x14233445f) would ask for the whole
                 // step there; that it is clear is inferred from the real client (2026-12-27): Earthshatter and Volcanic Fissure stood still at a place
                 // 61 cells away once their record had the gem's 50 cells of distance, and stepped before; Rapid Assault made no second step.
@@ -105,6 +107,7 @@ public sealed partial class InstanceSessionPoe2
                 (double X, double Y) unit = ((target.X - at.X) / far, (target.Y - at.Y) / far);
                 if (!HeldAwayFrom(target, at))      // no step then (0x14233435e); near a right angle the client has it either way
                     BeginClipMove(at, unit, way, t, move, living ? cell => Distance(cell, target) < reach : null);
+                _ownWay = (at, BackflipReach(at, unit, way), start + seconds, OwnWaySlack);
             }, cancellable: true);
         }
     }
@@ -126,6 +129,7 @@ public sealed partial class InstanceSessionPoe2
             if (_playerLife <= 0 || left < 1) return;
             // Bodies stop it as they stop the step (inferred).
             BeginClipMove(at, (aim.X / length, aim.Y / length), left, t, step with { From = t, To = contact });
+            _ownWay = (at, BackflipReach(at, (aim.X / length, aim.Y / length), left), start + seconds, OwnWaySlack);
         }, cancellable: true);
     }
 
@@ -148,8 +152,21 @@ public sealed partial class InstanceSessionPoe2
     public bool AllGlides { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_GLIDES") != "0";
 
     // Out of a walk these two went as much further as a glide that begins at the walk's speed does (the real client, 2026-12-27). Sunder, Boneshatter and
-    // Tempest Flurry did not, though their clips say the same: what tells them apart is not read, so only what was seen is made.
+    // Tempest Flurry did not, though their clips say the same: the two have a moving clip that their action takes
+    // by itself (SlamMovingClip); this reckoning stands in for it where the data has none.
     private static readonly HashSet<string> FasterOutOfAWalk = ["RollingSlamPlayer", "FallingThunderPlayer"];
+
+    /// <summary>Whether Rolling Slam and Falling Thunder play their own moving clip (Animation.dat's list _10 of the two: DoubleSlamMoving,
+    /// LightningStrikeMoving), which carries him farther and sooner. On by default; env <c>Game_POE2_SLAM_MOVING_CLIP=0</c> turns it off.</summary>
+    public bool SlamMovingClip { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SLAM_MOVING_CLIP") != "0";
+
+    // From a stand, too, where the target is farther than the action's own distance (0x141c20aa0: the way less the target's size above +0x280). Of the 17
+    // Rolling Slams recorded from a stand (our own lab, 29 Dec, 1.0.1) the five up to 17.7 cells away played the plain clip, the twelve from 20.4 on the
+    // moving one; its distance is the gem's 20. Falling Thunder's same rule is inferred. When Rolling Slam takes its third clip, DoubleSlamMovingNear,
+    // is not known: it was in none of them.
+    private bool SlamPlaysItsMovingClip(string effectId, uint skillId, AttackPoe2 weapon, Poe2Gems.Combat? combat, (int X, int Y) from, (int X, int Y) aim, int? monster) =>
+        SlamMovingClip && FasterOutOfAWalk.Contains(effectId)
+        && Distance(from, (from.X + aim.X, from.Y + aim.Y)) - (monster is int i ? MonsterBody(i).TargetingSize : 0) > ActionMaximum(skillId, weapon, combat);
 
     // Carries the player along as the clip's PathfindActionComponentType events do (0x141d7cba4 -> 0x141ed5850): from where he then stands
     // towards the monster struck, or the place aimed at, by the way a roll takes (CarriedTrack). The client does so by itself.
@@ -174,7 +191,7 @@ public sealed partial class InstanceSessionPoe2
                 int cells = Poe2MoveEnd.Glide(glide, target is null ? null : far, reach);
                 if (cells <= 0) return;
                 double end = t + glide.To - glide.From, side = glide.Way.Back ? -1 : 1, faster = Math.Max(0, _walkSpeed * (end - t) - cells);
-                bool fromWalk = walked && FasterOutOfAWalk.Contains(effectId) && glide.Way.FromWalk && glide.Way.Curve.Length > 1;
+                bool fromWalk = walked && FasterOutOfAWalk.Contains(effectId) && ReadiedClip(effectId) == effectId && glide.Way.FromWalk && glide.Way.Curve.Length > 1;
                 double further = walked && !glide.Way.FromWalk ? cells * Math.Max(-1, MovementPermyriad / 10000.0) * Poe2MoveEnd.Weight(glide.Way.Curve, 1) : 0;
                 // His pace is the clip's root's own (the films of 2026-12-27, 0.4 to 1 cell off on average for 13 skills; where the client takes it
                 // from is not read). Without the course in the data, what comes nearest: as the curve says where it falls straight to the end (Sunder,
@@ -189,6 +206,7 @@ public sealed partial class InstanceSessionPoe2
                 var track = spin is var (first, last) && last > first ? SpiralTrack(Centre(at), way, GoneAt, t, end, (start + first, start + last), bodies)
                     : CarriedTrack(Centre(at), way, GoneAt, t, end, moving: false, bodies);
                 _backflip = new(at, CellOf(track[^1]), t, end, OfClip: true, Track: track);
+                _ownWay = (at, _backflip.To, start + seconds, OwnWaySlack);
             }, cancellable: true);
     }
 

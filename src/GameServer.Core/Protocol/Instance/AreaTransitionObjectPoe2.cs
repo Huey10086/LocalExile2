@@ -40,10 +40,42 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
     /// <inheritdoc cref="Height"/>
     public World.Poe2Pose? Pose { get; init; }
 
-    /// <summary>The path whose hash the 0x2f7 names.</summary>
-    public string TypePath => Lift?.TypePath ?? MetadataPath;
+    /// <summary>The ClientStrings row of the name a teleport within the area shows ("Arena"), or null for the area's name. Outside a town, whose
+    /// transitions carry an index only as a way to another area.</summary>
+    public int? LabelRow { get; init; }
 
-    public byte[] Blob()
+    /// <summary>The object type its room line places, or null when unknown.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>Exits are created as the type their room places, as the official server does (28 Dec, 1.0.1: all 177 creations of
+    /// AreaTransition_Animate; the 38 exits compared in Act 1 are 2 bytes longer than the plain type's, arena teleports 4). Only that type has the states that light the
+    /// exit up under the pointer. <c>Game_POE2_EXITS_ANIMATE=0</c>: the plain type, as before.</summary>
+    public static bool Animated { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EXITS_ANIMATE") != "0";
+
+    public const string AnimatePath = MetadataPath + "_Animate";
+
+    // Other types that extend a transition have components of their own; they stay the plain one until their creation is known.
+    bool Animates => Lift is null && Animated && string.Equals(Type, AnimatePath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The portals out of the Mausoleum's and the Tomb's last room are there from the start, hidden by their Transitionable, and
+    /// appear when it changes. Recorded on the official server, 28 Dec, 1.0.1: 7 and 4 creations of 181 and 189 bytes, each opened once
+    /// (0x2f9, component 8, state 2). <c>Game_POE2_PORTAL_EXITS=0</c>: plain exits, open from the start.</summary>
+    public static bool PortalExits { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PORTAL_EXITS") != "0";
+
+    public const string MausoleumPortal = "Metadata/QuestObjects/Four_Act1/ExitTransition_Mausoleum", TombPortal = "Metadata/QuestObjects/Four_Act1/ExitTransition_Tomb";
+
+    /// <summary>Whether it stands there closed before its flag comes, as its own type.</summary>
+    public bool StandsClosed => PortalExits && (string.Equals(Type, MausoleumPortal, StringComparison.OrdinalIgnoreCase) || string.Equals(Type, TombPortal, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Its Transitionable's place among the components: Positioned, BaseEvents, Animated, AreaTransition, Stats, ObjectMagicProperties,
+    /// MinimapIcon, InteractionAction, Transitionable.</summary>
+    public const byte PortalTransitionable = 8;
+    public const byte Closed = 1, Opened = 2;
+
+    /// <summary>The path whose hash the 0x2f7 names.</summary>
+    public string TypePath => Lift?.TypePath ?? (Animates ? AnimatePath : StandsClosed ? Type! : MetadataPath);
+
+    public byte[] Blob(bool open = true)
     {
         var w = new BlobWriter();
         // object flags: bit1 sets +0x8d bit2, and create object (0x1421343c0) then puts the object in the wake zone
@@ -53,6 +85,7 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose);
         if (Model is null) w.U8(0); else w.U8(1).WStr32(Model);          // Animated: bit0 + .ao path
         if (Lift is { } lift) lift.WriteTransition(w, DestinationHash16);
+        else if (Animates && InAreaTarget is not null && LabelRow is { } label && Index is null) w.U8(1).U8(0).U32((uint)label + 1);   // InAreaLiftPoe2.WriteTransition
         else w.U8(0).U8(2).U16(DestinationHash16);                       // AreaTransition: state, HASH16 variant
         if (Index is { } index) w.CompactI(index);
         w.Stats(null).U32(0).U8(0).U8(0);                                 // Stats (no player part)
@@ -60,7 +93,8 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         // MinimapIcon (0x141d91260): bit1 → shown (+0x39, object +0x8d |= 8), bit2 → +0x38, bit0 → u16 icon, bit3 → variant.
         w.U8(0x02);
         w.U8(Lift is null ? Poe2Build.CanInteract : InAreaLiftPoe2.Interactable);   // InteractionAction: without it 1.0.1 refuses the click
-        if (Lift is not null) w.U8(0).U8(0);   // StateMachine (AreaTransition_Animate.ot): no shared states, no timers
+        if (Lift is not null || Animates) w.U8(0).U8(0);   // StateMachine (AreaTransition_Animate.ot): no shared states, no timers
+        if (StandsClosed) w.U8(open ? Opened : Closed);    // Transitionable
         w.U8(0);            // tasks
         return w.ToArray();
     }

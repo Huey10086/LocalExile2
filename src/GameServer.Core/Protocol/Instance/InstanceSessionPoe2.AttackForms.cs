@@ -14,6 +14,13 @@ public sealed partial class InstanceSessionPoe2
 
     // Takes the charge of a use, and says whether there was one.
     // Charge Inhibitor: the supported skill consumes no charges.
+    /// <summary>Whether Charge Inhibitor keeps the charges from every skill that would take them as it is used (<c>Game_POE2_CHARGES_KEPT=0</c>: from
+    /// some only): Sand Scour, Flame Breath, Oil Barrage, Bonestorm, Ancestral Cry.</summary>
+    public static bool ChargesKept { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHARGES_KEPT") != "0";
+
+    // How many of so many charges the skill may take.
+    private int MayTake(uint skillId, int most) => ChargesKept && ConsumesNoCharges(skillId) ? 0 : most;
+
     private bool ConsumesNoCharges(uint skillId) => GemModifiers(skillId).Stat("cannot_consume_power_frenzy_endurance_charges") != 0;
 
     private bool TakeFrenzy(Poe2Gems.Gem gem, uint skillId, double now)
@@ -40,7 +47,8 @@ public sealed partial class InstanceSessionPoe2
         if (use.Id(set) == ShockchainBlast) return Shockchain(use, set, struck, now);
         if (use.Id(set) == StormLanceBolts) LodgeSpear(use, point, now);
         if (use.Id(set) is StormLanceBolts or StormLanceVolley or StormLanceCharged) return [];
-        if (use.Id(set) == OilGround) return SprayOil(use, set, point, SetRadius(use, 0), now);
+        if (use.Electric && use.Id(set) == OilBarrageOil || use.Id(set) == OilBarrageEmpowered) return [];
+        if (use.Id(set) is OilGround or OilBarrageOil) return SprayOil(use, set, point, SetRadius(use, 0), now);
         if (use.Id(set) is SnipeBlast or SnipeFrozenBlast) return SnipeExplodes(use, set, point, struck, now);
         if (use.Id(set) == "WhirlwindLanceStormPlayer")
         {
@@ -50,7 +58,7 @@ public sealed partial class InstanceSessionPoe2
         if (!use.Frenzied) return null;
         switch (use.Id(set))
         {
-            case "ExplosiveSpearExplodePlayer":
+            case SpearBlast:
                 return [];   // the charged one bursts instead
             case "ExplosiveSpearInfusedExplodePlayer":
                 return CrossExplosion(use, set, point, way, now);
@@ -82,8 +90,33 @@ public sealed partial class InstanceSessionPoe2
             if (Math.Min(along, across) > half + size || Math.Max(along, across) > arm + size) continue;
             foreach (var m in HitMonster(i, min, max, 0, centre, melee: false, now, use, set)) yield return m;
         }
-        foreach (var m in AddGround(new("IgnitedGround", 0, centre, ground, use.Value(set, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
-            Hostile: false, Dot: [], Key: $"spear:{use.SkillId}"), now)) yield return m;
+        foreach (var m in AddGround(new("IgnitedGround", 0, centre, ground, use.Value(set, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers),
+            Hostile: false, Dot: [], Key: $"spear:{use.SkillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0), Stand = (i, t) => StandInFire(use, set, i, t) }, now)) yield return m;
+    }
+
+    // Explosive Spear without a charge: it waits where it landed for "the end of its Detonation Time or if Detonated". One more than
+    // base_number_of_remote_spear_mines_allowed: "the oldest effect will disappear" (KeywordPopups Limit).
+    private const string SpearBlast = "ExplosiveSpearExplodePlayer";
+
+    private sealed record ExplosiveLodged(AttackUse Use, int Set, (int X, int Y) Cell);
+
+    private readonly List<ExplosiveLodged> _explosiveSpears = [];
+
+    private void LodgeExplosive(AttackUse use, int set, (int X, int Y) cell, double at, double now)
+    {
+        var spear = new ExplosiveLodged(use, set, cell);
+        var own = _explosiveSpears.Where(s => s.Use.SkillId == use.SkillId).ToList();
+        int most = Math.Max(1, HazardsMost(use.Value(0, "base_number_of_remote_spear_mines_allowed"), use.Modifiers));
+        foreach (var old in own.Take(own.Count - most + 1)) _explosiveSpears.Remove(old);
+        _explosiveSpears.Add(spear);
+        Schedule(at, t => _explosiveSpears.Remove(spear) ? AttackArea(use, set, cell, SetRadius(use, set), t) : []);
+    }
+
+    private IEnumerable<byte[]> DetonateExplosives((int X, int Y) centre, double radius, double now)
+    {
+        var hit = _explosiveSpears.Where(s => Distance(s.Cell, centre) <= radius + ObjectSlack).ToList();
+        _explosiveSpears.RemoveAll(hit.Contains);
+        return hit.SelectMany(s => AttackArea(ByDetonator(s.Use), s.Set, s.Cell, SetRadius(s.Use, s.Set), now)).ToList();
     }
 
     // "The main spear splits into multiple copies on impact, each of which then bursts": one at each of the nearest monsters, the
@@ -158,6 +191,12 @@ public sealed partial class InstanceSessionPoe2
         foreach (double step in steps) Stomp(use, swing + step, land is null || swing + step >= leaves ? land : from);
     }
 
+    // The steps of a clip from `start` on, each where the player then is, as long as `goes` says so.
+    private void StompClip(AttackUse use, string clip, double start, double seconds, Func<bool> goes)
+    {
+        foreach (double step in PlayerClips.StepMarks(ClassRow.ObjectType, clip, MainHand?.Stance, OffHand?.Stance, seconds) ?? []) Stomp(use, start + step, null, goes);
+    }
+
     // Shield Charge's: its run repeats a clip, which plays faster with his movement speed as Stampede's does (inferred: the two actions have the
     // same speed stat), so the steps fall at the same places; then those of the end's clip.
     private void StompCharge(AttackUse use, double run, Func<double, (int X, int Y)> place, double now, double arrive, double gone)
@@ -172,10 +211,10 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // One step's shockwave (StompingGroundShockwavePlayer at the gem's level) round the player's place.
-    private void Stomp(AttackUse use, double at, (int X, int Y)? stands, Func<bool>? stillRunning = null)
+    private void Stomp(AttackUse use, double at, (int X, int Y)? stands, Func<bool>? goes = null)
     {
         if (_gemTable.Triggered("StompingGroundShockwavePlayer") is not { } gem) return;
-        Schedule(at, t => stillRunning?.Invoke() != false && (stands ?? Walk.Cell(t)) is var place && TriggeredUse(use.SkillId, gem, t) is { } wave
+        Schedule(at, t => goes?.Invoke() != false && (stands ?? Walk.Cell(t)) is var place && TriggeredUse(use.SkillId, gem, t) is { } wave
             ? [.. ShowSupportAction(use.SkillId, gem, StompSkill, NextActionSequence(PlayerId), place), .. AttackArea(wave, 0, place, SetRadius(wave, 0), t)] : [], cancellable: true);
     }
 
@@ -212,7 +251,7 @@ public sealed partial class InstanceSessionPoe2
             bool last = k == spikes - 1;
             double far = first + (whole - first) * Math.Pow(Math.Min(1, k / Math.Max(1.0, spikes - 2)), ease), at = contact + k * step;
             var (min, max) = use.Damage(last ? 1 : 0);
-            double radius = last ? AreaCells(use.Value(1, "active_skill_base_area_of_effect_radius"), grows) : AreaCells(wide + Math.Floor(wider * k), grows);
+            double radius = last ? AreaCells(use.Value(1, "active_skill_base_area_of_effect_radius"), use.Modifiers.RadiusMultiplierWith(SetArea(use, 1))) : AreaCells(wide + Math.Floor(wider * k), grows);
             double back = last ? AreaCells(use.Value(1, "glacial_cascade_attack_final_spike_rect_length")) * grows : 0;
             _skillHits.Add(new(at, At(far), null, radius + AreaSlack, false, min, max, 0, null, 0, contact, use, last ? 1 : 0)
                 { Line = last ? (At(Math.Max(0, far - back / 2)), At(far + back / 2)) : null });

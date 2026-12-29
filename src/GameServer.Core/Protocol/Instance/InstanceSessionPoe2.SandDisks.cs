@@ -24,7 +24,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 /// <remarks>Inferred: a disk stops at a wall; the radius that lengthens Sandblast is the disk's at its start. That Sand Stance's
 /// coating lasts the common duration, that the nearest enemy is the one aimed at, and that the first disk goes where the player aims. Perforate's:
-/// InstanceSessionPoe2.BloodSlashes.cs. Not here: the disks of Blade Plunge from Sand Stance, and disks that return.</remarks>
+/// InstanceSessionPoe2.BloodSlashes.cs. Blade Plunge's: InstanceSessionPoe2.BladePlunge.cs. Not here: disks that return.</remarks>
 public sealed partial class InstanceSessionPoe2
 {
     private const string BlackguardEffect = "WeaponmasterTriggeredBladePillarPlayer", SandDiskEffect = "SandDiskPlayer";
@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
     public const double DiskSpreadDegrees = 30, DiskCellsPerSecond = 70, DiskSpeedEvery = 0.1;
     private const double DiskStep = 1 / 30.0;
 
-    private sealed class SandDisk(AttackUse use, int set, (double X, double Y) at, double angle, double start, double seconds, Func<double, double> radius, Dictionary<int, double> again)
+    internal sealed class SandDisk(AttackUse use, int set, (double X, double Y) at, double angle, double start, double seconds, Func<double, double> radius, Dictionary<int, double> again)
     {
         public AttackUse Use => use;
         public int Set => set;
@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         public bool Stopped;
     }
 
-    private readonly List<SandDisk> _sandDisks = [];
+    internal readonly List<SandDisk> _sandDisks = [];
 
     /// <summary>The Sand Disks at <paramref name="now"/>: where, how large and until when.</summary>
     public IReadOnlyList<((double X, double Y) At, double Radius, double Until)> SandDisks(double now)

@@ -76,8 +76,8 @@ public sealed partial class InstanceSessionPoe2
         if (!has) return HasBuff(PlayerId, StolenSightBuff, now) ? [.. RemoveBuff(PlayerId, StolenSightBuff), .. GiveSpiritStats(StolenSightBuff, now)] : [];
         int more = (int)Math.Round(BlindMagnitude(now), MidpointRounding.AwayFromZero);
         int critical = (int)Math.Round(StolenSightCriticalPercent * BlindMagnitude(now) / BlindPercent, MidpointRounding.AwayFromZero);
-        var given = GiveSpiritStats(StolenSightBuff, now, ("accuracy_rating_+%_final_from_stolen_sight", Poe2Build.Stat(0x7235), more),
-            (StolenSightEvasion, Poe2Build.Stat(0x7236), more), ("critical_strike_chance_+%", 0x220, critical));
+        var given = GiveSpiritStats(StolenSightBuff, now, ("accuracy_rating_+%_final_from_stolen_sight", 0x723au, more),
+            (StolenSightEvasion, 0x723bu, more), ("critical_strike_chance_+%", 0x220, critical));
         return HasBuff(PlayerId, StolenSightBuff, now) && !given.Any() ? []
             : [.. ApplyBuff(PlayerId, StolenSightBuff, double.PositiveInfinity, now, values: [more, more, critical]), .. given];
     }

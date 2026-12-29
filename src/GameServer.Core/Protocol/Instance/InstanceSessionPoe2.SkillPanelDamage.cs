@@ -16,7 +16,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The client keys (Stats row + 1) of a skill's critical hits and averages; the off hand's are the next ones.</summary>
     public const uint CriticalChanceKey = 0x21b;
     public const uint CriticalBonusKey = 0x254;
-    public static uint AverageDamagePerUseKey => Poe2Build.Stat(0x7ad);
+    public static uint AverageDamagePerUseKey => 0x7aeu;
     public const uint SpellMinimumTotalKey = 0x294;
     public const uint SpellCriticalChanceKey = 0x21d;
     public const uint SpellCriticalBonusKey = 0x256;
@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
     public static readonly IReadOnlyList<(DamageType Type, (uint Minimum, uint Maximum) Key)> SpellDamageKeys =
         [(DamageType.Physical, (0xfe, 0xff)), (DamageType.Fire, (0xf8, 0xf9)), (DamageType.Cold, (0xf6, 0xf7)), (DamageType.Lightning, (0xfa, 0xfc)), (DamageType.Chaos, (0xfb, 0xfd))];
 
-    private bool ShowsPanelDamage => PanelTotals && CombatRules && OffenceCalc && Poe2Build.Is100;
+    private bool ShowsPanelDamage => PanelTotals && CombatRules && OffenceCalc;
 
     // A persistent skill went on or off: damage hangs on the heralds that are on (AddOffenceStates), and they come on after the records
     // were made. States that come and go in a fight (full life, a flask, charges) renew nothing: the tab has them as of the last renewal.
@@ -139,7 +139,7 @@ public sealed partial class InstanceSessionPoe2
                 var offence = PlayerOffenceLocked(cast, at, part, draw: false);
                 var hits = part.Hit.Count == 0 ? [] : SpellDamageOf(offence).Where(h => SpellsDeal(h.Type)).ToList();
                 DamagePoe2 End(Func<SpellDamage, int> of) => modifiers.Apply(DamagePoe2.From(t => hits.Where(h => TypeOf(h.Type) == t).Sum(h => (double)of(h))),
-                    conditions: new HitConditionsPoe2(), calculated: true);
+                    conditions: new HitConditionsPoe2(), calculated: true, area: part.Flags.Contains("is_area_damage"));
                 var (low, high) = (End(h => h.Minimum), End(h => h.Maximum));
                 var stats = new Dictionary<uint, int>();
                 (int Minimum, int Maximum) range = default;

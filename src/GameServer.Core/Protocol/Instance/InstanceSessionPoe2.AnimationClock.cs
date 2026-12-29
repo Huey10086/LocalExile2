@@ -45,6 +45,11 @@ public sealed partial class InstanceSessionPoe2
     // The sequence its next action will have: what a use rolls from before its 0x1c8 is made.
     internal ushort UpcomingSequence(uint objectId) => ActionSequence(_actionSequences.GetValueOrDefault(objectId) % 0x7ffe + 1);
 
+    /// <summary>Whether the player's actions carry <see cref="InstanceSkillsPoe2.StartAtOnce"/> (env <c>Game_POE2_ACTIONS_AT_ONCE</c>, on
+    /// unless "0"). Without it the client keeps a repeat waiting until its own last swing is over and asks only then whether she can pay:
+    /// by that time it has the lower mana, and the last swing the mana pays for hits without being played.</summary>
+    public static bool ActionsAtOnce { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ACTIONS_AT_ONCE") != "0";
+
     // The sequence of the player's last 0x1c8, the action the client plays now: a hit, a re-aim or a channel's end names it.
     private ushort _clientSequence = NoActionSequence;
 
@@ -57,12 +62,19 @@ public sealed partial class InstanceSessionPoe2
     /// </summary>
     private byte[] StartPlayerAction(int x, int y, int targetX, int targetY, uint skillId, ushort flags, uint? target = null)
     {
+        if (ActionsAtOnce) flags |= InstanceSkillsPoe2.StartAtOnce;
         NoteActionOf(skillId, observationTime);
-        NoteForm(skillId, observationTime);
         SpendGlory(skillId, observationTime);
+        // The client starts no action for it: the form, the stance and the sequence of the action in progress stay.
+        if (IsInstant(skillId)) return Naming(target, InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, targetX, targetY, ShownSkill(skillId), flags, target, NextActionSequence(PlayerId)));
+        NoteForm(skillId, observationTime);
         NoteStanceUse(skillId, observationTime);
         ArmedUse(skillId, (x, y), (targetX, targetY), target, observationTime);
-        return Naming(target, InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, targetX, targetY, ShownSkill(skillId), flags, target, _clientSequence = NextActionSequence(PlayerId)));
+        _clientSequence = NextActionSequence(PlayerId);
+        BeginManaRun(skillId, observationTime);     // InstanceSessionPoe2.ManaOverTime.cs
+        uint shown = ShownSkill(skillId);           // a shot's name is there for one asking
+        BeginAimTurn(shown, (x, y), (targetX, targetY), target is not null, observationTime);     // InstanceSessionPoe2.AimTurn.cs
+        return Naming(target, InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, targetX, targetY, shown, flags, target, _clientSequence));
     }
 
     /// <summary>The sequence of an object's <paramref name="n"/>-th action (1-based), as <see cref="NextActionSequence"/>
@@ -146,6 +158,12 @@ public sealed partial class InstanceSessionPoe2
         /// <see cref="ScheduleSweep"/>); the plain swing follows its clock.</summary>
         public double Rate { get; init; } = 1;
 
+        /// <summary>The place and direction its patterns are swept from now, for a swing one of whose patterns takes them anew; null: the start's.</summary>
+        public SwingState? State { get; init; }
+
+        /// <summary>The way it is swung now.</summary>
+        public (int X, int Y) Facing => State is { } s ? (s.Aim.X - s.From.X, s.Aim.Y - s.From.Y) : (Aim.X - From.X, Aim.Y - From.Y);
+
         /// <summary>What each sweep deals of the swing's hit when every one strikes for itself
         /// (<see cref="Poe2AnimationClips.StrikeShares(string?, IReadOnlyList{int?})"/>); null: the swing hits once, whole.</summary>
         public double[]? Shares { get; init; }
@@ -156,13 +174,56 @@ public sealed partial class InstanceSessionPoe2
         /// <summary>Which of the patterns go with the monster: their sweep starts from the cell it has reached by then, with the same facing;
         /// the others' from the cell the swing began on (PORTING-POE2.md, "A clip that moves its actor").</summary>
         public IReadOnlyList<bool> Follows { get; init; } = [];
+
+        /// <summary>The damage patterns themselves, for what else they do to those they strike (<see cref="Poe2SwingPush"/>).</summary>
+        public IReadOnlyList<Poe2AnimationClips.Pattern> Patterns { get; init; } = [];
     }
 
+    /// <summary>The place and direction of a swing (the client's swing state, action +0x500: +0x10 and +0x18, 1.0.1). Written at the action's start, and when a
+    /// pattern begins that has defer_damage_prediction (or the skill melee_defer_damage_prediction): if he has moved since or the pattern has
+    /// update_target_direction, by the way his body faces then (0x141d67d50). The patterns after it keep that.</summary>
+    internal sealed class SwingState((int X, int Y) from, (int X, int Y) aim, (int Pattern, double At)[] renews)
+    {
+        public (int X, int Y) From = from, Aim = aim;
+        public bool Renewed;
+        public int Next;
+        // Which patterns take it anew, and when each begins (seconds of action time).
+        public (int Pattern, double At)[] Renews { get; } = renews;
+    }
+
+    private static bool DefersSwing(IEnumerable<string>? flags) => flags?.Contains("melee_defer_damage_prediction", StringComparer.Ordinal) == true;
+
+    // `defers`: the skill has melee_defer_damage_prediction, so every pattern may take the place anew.
     private SweptSwing? SweepOf(Poe2AnimationClips.SwingTiming? t, string? key, (int X, int Y) at, (int X, int Y) aim,
-        int attackMs, ushort sequence, double[]? shares = null) =>
-        t is { Source: "sweep" } && key is not null
-            ? new(key, attackMs, sequence, at, aim, t.SweepsSeconds, t.DurationSeconds) { Shares = shares, Excludes = t.SweepExcludes,
-                Follows = [.. (AnimationClips.ClipOf(t.Ao, t.Clip)?.Patterns ?? []).Select(p => !p.Stays)] } : null;
+        int attackMs, ushort sequence, double[]? shares = null, bool defers = false)
+    {
+        if (t is not { Source: "sweep" } || key is null) return null;
+        var patterns = AnimationClips.ClipOf(t.Ao, t.Clip)?.Patterns ?? [];
+        var renews = !ClipFaces ? [] : patterns.Select((p, n) => (Pattern: n, At: (p.Keys is [[var first, ..], ..] ? first : 0) * t.DurationSeconds))
+            .Where(p => defers || (patterns[p.Pattern].Anew & 1) != 0).OrderBy(p => p.At).ToArray();
+        return new(key, attackMs, sequence, at, aim, t.SweepsSeconds, t.DurationSeconds) { Shares = shares, Excludes = t.SweepExcludes,
+            Follows = [.. patterns.Select(p => !p.Stays)], Patterns = patterns, State = renews.Length > 0 ? new(at, aim, renews) : null };
+    }
+
+    // The swing as it is swept at action time `upTo`: its place and direction taken anew by the patterns that have begun by then.
+    private SweptSwing Renewed(int i, SweptSwing swing, double upTo, (int X, int Y) present)
+    {
+        if (swing.State is not { } state) return swing;
+        for (; state.Next < state.Renews.Length && upTo >= state.Renews[state.Next].At; state.Next++)
+        {
+            int how = swing.Patterns[state.Renews[state.Next].Pattern].Anew;
+            if (present == state.From && (how & 2) == 0) continue;
+            // By the target's cell when it says so and no window of the clip has turned him; else by his body.
+            double? body = ClipMoveOf(i, swing.Sequence) is { } run ? run.Move.Facing : _monsterStates[i].Faced is { } faced && faced.Sequence == swing.Sequence ? faced.Angle : null;
+            (double x, double y) = body is { } angle ? (Math.Cos(angle), Math.Sin(angle))
+                : (how & 4) != 0 && present != swing.Aim ? (swing.Aim.X - present.X, swing.Aim.Y - present.Y) : (state.Aim.X - state.From.X, state.Aim.Y - state.From.Y);
+            double length = Math.Sqrt(x * x + y * y);
+            if (length == 0) continue;
+            // (Far off, so that whole cells keep the angle: only the direction counts, Poe2AnimationClock.SwingFacing.)
+            (state.From, state.Aim, state.Renewed) = (present, (present.X + (int)Math.Round(1000 * x / length), present.Y + (int)Math.Round(1000 * y / length)), true);
+        }
+        return state.Renewed ? swing with { From = state.From, Aim = state.Aim } : swing;
+    }
 
     /// <summary>
     /// A swing's sweeps followed over a target that moves: when the next of them strikes it, each tested for itself. Once
@@ -177,13 +238,16 @@ public sealed partial class InstanceSessionPoe2
         private readonly bool[] _struck = new bool[patterns];
         private int _next = -1;
 
+        /// <summary>Which sweep the last <see cref="Strike"/> was; -1: none yet.</summary>
+        public int Last { get; private set; } = -1;
+
         /// <summary>The sweep of the last <see cref="Next"/>'s strike has struck, and with it those after it that leave out whom
         /// it struck.</summary>
         /// <returns>What it deals of the hit.</returns>
         public double Strike(SweptSwing? swing)
         {
             if (_next < 0) return 1;
-            _struck[_next] = true;
+            _struck[Last = _next] = true;
             for (int p = _next + 1; p < _struck.Length && p < swing?.Excludes.Count; p++) _struck[p] |= swing.Excludes[p] >= p - _next;
             return swing?.Shares is { } shares ? shares[_next] : 1;
         }
@@ -241,7 +305,7 @@ public sealed partial class InstanceSessionPoe2
         double upTo = clock.Elapsed(now) + (s.HitQueued ? QueuedHitLeadSeconds * clock.Rate : 0);
         if (upTo >= swing.Lasts) TraceSweepMissed(i, s, swing, now);
         var present = ActionCell(i, s.SwingFrom, s.SwingSequence, now + (s.HitQueued ? QueuedHitLeadSeconds : 0));
-        s.ClockContact = s.Follower!.Next(SweepTimes(i, swing with { From = s.SwingFrom }, cell, MonsterReach(i) + DodgeSlack, present), upTo)
+        s.ClockContact = s.Follower!.Next(SweepTimes(i, Renewed(i, swing with { From = s.SwingFrom }, upTo, present), cell, MonsterReach(i) + DodgeSlack, present), upTo)
             ?? double.PositiveInfinity;
     }
 
@@ -271,14 +335,15 @@ public sealed partial class InstanceSessionPoe2
         {
             if (target(t) is not { } cell) return [];
             double upTo = elapsed + lead * swing.Rate;
-            double? contact = follower.Next([.. SweepTimes(i, swing, cell, reach, ActionCell(i, swing.From, swing.Sequence, t + lead)).Select(c => c is double x ? Math.Min(x, swing.Lasts) : c)], upTo);
+            var present = ClipFaces && ClipMoveOf(i, swing.Sequence) is { } run ? run.Move.Cell : ActionCell(i, swing.From, swing.Sequence, t + lead);
+            double? contact = follower.Next([.. SweepTimes(i, Renewed(i, swing, upTo, present), cell, reach, present).Select(c => c is double x ? Math.Min(x, swing.Lasts) : c)], upTo);
             double wait = contact is double due ? (due - upTo) / swing.Rate : double.PositiveInfinity;
             if (wait <= 1e-6)
             {
                 double share = follower.Strike(swing);
                 struck = true;
                 if (swing.Shares is not null) Look(t, elapsed);
-                return strike(t, t + lead + Math.Min(wait, 0), share);
+                return OfSweep(i, swing, follower.Last, swing.Rate, () => strike(t, t + lead + Math.Min(wait, 0), share));
             }
             if (upTo >= swing.Lasts)
             {

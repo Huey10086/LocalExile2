@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         double perSecond = perMinute / 60 * SkillDotFactor(AttackOffence(use.SkillId, now), Poe2DamageType.Physical, spell: false, projectile: false,
             area: use.Has(set, "is_area_damage"), more: BleedingOnBloodGround());
         return AddGround(new GroundSpecPoe2(BloodGround, use.Value(set, "ground_blood_art_variation"), (cell.X, cell.Y), SetRadius(use, set),
-            use.Value(set, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [(Poe2DamageType.Physical, perSecond)], Key: key, Limit: int.MaxValue), now);
+            use.Value(set, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [(Poe2DamageType.Physical, perSecond)], Key: key, Limit: int.MaxValue) { Grows = GroundGrowth(use.Modifiers, 0, 0) }, now);
     }
 
     private int BleedingOnBloodGround()
@@ -88,7 +88,7 @@ public sealed partial class InstanceSessionPoe2
             _satiated = Math.Min(MostSatiated, _satiated + 1);
             _satiatedUntil = now + seconds;
             sent.AddRange(ApplyBuff(PlayerId, SatiatedBuff, seconds, now, stacks: _satiated, real: true));
-            sent.AddRange(GiveSpiritStats(SatiatedBuff, now, ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2Build.Stat(17448), SatiatedPhysicalPercent * _satiated), ("maximum_life_+%", 0x77, SatiatedLifePercent * _satiated)));
+            sent.AddRange(GiveSpiritStats(SatiatedBuff, now, ("non_skill_base_all_damage_%_to_gain_as_physical", 17449u, SatiatedPhysicalPercent * _satiated), ("maximum_life_+%", 0x77, SatiatedLifePercent * _satiated)));
             // "You have Onslaught while at maximum Satiated": for as long as they last.
             if (_satiated == MostSatiated && BagStat("gain_onslaught_while_at_maximum_stacks_of_satiated") != 0) sent.AddRange(GrantOnslaught(SatiatedSeconds, now));
         }

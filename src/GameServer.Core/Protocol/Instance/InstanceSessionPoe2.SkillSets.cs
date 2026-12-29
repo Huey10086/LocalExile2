@@ -27,23 +27,19 @@ public sealed partial class InstanceSessionPoe2
     {
         // A use of an ammunition's record names its set (InstanceSessionPoe2.AmmunitionSets.cs).
         byte? wanted = PerSet && _namedSet is { } named && named < WeaponSetCount && IsAmmunition(skillId) ? named
-            : SkillSetSwap && Poe2Build.Is100 ? SetForSkill(skillId) : null;
+            : SkillSetSwap ? SetForSkill(skillId) : null;
         return wanted == _weaponSet ? null : wanted;
     }
 
-    /// <summary>How long after the action's end by this clock a use may swap: the client ends the action by its own clock, a frame or so
-    /// apart (ours).</summary>
-    public const double SwapAfterAction = 0.05;
-
     // The client swaps by itself only when it plays no action (0x142216f30), and complains when it is told to during one and then ends it
     // ("Actor::OnCurrentWeaponSetChanged( {} ) called while performing an action; this may indicate desync", 0x142217430; live 2026-12-26).
-    // So a use that swaps does not cut the action in progress as another use may, but waits for its end. A stance or a channel has no end
-    // of its own: there it is as before.
+    // So a use that swaps does not cut the action in progress as another use may, but waits for its end, and goes into the first frame of the
+    // client's that begins after it (InstanceSessionPoe2.ClientFrames.cs). A stance or a channel has no end of its own: there it is as before.
     private double? SwapFreeAt(uint skillId) =>
         _playerAction is { } a && double.IsFinite(a.End) && GemOf(a.SkillId)?.Gem.Effect.Is("Channel") != true && SetWanted(skillId) is not null
-            ? a.End + SwapAfterAction : null;
+            ? a.End : null;
 
-    private bool SwapWaits(uint skillId, double now) => SwapFreeAt(skillId) is { } free && now < free;
+    private bool SwapWaits(uint skillId) => SwapFreeAt(skillId) is { } free && FrameBegins() < free;
 
     // A use with the swap before it. One the server refuses (no mana) sends nothing, and so does its swap: the old set is taken again.
     private IReadOnlyList<byte[]> UseWithItsSet(ReadOnlySpan<byte> message, uint skillId, double now)
@@ -72,7 +68,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The set whose hands a gem skill's record has, when it is not the set in hand (ammunition has records of its own, AmmunitionSets.cs).
     private byte? SetOfRecord(uint skillId) =>
-        SkillSetSwap && Poe2Build.Is100 && SetForSkill(skillId) is { } set && set != _weaponSet && !(PerSet && IsAmmunition(skillId)) ? set : null;
+        SkillSetSwap && SetForSkill(skillId) is { } set && set != _weaponSet && !(PerSet && IsAmmunition(skillId)) ? set : null;
 
     // The saved boxes come after the gems: the records of the skills they keep from the set in hand are made again.
     private void RecordsWithTheirSets()
@@ -152,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The hands of the set in hand, from what they hold.
     private InstanceGemsPoe2.Hand HandNow() =>
-        HandOf([.. Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable, _weaponSet, OffHand?.Wieldable ?? 0).Select(WithPlainSpeed)]);
+        HandOf([.. Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable, _weaponSet, OffHand?.Wieldable ?? 0, TalismanForm, _level).Select(WithPlainSpeed)]);
 
     // The weapon set a gem's skill is used with; null for another skill, a persistent one (its boxes are its switch), or when no set takes it.
     private byte? SetForSkill(uint skillId)
@@ -165,9 +161,9 @@ public sealed partial class InstanceSessionPoe2
         return null;
     }
 
-    private bool HandsTake(Poe2Gems.Gem gem, byte set) =>
-        AttacksPoe2.WeaponAllows(gem, WornType(Poe2Equipment.MainRow(set))?.Wieldable ?? 0)
-        || WornType(Poe2Equipment.OffRow(set)) is { } off && AttacksPoe2.WeaponAllows(gem, off.Wieldable ?? 0);
+    private bool HandsTake(Poe2Gems.Gem gem, byte set) => TalismanTakes(gem, set)
+        && (AttacksPoe2.WeaponAllows(gem, WornType(Poe2Equipment.MainRow(set))?.Wieldable ?? 0)
+        || WornType(Poe2Equipment.OffRow(set)) is { } off && AttacksPoe2.WeaponAllows(gem, off.Wieldable ?? 0));
 
     // What lets the hands of now use a skill for other weapons (AttackRefused).
     private bool HandsTakeAnyway(Poe2Gems.Gem gem) => HollowPalm && HollowPalmPoe2.Fits(gem)

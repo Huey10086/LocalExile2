@@ -104,6 +104,12 @@ partial class Program
         (Poe2BossesLate.MapBossLifePercent != 0 || Poe2BossesLate.MapBossDamagePercent != 0) && Poe2LateBosses.Value.TryGetValue(m.VarietyId, out var boss)
             ? Poe2BossesLate.Placed(m, boss, area) : m;
 
+    /// <summary>The area's monsters at its level, one with a level of its own (<see cref="Poe2Bosses.RecordedLevel"/>) at that.</summary>
+    internal static IReadOnlyList<Poe2Monster> Poe2AtTheirLevels(IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyDictionary<string, Poe2Monsters.Variety> varieties,
+        byte level, IReadOnlyList<Poe2Monsters.LevelStats> levels, List<string> notes) =>
+        [.. objects.GroupBy(o => Poe2Bosses.RecordedLevel(o.Type, level)).OrderBy(g => g.Key != level)
+            .SelectMany(g => Poe2Monsters.InArea([.. g], varieties, g.Key, levels, notes))];
+
     /// <summary>The monsters with the bosses' skill records (every skill of bosses.json, ids 0x102 on) and, at the end,
     /// their scripts' adds and second stages, dormant, at the boss's cell.</summary>
     internal static IReadOnlyList<Poe2Monster> Poe2BossMonsters(string remote, string area, IReadOnlyList<Poe2Monster> monsters, byte level, Random random)
@@ -127,8 +133,9 @@ partial class Program
             var skills = Poe2Bosses.SkillsFor(boss, m.Level, m.Attack);
             // The Red Vale's Rust Kings wait for the last obelisk (InstanceSessionPoe2.QuestObjects.cs): one of them fights,
             // so their adds are there once.
-            bool called = string.Equals(boss.Id, Poe2QuestObjects.RustKing, StringComparison.OrdinalIgnoreCase);
-            bool again = called && result.Any(r => string.Equals(r.VarietyId, boss.Id, StringComparison.OrdinalIgnoreCase));
+            bool called = string.Equals(boss.Id, Poe2QuestObjects.RustKing, StringComparison.OrdinalIgnoreCase)
+                || Poe2RitualAltars.Enabled && area == "G1_12" && boss.Id == Act1BossScripts.KingInTheMists;   // he comes out of the last altar's ritual
+            bool again = called && boss.Id != Act1BossScripts.KingInTheMists && result.Any(r => string.Equals(r.VarietyId, boss.Id, StringComparison.OrdinalIgnoreCase));
             result.Add((skills.Count == 0 ? m : m with { Object = m.Object with { Skills = skills } }) with { Dormant = m.Dormant || called });
             if (again) continue;
             var script = InstanceSessionPoe2.BossScripts.Find(boss.Id) ?? BossScriptPoe2.FromData(boss);
@@ -137,7 +144,7 @@ partial class Program
                 {
                     var notes = new List<string>();
                     var made = Poe2Monsters.InArea([new(variety, null, null, m.Object.GridX, m.Object.GridY, 0)], Poe2Varieties.Value,
-                        m.Level, Poe2MonsterLevels.Value, notes).FirstOrDefault();
+                        level, Poe2MonsterLevels.Value, notes).FirstOrDefault();
                     foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {area}: boss add {note}");
                     if (made is null) { Console.WriteLine($"[gateway] {remote} {area}: {variety} not in {Poe2Monsters.DefaultPath}: {boss.Name} cannot summon it"); break; }
                     if (unique && Poe2MonsterMods.Value.Affixes.Count > 0)

@@ -60,14 +60,14 @@ public sealed class WeaponSkillBarPoe2Tests
     // Where the hands' skill is without the player choosing it: the left button; on client 1.0.1 the first bar's keys, the right
     // button and the gamepad's RT and X, of which a saved bar of the keyboard gets the gamepad's (DefaultSkillBar).
     const ulong Pad = 1ul << 14 | 1ul << 17;
-    static readonly ulong OnPad = Poe2Build.Is101 ? Pad : 0, HandKeys = Poe2Build.Is101 ? 1ul << 2 | Pad : 1;
+    static readonly ulong OnPad = Pad, HandKeys = 1ul << 2 | Pad;
 
     // A saved bar: the keyboard's entries, and on 1.0.1 the gamepad's with the hands' skill, the pad's own actions and the interact button.
-    static int[] Bar(uint hands, params uint[] keyboard) => [.. keyboard.Select(k => (int)k), .. !Poe2Build.Is101 ? [] : new[]
+    static int[] Bar(uint hands, params uint[] keyboard) => [.. keyboard.Select(k => (int)k), .. new[]
         { (int)(14u << 24 | hands), (int)(17u << 24 | hands), 0x13fd0004, 0x15fd0002, 0x16fd0005, 0x17fd0003, 0x18fd0006, 0x3f000007 }];
 
     // The bar of a character that had none.
-    static int[] FirstBar(uint hands) => Poe2Build.Is101 ? Bar(hands, 0xff0000u | InstanceSessionPoe2.MoveActionId, 2u << 24 | hands) : [(int)hands];
+    static int[] FirstBar(uint hands) => Bar(hands, 0xff0000u | InstanceSessionPoe2.MoveActionId, 2u << 24 | hands);
 
     public static TheoryData<byte> Classes => [.. Enumerable.Range(0, 12).Select(i => (byte)i)];
 

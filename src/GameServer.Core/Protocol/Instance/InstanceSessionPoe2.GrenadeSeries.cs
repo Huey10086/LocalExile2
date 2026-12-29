@@ -28,18 +28,18 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The same for a crossbow's bolts: env <c>Game_POE2_BOLT_SERIES</c>, on unless "0".</summary>
     public static bool BoltSeries { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOLT_SERIES") != "0";
 
-    private static bool InSeries(Poe2Gems.Effect effect) => Poe2Build.Is100 && (effect.Is("Grenade") ? GrenadeSeries : BoltSeries && effect.Is("CrossbowSkill"));
+    private static bool InSeries(Poe2Gems.Effect effect) => effect.Is("Grenade") ? GrenadeSeries : BoltSeries && effect.Is("CrossbowSkill");
 
     private const string SeriesFlag = "projectiles_crossbow_barrage", SeriesShare = "crossbow_barrage_attack_time_ratio_%",
         SeriesCooldown = "crossbow_barrage_uses_manual_cooldown_each_time",
         SeriesAngle = "subsequent_barraging_projectile_random_angle_based_on_distance_to_target_location_%";
 
     /// <summary>The client's keys of the stats (Stats rows + 1).</summary>
-    internal static uint SeriesFlagKey => Poe2Build.Stat(0x459e);
-    internal static uint SeriesShareKey => Poe2Build.Stat(0x45a6);
-    internal static uint SeriesCooldownKey => Poe2Build.Stat(0x6fe6);
-    internal static uint SeriesAngleKey => Poe2Build.Stat(0x747e);
-    internal static uint SeriesMostKey => Poe2Build.Stat(0x5000);
+    internal static uint SeriesFlagKey => 0x459fu;
+    internal static uint SeriesShareKey => 0x45a7u;
+    internal static uint SeriesCooldownKey => 0x6feau;
+    internal static uint SeriesAngleKey => 0x7487u;
+    internal static uint SeriesMostKey => 0x5002u;
 
     /// <summary>What a grenade's or a bolt's record has of it.</summary>
     internal static IReadOnlyList<(uint Key, int Value)> SeriesStats(Poe2Gems.Gem gem, SkillCooldownPoe2 cooldown)

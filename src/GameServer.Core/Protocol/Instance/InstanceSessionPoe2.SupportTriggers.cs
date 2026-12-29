@@ -54,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
     private bool HoldsCasterWeapon() => MainHandBase?.ClassName is "Wand" or "Sceptre" or "Staff";
 
     // One triggered skill, ready to hit: the same three questions whether it is an attack or a spell.
-    private sealed class TriggeredSkill
+    internal sealed class TriggeredSkill
     {
         public required Poe2Gems.Gem Gem { get; init; }
         public required uint SkillId { get; init; }
@@ -121,39 +121,76 @@ public sealed partial class InstanceSessionPoe2
     // ---- fragments ----
 
     // A fragment on the ground until it detonates; the ice ones are what Freezing Salvo looks for.
-    private sealed record Piece(string Effect, (int X, int Y) Cell, bool Ice, TriggeredSkill Skill, bool Each, double Down);
+    internal sealed record Piece(string Effect, (int X, int Y) Cell, bool Ice, TriggeredSkill Skill, bool Each, double Down, double Wider = 1);
 
-    private readonly List<Piece> _pieces = [];
+    internal readonly List<Piece> _pieces = [];
 
     /// <summary>The fragments of the supports' skills that wait to detonate.</summary>
     public IReadOnlyList<(string Effect, int X, int Y)> FragmentsWaiting { get { lock (_lock) return [.. _pieces.Select(p => (p.Effect, p.Cell.X, p.Cell.Y))]; } }
+
+    // How far a fragment flies (cells): evenly between its skill's two distances. Scattered Fragments (client 0x141ed3bdf to 0x141ed3dca, build
+    // 27643583): its own two in their place where they are not 0, and with skill_fragments_use_normal_distribution the least one and a normal
+    // distribution of mean sqrt(0.5 x span^2) and deviation span / 3, with no bound.
+    internal static double FragmentFlies(SkillModifiers m, int least, int most, Random random)
+    {
+        if (m.Stat("skill_fragment_min_firing_distance_override") is not 0 and var nearest) least = nearest;
+        if (m.Stat("skill_fragment_max_firing_distance_override") is not 0 and var farthest) most = farthest;
+        int span = Math.Max(0, most - least);
+        if (m.Stat("skill_fragments_use_normal_distribution") == 0) return least + random.NextDouble() * span;
+        double normal = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(Math.Tau * random.NextDouble());
+        return least + Math.Sqrt(0.5 * span * span) + normal * span / 3;
+    }
 
     // KeywordPopups Fragment: they fly a short way, lie there and detonate; of those fired together one alone can damage an
     // enemy, unless the skill says projectiles_can_shotgun. `cone`: the direction and half angle they fly in.
     private void ScatterFragments(TriggeredSkill s, (int X, int Y) from, int count, double now, (double Facing, double Half)? cone = null)
     {
-        var (least, most) = FragmentRange(s.Modifiers, s.Stat("skill_fragment_min_firing_distance"), s.Stat("skill_fragment_max_firing_distance"));
         double wait = FuseMs(s.Modifiers, s.Stat("base_skill_detonation_time"),
             Poe2PassiveStats.Enabled ? S(PassiveStatBag(), "fragment_skill_detonation_time_+%") : 0) / 1000.0;
+        count = FragmentsFired(s.Gem, count, now);
+        double wider = FragmentWider(s.Gem, s.Modifiers, wait);
         var pieces = new List<Piece>();
         bool each = s.Gem.Effect.Sets?.Any(x => x.Flags.Contains("projectiles_can_shotgun")) == true;
-        foreach (var flight in FragmentFlights(s.Gem.Effect.Id, s.Sequence, s.Stat("active_skill_projectile_speed_+%_final"),
-            s.Modifiers, from, count, least, most, TriggerRandom, now, cone))
-            pieces.Add(new(s.Gem.Effect.Id, flight.Cell, s.Gem.Is("IceFragment"), s, each, flight.Down));
+        var shown = cone is null ? ShowFragments(s.SkillId, s.Gem, s.Modifiers, s.Stat, from, count, s.Radius - AreaSlack, now) : null;
+        if (shown is not null) pieces.AddRange(shown.Select(p => new Piece(s.Gem.Effect.Id, p.Cell, s.Gem.Is("IceFragment"), s, each, now, wider)));
+        else foreach (var flight in FragmentFlights(s.Gem.Effect.Id, s.Sequence, s.Stat("active_skill_projectile_speed_+%_final"), s.Modifiers, from, count,
+            s.Stat("skill_fragment_min_firing_distance"), s.Stat("skill_fragment_max_firing_distance"), TriggerRandom, now, cone))
+            pieces.Add(new(s.Gem.Effect.Id, flight.Cell, s.Gem.Is("IceFragment"), s, each, flight.Down, wider));
         _pieces.AddRange(pieces);
         if (s.Stat("active_skill_global_maximum_fragments_limit") is > 0 and var limit)
             while (_pieces.Count(p => p.Effect == s.Gem.Effect.Id) > limit) _pieces.Remove(_pieces.First(p => p.Effect == s.Gem.Effect.Id));
-        Schedule(now + wait, t => Land(s, [.. pieces.Where(_pieces.Remove).Select(p => p.Cell)], each, t));
+        if (shown is not null)
+        {
+            HashSet<int> first = [], second = [];     // whom one of those fired together has damaged
+            for (int k = 0; k < pieces.Count; k++)
+            {
+                var piece = pieces[k];
+                Schedule(now + wait + shown[k].Late, t =>
+                {
+                    if (!_pieces.Remove(piece)) return [];
+                    if (DetonateAgain(s.Gem, [piece.Cell]) is { Count: > 0 } again) Schedule(t + SecondBlastSeconds, u => Land(s, again, each, u, wider, second));
+                    return Land(s, [piece.Cell], each, t, wider, first);
+                });
+            }
+            return;
+        }
+        Schedule(now + wait, t =>
+        {
+            List<(int X, int Y)> cells = [.. pieces.Where(_pieces.Remove).Select(p => p.Cell)];
+            if (DetonateAgain(s.Gem, cells) is { Count: > 0 } again) Schedule(t + SecondBlastSeconds, u => Land(s, again, each, u, wider));
+            return Land(s, cells, each, t, wider);
+        });
     }
 
     // Projectiles that come down at once, or fragments that detonate together.
-    private IEnumerable<byte[]> Land(TriggeredSkill s, IReadOnlyList<(int X, int Y)> cells, bool each, double now)
+    private IEnumerable<byte[]> Land(TriggeredSkill s, IReadOnlyList<(int X, int Y)> cells, bool each, double now, double wider = 1, HashSet<int>? struck = null)
     {
+        double radius = wider == 1 ? s.Radius : (s.Radius - AreaSlack) * wider + AreaSlack;
         for (int k = 0; k < _monsters.Count; k++)
             foreach (var cell in cells)
             {
                 if (!MonsterAlive(k)) break;
-                if (!InArea(k, cell, s.Radius, now)) continue;
+                if (!InArea(k, cell, radius, now) || !each && struck?.Add(k) == false) continue;
                 foreach (var m in s.Hit(k, cell, now)) yield return m;
                 if (!each) break;
             }
@@ -162,6 +199,7 @@ public sealed partial class InstanceSessionPoe2
     // ---- after a hit ----
 
     private readonly Dictionary<uint, double> _bladeOnHitReady = [];
+    private readonly Dictionary<int, double> _implodedAt = [];
 
     // `m`: the modifiers of the skill that hit, a triggered one's its own.
     private IEnumerable<byte[]> TriggersAfterHit(uint skillId, SkillModifiers m, int i, BeforeHit was, bool critical, double now)
@@ -181,9 +219,11 @@ public sealed partial class InstanceSessionPoe2
             if (was.Blinded && m.Stat("apply_coated_in_sand_on_killing_a_blinded_enemy") != 0)
                 foreach (var msg in ApplyBuff(PlayerId, SandIngrained, double.PositiveInfinity, now, skillId)) yield return msg;
         }
-        if (was.Broken && m.Stat("consume_enemy_fully_broken_armour_to_trigger_armour_implosion") != 0
+        // One broken armour, one implosion: another hit of the same blow (a strike's shockwave) may have used it up since.
+        if (was.Broken && _implodedAt.GetValueOrDefault(i, -1) != now && m.Stat("consume_enemy_fully_broken_armour_to_trigger_armour_implosion") != 0
             && Ready(skillId, _gemTable.Triggered("TriggeredArmourImplosionPlayer"), at, now) is { } implosion)
         {
+            _implodedAt[i] = now;
             if (!killed) foreach (var msg in ConsumeBrokenArmour(i, now)) yield return msg;
             foreach (var msg in ShowTriggered(skillId, implosion.Gem, at)) yield return msg;
             foreach (var msg in TriggeredArea(implosion, at, now)) yield return msg;
@@ -218,7 +258,7 @@ public sealed partial class InstanceSessionPoe2
 
     private const string BloodSoaked = "coated_in_blood", SandIngrained = "coated_in_sand";
 
-    private static readonly (string Support, string Effect)[] ImpalingBlades =
+    internal static readonly (string Support, string Effect)[] ImpalingBlades =
     [
         ("SupportImpalingBladePlayer", "TriggeredImpalingBladePlayer"), ("SupportImpalingBladePlayerTwo", "TriggeredImpalingBladePlayerTwo"),
         ("SupportImpalingBladePlayerThree", "TriggeredImpalingBladePlayerThree"),
@@ -317,7 +357,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var at = MonsterCell(i, now);
             sent.AddRange(AddGround(new("ChilledGround", 0, at, AreaCells(m.Stat("chilling_ice_freezing_area_base_radius")) * m.RadiusMultiplier,
-                chills / 1000.0 * m.DurationMultiplier, Hostile: false, Dot: [], Key: $"frost nexus:{skillId}"), now));
+                chills / 1000.0 * GroundDuration(m), Hostile: false, Dot: [], Key: $"frost nexus:{skillId}") { Grows = GroundGrowth(m, 0, 0) }, now));
         }
         if (electrocuted && m.Stat("support_electrocute_lineage_triggers_explosion") != 0) _voltaicDeath[i] = skillId;
         if (electrocuted && m.Stat("grounding_rod_create_rod_on_electrocuting_enemy") != 0) sent.AddRange(PutGroundingRod(skillId, i, now));
@@ -341,7 +381,7 @@ public sealed partial class InstanceSessionPoe2
         if (Next(from, struck) is not (>= 0 and var target)
             || Ready(skillId, Matching(m, "TriggeredDeadlyCurrentAttackPlayer", "TriggeredDeadlyCurrentPlayer"), from, now) is not { } current || !Take(current, now)) return [];
         var sent = ShowTriggered(skillId, current.Gem, from).ToList();
-        for (int left = current.Modifiers.CannotChain ? 0 : current.Stat("number_of_chains") + current.Modifiers.Chains; target >= 0; left--)
+        for (int left = current.Modifiers.CannotChain ? 0 : ProjectileContinuationPoe2.BeamChains(current.Modifiers, current.Stat("number_of_chains")); target >= 0; left--)
         {
             var at = MonsterCell(target, now);
             struck.Add(target);
@@ -353,14 +393,14 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Static Shocks ----
 
-    private sealed class StaticShock(TriggeredSkill skill, int monster, double until)
+    internal sealed class StaticShock(TriggeredSkill skill, int monster, double until)
     {
         public TriggeredSkill Skill => skill;
         public int Monster => monster;
         public double Until = until;
     }
 
-    private readonly List<StaticShock> _staticShocks = [];
+    internal readonly List<StaticShock> _staticShocks = [];
 
     /// <summary>The monsters with a Static Shock on them.</summary>
     public IReadOnlyList<int> StaticShocksOn { get { lock (_lock) return [.. _staticShocks.Select(s => s.Monster)]; } }

@@ -21,6 +21,8 @@ public sealed partial class InstanceSessionPoe2
         // ones the use has), at this place of its range (0 to 1).
         public Func<int, int, Dictionary<string, int>?, DamagePoe2, double, DamagePoe2>? Growth { get; init; }
 
+        /// <summary>The Toxic Residue on its projectile: more poison effect, percent; null: none (InstanceSessionPoe2.ToxicResidue.cs).</summary>
+        public int? Coat { get; init; }
         // The use of a projectile that has passed a Flame Wall (InstanceSessionPoe2.FlameWallShots.cs).
         public Func<FlameWallAddedPoe2, AttackUse>? Walled { get; init; }
 
@@ -61,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
         // How far the player moves during it, for Momentum (InstanceSessionPoe2.MovedDistance.cs).
         public UseWay? Way { get; init; }
 
-        // Its plants are Overgrown (Lifesprig, InstanceSessionPoe2.Coatings.cs).
+        // Its plants are Overgrown (Lifesprig, InstanceSessionPoe2.Coatings.cs), or the totem that uses it is (InstanceSessionPoe2.TotemNodes.cs).
         public bool Overgrown { get; init; }
 
         // Its damage is a splash's under Divine Strikes: all of it lightning.
@@ -153,6 +155,7 @@ public sealed partial class InstanceSessionPoe2
 
         // Whether it consumed a Frenzy Charge (InstanceSessionPoe2.AttackForms.cs).
         public bool Frenzied { get; init; }
+        public bool Electric { get; init; }     // of an Oil Barrage that a Power Charge empowers
         public int AfterParry { get; init; }   // the increase a parry left for it
         public bool Boosted { get; init; }   // an Ancestral Boost is on it
         public bool AnyBoost { get; init; }  // that or another boost: "Boosted skills are considered Empowered" (KeywordPopups Boosted)
@@ -162,13 +165,15 @@ public sealed partial class InstanceSessionPoe2
         public bool Ambushing { get; init; }   // InstanceSessionPoe2.Stealth.cs
         public bool Bursts { get; init; }   // Viper Strike empowered it
         public bool Dashes { get; init; }   // the strike dashes to its target
+        public (int X, int Y)? DashedFrom { get; init; }   // where it began, when the way it goes makes it deal more (WithDistance)
         public bool Divine { get; init; }    // it consumed a Fragment of Divinity
 
         // The boost a weapon's implicit gave this Strike (InstanceSessionPoe2.BaseImplicits.cs).
         public StrikeBoost Boost { get; init; }
-        public bool Spirits { get; init; }   // it is Ancestrally Boosted by something else (a unique, Ancestral Call)
+        public bool Spirits { get; init; }   // it is Ancestrally Boosted by something else (a unique, Ancestral Call, the boost of the next attack)
         public bool Ancestral => Spirits || Boost == StrikeBoost.Ancestral;
-        public int Echoes { get; init; }   // how many clones echo it (StanceEchoes)
+        public int Echoes { get; init; }   // how many clones echo it (StanceEchoes, TakeEchoes)
+        public double EchoMore { get; init; } = 1;   // what Echoing Strikes makes of their damage
         public int ComboSpent { get; init; }   // the Combo it consumed
 
         // Whether it consumed Heat (InstanceSessionPoe2.Bolts.cs), and the Power Charges it consumed (InstanceSessionPoe2.ComboStrikes.cs).
@@ -176,6 +181,8 @@ public sealed partial class InstanceSessionPoe2
 
         // Stats of the moment that every one of its sets has beside its own (an ignited anvil's extra fire).
         public IReadOnlyDictionary<string, int>? Added { get; init; }
+
+        public bool Bleeds { get; init; }   // its hits inflict Bleeding, by the state it was used in
 
         // Whether its channel was let go with Perfect Timing (InstanceSessionPoe2.PerfectTiming.cs).
         public bool Perfect { get; init; }
@@ -337,10 +344,11 @@ public sealed partial class InstanceSessionPoe2
     {
         var rolled = DamagePoe2.Types.Where(t => types[t] >= 0.5).Select(t => (SpellType(t), (int)Math.Round(types[t]))).ToList();
         // "The final bolt of Crossbow Attacks inflicts Bleeding on Hit".
-        bool bleeds = use.FinalBolt && Poe2PassiveStats.Enabled && S(PassiveStatBag(), "crossbow_final_bolt_inflicts_bleed") != 0;
-        bool Has(string f) => use.Has(set, f) || use.Blade?.Flag(f) == true || bleeds && f == "global_bleed_on_hit" || ignites && f == "always_ignite";
+        bool bleeds = use.Bleeds || use.FinalBolt && Poe2PassiveStats.Enabled && S(PassiveStatBag(), "crossbow_final_bolt_inflicts_bleed") != 0;
+        bool Has(string f) => use.Has(set, f) || use.Blade?.Flag(f) == true || bleeds && f == "global_bleed_on_hit" || ignites && f == "always_ignite"
+            || f == "cannot_poison" && use.Value(0, ProjectileContinuationPoe2.PoisonedChainsStat) != 0;   // Cobra Lash: "Cannot otherwise inflict Poison"
         _hitOfWeapon = ofWeapon;
-        try { return ApplyHitAilments(use.SkillId, s => AilmentStat(use, set, s), Has, use.Modifiers, i, rolled, now, attack: true); }
+        try { return WithCoat(use.Coat, () => ApplyHitAilments(use.SkillId, s => AilmentStat(use, set, s), Has, use.Modifiers, i, rolled, now, attack: true)); }
         finally { _hitOfWeapon = false; }
     }
 
@@ -368,7 +376,7 @@ public sealed partial class InstanceSessionPoe2
         var player = CombatStatsLocked(now);
         // "All Damage from Hits Contributes to Poison Magnitude" (0x142707290), "Fire Damage also Contributes to Bleeding Magnitude" (0x14281de60).
         double venom = S(player, "all_damage_can_poison") != 0 ? all : physical + chaos, wound = bleeds + (S(player, "fire_damage_can_inflict_bleeding") != 0 ? fire : 0)
-            + (S(player, "cold_damage_can_inflict_bleeding") != 0 ? cold : 0);   // 0x14281de20
+            + (S(player, "cold_damage_can_inflict_bleeding") != 0 || flag("cold_damage_can_inflict_bleeding") ? cold : 0);   // 0x14281de20
         if (venom + wound <= 0) return sent;
         // The modifiers hold the player's own chances already (Poe2PassiveStats.SkillStats, folded in by GemModifiers and
         // ModifiersOf): they are read here only when that did not happen, so they never count twice.
@@ -377,6 +385,7 @@ public sealed partial class InstanceSessionPoe2
         double Applied(AilmentPoe2 a) => Math.Max(0, 1 + Poe2HitStats.AilmentIncrease(a, increase, mods.SkillTypes.Contains("Projectile")) / 100.0);
         // "Ambushing Hits inflict Poison": as global_poison_on_hit does (0x1427f0c80).
         Func<string, bool> poison = _hitBy is null && Ambushes(skillId) && BagStat("poison_on_ambushing_hit") != 0 ? f => f == "global_poison_on_hit" || flag(f) : flag;
+        if (_coat is not null) poison = f => f == "global_poison_on_hit" || flag(f);
         var more = AdmixtureOn(mods, i, now);
         venom *= more.Poison;
         wound *= more.Bleed;
@@ -385,7 +394,7 @@ public sealed partial class InstanceSessionPoe2
             if (Rolled(poisons / 100))
             {
                 sent.AddRange(AddPoison(skillId, stat, flag, mods, i, venom, null, now, critical: attack ? LastAttackCritical : LastSpellCritical,
-                    necrotic: _hitOfWeapon && StrikingHandLocal("local_hits_with_this_weapon_ignore_poison_limit") != 0));
+                    necrotic: _serpentHits || _hitOfWeapon && StrikingHandLocal("local_hits_with_this_weapon_ignore_poison_limit") != 0));
                 sent.AddRange(ConquerorsOnPoison(i, skillId, now));
                 if (Poe2PassiveStats.Enabled && S(player, "blind_on_poison_inflicted") != 0) sent.AddRange(BlindMonster(i, now, skillId));   // "Blind Targets when you Poison them"
             }
@@ -443,7 +452,9 @@ public sealed partial class InstanceSessionPoe2
             * OwnDamagingMore(stat) * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison, Poe2HitStats.EffectIncrease(AilmentPoe2.Poison, increase, critical) + (target < 0 ? 0 : PoisonPerImpale(target, now))
                 // In the one sum (0x142788eb0).
                 + (_hitBy is null && BagStat("poison_effect_+%_per_shade_you_have") is not 0 and var perShade ? perShade * StandingShades().Count() : 0));
-        double until = now + (seconds ?? Poe2AilmentConstants.PoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison, Poe2HitStats.DurationIncrease(AilmentPoe2.Poison, increase, WieldedClass() == 6) + (target < 0 ? 0 : PoisonDurationNow(target, now)))
+        if (_coat is int coat && !gas) perSecond *= 1 + coat / 100.0;
+        double until = now + (seconds ?? Poe2AilmentConstants.PoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison, Poe2HitStats.DurationIncrease(AilmentPoe2.Poison, increase, WieldedClass() == 6) + (target < 0 ? 0 : PoisonDurationNow(target, now))
+                + (QualityGifts ? stat("base_poison_duration_+%") : 0))
             * PoisonDurationMore(now);
         int limit = gas ? 1 : flag("poisons_you_inflict_can_stack_infintely") ? 50 : (1 + Math.Max(0, mods.AdditionalPoisonStacks + (mods.PlayerStats.ContainsKey("number_of_additional_poison_stacks") ? 0 : S(CombatStatsLocked(now), "number_of_additional_poison_stacks"))
             + (MainHandUsable && OffHandWeapon is { Weapon: not null } ? stat("number_of_additional_poison_stacks_while_dual_wielding") : 0))) * PoisonLimitFactor(now);
@@ -479,12 +490,26 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- the gem's further stat sets ----
 
-    private double SetRadius(AttackUse use, int set)
+    /// <summary>Whether a further stat set's own active_skill_area_of_effect_+%_final counts for its radius, as the second quality of Blade Plunge,
+    /// Boneshatter and Glacial Cascade gives it (Game_POE2_SET_AREA). The main set's is in the modifiers.</summary>
+    public static bool SetsOwnArea { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SET_AREA") != "0";
+
+    private static double SetArea(AttackUse use, int set) =>
+        SetsOwnArea && set > 0 ? Math.Max(0, 1 + (use.Own(set, "active_skill_area_of_effect_+%_final") ?? 0) / 100.0) : 1;
+
+    private double SetRadius(AttackUse use, int set, int added = 0)
     {
         const string Radius = "active_skill_base_area_of_effect_radius", Secondary = "active_skill_base_secondary_area_of_effect_radius";
-        int units = use.Value(set, use.Own(set, Radius) is null && use.Own(set, Secondary) is not null ? Secondary : Radius);
-        return Math.Max(StrikeRadius, AreaCells(SkillModifiers.Radius(units, use.Modifiers.RadiusMultiplierWith(Math.Max(0, 1 + use.AreaMore / 100.0), DiskArea(use, set)))));
+        int units = added + use.Value(set, use.Own(set, Radius) is null && use.Own(set, Secondary) is not null ? Secondary : Radius);
+        return Math.Max(StrikeRadius, AreaCells(SkillModifiers.Radius(units, use.Modifiers.RadiusMultiplierWith(Math.Max(0, 1 + use.AreaMore / 100.0) * SetArea(use, set), DiskArea(use, set)))));
     }
+
+    /// <summary>Whether a bolt that went through enemies still explodes at the wall (<c>Game_POE2_WALL_BURSTS=0</c>: only one that met
+    /// nobody).</summary>
+    public static bool WallBursts { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WALL_BURSTS") != "0";
+
+    private static bool BurstsAtWalls(AttackUse use) =>
+        Enumerable.Range(1, Math.Max(0, use.Count - 1)).Any(k => AttackFollowUpsPoe2.Of(use.Id(k)) is { Terrain: true });
 
     // The sets that follow a hit of `use` at `point` (on `struck`, when a monster was; along `way`, a projectile's).
     private IEnumerable<byte[]> AttackFollowUps(AttackUse use, (int X, int Y) point, int? struck, (double X, double Y) way, double now, GroundRod? rod = null)
@@ -496,6 +521,7 @@ public sealed partial class InstanceSessionPoe2
             int set = k;
             if (use.OwnFlag(set, AttackFollowUpsPoe2.PoisonsWithoutHit))
             {
+                if (use.Id(0) == PestilentVolley) continue;   // its knives make the cloud as they explode
                 if (use.Own(set, PoisonsMakeCloud) is null or 0 || use.Once.PoisonsTaken > 0) sent.AddRange(PoisonCloud(use, set, point, now));
                 continue;
             }
@@ -512,6 +538,9 @@ public sealed partial class InstanceSessionPoe2
                 case AttackFollowUpsPoe2.FollowUp.Explosion:
                     sent.AddRange(AttackArea(use, set, point, SetRadius(use, set), now));
                     break;
+                case AttackFollowUpsPoe2.FollowUp.Lodged:
+                    Schedule(now + FuseMs(use.Modifiers, use.Value(0, "base_skill_detonation_time"), MeleeFuse(use.Gem)) / 1000.0, t => KnifeExplodes(use, set, struck, point, t));
+                    break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
                     int fuse = use.Value(0, "base_skill_detonation_time");   // the skill's: Explosive Spear's explosions ignore it, for they have none of their own
                     bool fused = fuse > 0;
@@ -519,6 +548,11 @@ public sealed partial class InstanceSessionPoe2
                         : use.Value(set, "base_skill_effect_duration") * use.Modifiers.DurationMultiplier;
                     if (use.Id(set) == EarthquakeAftershock && !OpenQuake(use, point, now + Math.Max(0, wait) / 1000.0, now)) break;
                     var blast = use with { Detonates = fused };
+                    if (use.Id(set) == SpearBlast)
+                    {
+                        LodgeExplosive(blast, set, point, now + Math.Max(0, wait) / 1000.0, now);
+                        break;
+                    }
                     Schedule(now + Math.Max(0, wait) / 1000.0, t =>
                     {
                         var at = struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point;
@@ -546,6 +580,23 @@ public sealed partial class InstanceSessionPoe2
                     break;
             }
         }
+        return sent;
+    }
+
+    // Pestilent Volley: a knife sticks in its target and explodes after the skill's detonation time. The client's (0x141fab9c0) counts it
+    // down itself and asks then, not as it lodges, whether the target has the regular poison: that explosion is wider (0x141fabde0), and
+    // "Knives lodged in a Poisoned enemy create a Gas Cloud in the same area, Spreading the strongest Poison affecting the enemy".
+    private const string PestilentVolley = "PestilentVolleyPlayer", WiderIfPoisoned = "pestilent_volley_explosion_radius_+_if_target_poisoned";
+
+    private IEnumerable<byte[]> KnifeExplodes(AttackUse use, int set, int? struck, (int X, int Y) point, double now)
+    {
+        var at = struck is int m && MonsterAlive(m) ? MonsterCell(m, now) : point;
+        var strongest = struck is int stuck && MonsterAlive(stuck) ? PoisonsToCarry(stuck, now).MaxBy(p => p.PerSecond) : null;
+        double radius = SetRadius(use, set, strongest is null ? 0 : use.Value(0, WiderIfPoisoned));
+        var sent = AttackArea(use with { Detonates = true }, set, at, radius, now).ToList();
+        if (strongest is null) return sent;
+        int cloud = Enumerable.Range(1, use.Count - 1).First(k => use.OwnFlag(k, AttackFollowUpsPoe2.PoisonsWithoutHit));
+        sent.AddRange(AddGasCloud(use, cloud, at, radius, use.Value(cloud, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), now, strongest));
         return sent;
     }
 
@@ -603,6 +654,14 @@ public sealed partial class InstanceSessionPoe2
     internal static double SpeedVariation(int variation, ushort sequence, byte clone, uint caster) =>
         variation == 0 ? 1 : 1 + new World.Poe2TinyMt(sequence, clone, caster, 0, 0, 0, 0, 0).Uniform(-variation / 200f, variation / 200f);
 
+    private const string SpeedVaries = "active_skill_projectile_speed_+%_variation_final", FragmentSpeedVaries = "support_scattered_fragments_projectile_speed_+%_variation_final";
+
+    /// <summary>The variation of a volley's speeds: the skill's own, its other one when more than one flies (build 27643583: 0x141d0e8bf), and the
+    /// supports' upon it (0x14272b3d0).</summary>
+    internal static int SpeedVariationOf(Func<string, int> own, SkillModifiers supports, int projectiles) =>
+        (int)Math.Round((100 + own(SpeedVaries)) * (100 + supports.Stat(FragmentSpeedVaries)) / 100.0, MidpointRounding.AwayFromZero) - 100
+        + (projectiles > 1 ? own(SpeedVaries + "_if_multiple_projectiles") : 0);
+
     // Projectiles from the impact: a cone on along the flight, all round, or one at each monster near.
     private void AddShards(AttackUse use, int set, AttackFollowUpsPoe2.Rule rule, (int X, int Y) point, int? struck, (double X, double Y) way, double now)
     {
@@ -634,7 +693,7 @@ public sealed partial class InstanceSessionPoe2
         double radius = use.Own(set, "active_skill_base_area_of_effect_radius") is > 0 and var units ? AreaCells(units, use.Modifiers.RadiusMultiplier) : 0;
         var together = new VolleyHitsPoe2();
         // Only Molten Blast's shards are known to be copies of the projectile that struck (0x141f91850, which also has them rolled anew).
-        int variation = use.Own(set, "molten_blast_target_range") is > 0 ? use.Value(set, "active_skill_projectile_speed_+%_variation_final") : 0;
+        int variation = use.Own(set, "molten_blast_target_range") is > 0 ? use.Value(set, SpeedVaries) : 0;
         foreach (var (x, y) in ways)
         {
             var shard = new SkillProjectile
@@ -644,6 +703,7 @@ public sealed partial class InstanceSessionPoe2
                 CellsPerSecond = (ProjectileGeometry ? ByAttackTime(use) ?? AttackProjectileSpeed(Poe2Spells.ProjectileSpeeds.ContainsKey(use.Id(set)) ? use.Id(set) : use.Gem.Effect.Id) : ProjectileCellsPerSecond) * SpeedFactor(use.Modifiers)
                     * SpeedVariation(variation, use.Sequence, use.Clones.Next(), use.Actor ?? PlayerId),
             };
+            TraceShot(use.Id(set), point.X, point.Y, x, y, shard.CellsPerSecond, 0);
             if (struck is int s) shard.Struck.Add(s);
             _skillProjectiles.Add(shard);
         }
@@ -660,7 +720,7 @@ public sealed partial class InstanceSessionPoe2
         return AddGasCloud(use, set, centre, radius, seconds, now);
     }
 
-    private IEnumerable<byte[]> PoisonArea(AttackUse use, int set, (int X, int Y) centre, double radius, double? seconds, double now, bool gas = false)
+    private IEnumerable<byte[]> PoisonArea(AttackUse use, int set, (int X, int Y) centre, double radius, double? seconds, double now, bool gas = false, CarriedPoison? spread = null)
     {
         var sent = new List<byte[]>();
         var (min, max) = use.Damage(set);
@@ -671,6 +731,11 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || !InArea(i, centre, radius + AreaSlack, now)) continue;
             Provoke(i);
             NoteHitSkill(i, use.SkillId);
+            if (spread is not null)
+            {
+                sent.AddRange(AddPoison(i, GasPoison, spread.PerSecond, spread.Seconds, 1, null, now));
+                continue;
+            }
             int roll = AilmentRandom.Next(min, Math.Max(min, max) + 1);
             var types = AttackDamageTypes(use, set, roll, RollShare(roll, min, max));
             sent.AddRange(AddPoison(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, (types.Physical + types.Chaos) * more, seconds, now, gas: gas));
@@ -686,7 +751,7 @@ public static class AttackFollowUpsPoe2
 {
     /// <summary>What follows: an area hit at once, an area hit after the skill's fuse (base_skill_detonation_time) or
     /// duration, projectiles from the impact, or lightning that chains from it (InstanceSessionPoe2.Storms.cs).</summary>
-    public enum FollowUp { Explosion, Delayed, Shards, Beams, Cone, Hazard, IceWalls, AtIgnited }
+    public enum FollowUp { Explosion, Lodged, Delayed, Shards, Beams, Cone, Hazard, IceWalls, AtIgnited }
 
     /// <summary>Where shards go: on in a cone, all round, or at the nearest monsters.</summary>
     public enum Aim { Cone, Round, Nearest }
@@ -714,7 +779,7 @@ public static class AttackFollowUpsPoe2
         ["DetonatingArrowExplosionPlayer"] = new(FollowUp.Explosion),
         ["SnipeExplosionPlayer"] = new(FollowUp.Explosion),          // both with Perfect Timing alone (InstanceSessionPoe2.PerfectTiming.cs)
         ["SnipeFrozenExplosionPlayer"] = new(FollowUp.Explosion),
-        ["PestilentVolleyExplodePlayer"] = new(FollowUp.Explosion),
+        ["PestilentVolleyExplodePlayer"] = new(FollowUp.Lodged),
         ["ExplosiveSpearExplodePlayer"] = new(FollowUp.Delayed, Lands: true),
         ["EarthquakeAftershockPlayer"] = new(FollowUp.Delayed),
         ["WhirlwindLanceStormPlayer"] = new(FollowUp.Explosion, Lands: true),   // the whirlwind (InstanceSessionPoe2.Whirlwinds.cs)

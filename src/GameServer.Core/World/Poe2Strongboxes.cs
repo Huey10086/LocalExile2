@@ -8,11 +8,11 @@ namespace GameServer.Core.World;
 /// kinds there are, how often an area has one and what modifiers they roll; data/poe2/monster-packs-strongbox.json their guards.
 /// <list type="bullet">
 /// <item>From the client: the area's chance and the chance of a further one (WorldAreaLeagueChances +0x5c, +0x60), the kinds'
-/// weights and levels, the number of packs, the packs of a group, the modifiers with their weights.</item>
+/// weights and levels, the number of packs, the packs of a group, an area's group (<see cref="PickGroup"/>), the modifiers with their weights.</item>
 /// <item>Inferred: the box's own rarity (the table's column _4 as weights of normal, magic, rare; the fourth, unique, is not
 /// drawn), the number of its modifiers (Rarity's, as an item's), the number of items (the Strongboxes column _2) and the rarity a
 /// kind adds (its chest_hidden_item_rarity_+% against the plain Strongbox's of the same levels).</item>
-/// <item>Ours: the place, <see cref="PickGroup"/>, the model (the kind's plain one), and at most <see cref="Maximum"/> boxes.</item>
+/// <item>Ours: the place, the model (the kind's plain one), and at most <see cref="Maximum"/> boxes.</item>
 /// </list>
 /// </summary>
 public static class Poe2Strongboxes
@@ -44,7 +44,11 @@ public static class Poe2Strongboxes
         public int HiddenRarity => Implicits.SelectMany(m => m.Stats).Where(s => s.Stat == "chest_hidden_item_rarity_+%").Sum(s => s.Min);
     }
 
-    public sealed record AreaChance(int Chance, int Repeat, IReadOnlyList<int> Rarities);
+    public sealed record AreaChance(int Chance, int Repeat, IReadOnlyList<int> Rarities)
+    {
+        /// <summary>The groups of guards an area's boxes call, with their weights; empty: its row names no culture.</summary>
+        public IReadOnlyList<(string Group, int Weight)> Guards { get; init; } = [];
+    }
 
     public sealed record Table(IReadOnlyList<Kind> Kinds, IReadOnlyDictionary<string, AreaChance> Areas, IReadOnlyList<Mod> Mods,
         IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>> Groups)
@@ -57,8 +61,11 @@ public static class Poe2Strongboxes
         NormalPacks = "number_of_additional_normal_packs_to_summon", MagicPacks = "number_of_additional_magic_packs_to_summon",
         RarePacks = "number_of_additional_rare_packs_to_summon";
 
+    /// <summary>"of Monstrous Bounty": the guards' effectiveness (<see cref="Poe2MonsterEffectiveness"/>).</summary>
+    public const string Potency = "strongbox_monster_potency_+%";
+
     static readonly HashSet<string> Known =
-        [Quantity, Rarity, ItemLevel, Identified, Runes, NormalPacks, MagicPacks, RarePacks, "chest_delay_drops_until_daemons_finish"];
+        [Potency, Quantity, Rarity, ItemLevel, Identified, Runes, NormalPacks, MagicPacks, RarePacks, "chest_delay_drops_until_daemons_finish"];
 
     /// <summary>One pack of guards: its rarity, its members' varieties, and as the how manieth additional pack of its rarity it comes
     /// (0: one of the box's own).</summary>
@@ -97,7 +104,8 @@ public static class Poe2Strongboxes
                 b.GetProperty("packs")[0].GetInt32(), b.GetProperty("packs")[1].GetInt32(),
                 [.. b.GetProperty("tags").EnumerateArray().Select(t => t.GetString()!)], [.. b.GetProperty("implicits").EnumerateArray().Select(ReadMod)]))],
             root.GetProperty("areas").EnumerateObject().ToDictionary(a => a.Name, a => new AreaChance(a.Value.GetProperty("chance").GetInt32(),
-                a.Value.GetProperty("repeat").GetInt32(), [.. a.Value.GetProperty("rarities").EnumerateArray().Select(r => r.GetInt32())])),
+                a.Value.GetProperty("repeat").GetInt32(), [.. a.Value.GetProperty("rarities").EnumerateArray().Select(r => r.GetInt32())])
+                { Guards = a.Value.TryGetProperty("guards", out var guards) ? [.. guards.EnumerateArray().Select(g => (g[0].GetString()!, g[1].GetInt32()))] : [] }),
             [.. root.GetProperty("mods").EnumerateArray().Select(ReadMod)], Poe2MonsterPacks.Load(packsPath));
     }
 
@@ -132,10 +140,16 @@ public static class Poe2Strongboxes
         return table with { Groups = groups };
     }
 
-    /// <summary>Which group of packs guards a box. Ours: any, each as likely; the client names no rule. A rule found later goes
-    /// here.</summary>
-    static string PickGroup(Table table, Random random)
+    /// <summary>Env <c>Game_POE2_STRONGBOX_CULTURE</c>, on unless "0" (then any group, each as likely): <see cref="PickGroup"/>.</summary>
+    public static bool ByCulture { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STRONGBOX_CULTURE") != "0";
+
+    /// <summary>Which group of packs guards a box: that of the area's culture (strongboxes.py: WorldAreas' ContentCultures rows with their weights,
+    /// whose last number is the group), as all three boxes recorded on the official server (levels 8, 9 and 12, 28 Dec, 1.0.1) had the Ezomytes'
+    /// skeletons, ghouls and stalkers. Where the area names none, or no group of it is left, any, each as likely (ours).</summary>
+    static string PickGroup(Table table, AreaChance? area, Random random)
     {
+        if (ByCulture && area?.Guards.Where(g => g.Weight > 0 && table.Groups.ContainsKey(g.Group)).ToList() is { Count: > 0 } own)
+            return Weighted(own, g => g.Weight, random).Group;
         var groups = table.Groups.Keys.Order(StringComparer.Ordinal).ToList();
         return groups[random.Next(groups.Count)];
     }
@@ -149,21 +163,21 @@ public static class Poe2Strongboxes
         for (int percent = chance.Chance; placed.Count < Maximum && random.Next(100) < percent; percent = chance.Repeat)
         {
             if (Spot(walkable, width, height, clear, [.. taken, .. placed.Select(p => (p.X, p.Y))], random) is not { } at) break;
-            if (Roll(table, level, chance.Rarities, at, placed.Count, random) is not { } box) break;
+            if (Roll(table, level, chance.Rarities, at, placed.Count, random, chance) is not { } box) break;
             placed.Add(box);
         }
         return placed;
     }
 
-    /// <summary>One strongbox for an area level.</summary>
-    public static Placed? Roll(Table table, int level, IReadOnlyList<int> rarities, (int X, int Y) at, int number, Random random)
+    /// <summary>One strongbox for an area level; <paramref name="area"/>: whose guards it calls.</summary>
+    public static Placed? Roll(Table table, int level, IReadOnlyList<int> rarities, (int X, int Y) at, int number, Random random, AreaChance? area = null)
     {
         var kinds = table.Kinds.Where(k => level >= k.MinLevel && level <= k.MaxLevel).ToList();
         if (kinds.Count == 0 || table.Groups.Count == 0) return null;
         var kind = Weighted(kinds, k => k.Weight, random)!;
         byte rarity = (byte)Weighted([0, 1, 2], r => r < rarities.Count ? rarities[r] : 0, random);
         var (mods, stats) = RollMods(table, kind, rarity, level, random);
-        string group = PickGroup(table, random);
+        string group = PickGroup(table, area, random);
         var rows = table.Groups[group];
         List<Guards> packs = [];
         void Add(int count, MonsterRarity of, bool extra)

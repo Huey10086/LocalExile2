@@ -15,11 +15,15 @@ public static partial class Poe2BossesLate
     /// <summary>GameConstants SkillDamageBaseEffectiveness: a monster spell's base at level 1.</summary>
     public const double SkillDamageBaseEffectiveness = 3.885209;
 
-    /// <summary>What the base grows by per level for a stat set with an incremental effectiveness (0.0175 on nearly every
-    /// boss skill), and for one without (0). The client's GameConstants row for it reads 0 (the value is stripped); these
-    /// are fits to poe2db's resolved numbers: Yama the White L47, the Arbiter of Ash L68 and L74 (within 0.3 %), and the
-    /// Arbiter's pulsing-ball explosion at L68 and L74 for the flat one.</summary>
-    public const double ScaledPerLevel = 0.3885, FlatPerLevel = 0.2137;
+    /// <summary>What the base grows by per level, as a share of <see cref="SkillDamageBaseEffectiveness"/>, is the stat set's own
+    /// IncrementalEffectiveness (<see cref="StatSet.Growth"/>). The data names it only where it is neither of these two: 0.1 with a
+    /// DamageIncrementalEffectiveness and 0.055 without one. It gives 20,379 of the 20,424 finished numbers above level 1 in the
+    /// game's GrantedEffectStatSetsPerLevel (BaseResolvedValues), and the 7 damages per minute recorded on the official server,
+    /// 28 Dec, 1.0.1.</summary>
+    public const double UsualGrowth = 0.1, UsualFlatGrowth = 0.055;
+
+    /// <summary>Whether a stat set's own growth is read (Game_POE2_SPELL_GROWTH, on by default); off: only the two usual ones.</summary>
+    public static bool OwnGrowth { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPELL_GROWTH") != "0";
 
     /// <summary>A damage over time's damage per minute per second of base: poe2db's per-second figures are the per-minute
     /// stat × the base / 3.6 (Yama's Soulrend 124.2 and eye blast 335.6).</summary>
@@ -40,7 +44,7 @@ public static partial class Poe2BossesLate
     /// varieties it summons.</summary>
     public sealed record StatSet(string Id, double BaseEffectiveness, double IncrementalEffectiveness,
         Dictionary<string, double[]>? Hit = null, Dictionary<string, double>? DotPerMinute = null,
-        Dictionary<string, int>? Shape = null, int MoreDamagePermyriad = 0, string[]? Summons = null)
+        Dictionary<string, int>? Shape = null, int MoreDamagePermyriad = 0, string[]? Summons = null, double? Growth = null)
     {
         public int ShapeStat(string stat) => Shape is not null && Shape.TryGetValue(stat, out int v) ? v : 0;
     }
@@ -95,13 +99,13 @@ public static partial class Poe2BossesLate
         return (min, Math.Max(min, (int)Math.Round(hit * (1 + spread))));
     }
 
-    /// <summary>A monster spell's base per point of float stat at a level: BaseEffectiveness × (3.885209 + c × (L − 1))
-    /// × (1 + incremental)^(L − 1) (see <see cref="ScaledPerLevel"/>). No DamageMultiplier.</summary>
+    /// <summary>A monster spell's base per point of float stat at a level: BaseEffectiveness × 3.885209 × (1 + growth × (L − 1))
+    /// × (1 + incremental)^(L − 1) (see <see cref="UsualGrowth"/>). No DamageMultiplier.</summary>
     public static double SpellBase(StatSet s, int level)
     {
         int l = Math.Max(1, level) - 1;
-        double perLevel = s.IncrementalEffectiveness > 0 ? ScaledPerLevel : FlatPerLevel;
-        return s.BaseEffectiveness * (SkillDamageBaseEffectiveness + perLevel * l) * Math.Pow(1 + s.IncrementalEffectiveness, l);
+        double growth = (OwnGrowth ? s.Growth : null) ?? (s.IncrementalEffectiveness > 0 ? UsualGrowth : UsualFlatGrowth);
+        return s.BaseEffectiveness * SkillDamageBaseEffectiveness * (1 + growth * l) * Math.Pow(1 + s.IncrementalEffectiveness, l);
     }
 
     /// <summary>One damage type of a move at a level (before rarity and the server's damage scale).</summary>
@@ -164,10 +168,6 @@ public static partial class Poe2BossesLate
     /// <summary>The radius of an area skill before its +% (cells), when the stat set does not give one: ours.</summary>
     public const double DefaultRadiusCells = 10;
 
-    /// <summary>World units per cell of active_skill_base_area_of_effect_radius (PoE's 10 units per radius point,
-    /// 23 / 10.87 per cell as the rest of the server).</summary>
-    public const double RadiusUnitsPerCell = 10.87;
-
     public static IReadOnlyList<Move> Moves(Boss b)
     {
         var moves = new List<Move>();
@@ -205,7 +205,7 @@ public static partial class Poe2BossesLate
     static double RadiusOf(StatSet s)
     {
         int units = s.ShapeStat("active_skill_base_area_of_effect_radius");
-        double r = units > 0 ? units / RadiusUnitsPerCell : DefaultRadiusCells;
+        double r = units > 0 ? Protocol.Instance.InstanceSessionPoe2.AreaCells(units) : DefaultRadiusCells;
         return Math.Max(1, r * (1 + s.ShapeStat("active_skill_area_of_effect_radius_+%_final") / 100.0));
     }
 

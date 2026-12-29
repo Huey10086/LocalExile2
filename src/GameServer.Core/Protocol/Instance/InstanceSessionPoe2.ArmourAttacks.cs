@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
     // KeywordPopups Executioner: "grants 100% increased Culling Strike Threshold and 100% increased Damage with Hits against Enemies that
     // are on Low Life. It lasts for 20 seconds by default."
     private List<byte[]> GiveExecutioner(double seconds, double now) => SetStacks(ExecutionerBuff, 1, 1, seconds, now,
-        ("base_culling_strike_threshold_+%", Poe2Build.Stat(18738), 100), ("damage_vs_enemies_on_low_life_+%", Poe2Build.Stat(2529), 100));
+        ("base_culling_strike_threshold_+%", 18739u, 100), ("damage_vs_enemies_on_low_life_+%", 2530u, 100));
 
     // "{0}% chance per enemy Power to gain Executioner for 20 seconds on Killing Blow": of the skill's own hits. One that an item gives for good stays.
     private List<byte[]> ExecutionerOnKill(int i, Dictionary<string, int> skill, double now)

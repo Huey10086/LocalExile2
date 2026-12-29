@@ -76,7 +76,11 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         var at = MonsterCell(i, now);
         NoteHitSkill(i, skillId);
-        sent.AddRange(DamageMonster(i, WholeHit(PhysicalHitTaken(i, stored, now)), now, mitigated: true));
+        double taken = PhysicalHitTaken(i, stored, now);
+        int before = _monsterLife[i];
+        sent.AddRange(WithParts(DamagePoe2.Of(DamageType.Physical, taken), () => DamageMonster(i, WholeHit(taken), now, mitigated: true)));
+        TraceParts(i, DamagePoe2.Of(DamageType.Physical, taken), false);
+        TraceHit(i, WindBladeBuff, at, before, now);
         var m = GemModifiers(skillId);
         bool dismembered = !MonsterAlive(i);
         int chunks = TriggerRolled(m.Stat("support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit")) ? 1 : 0;
@@ -105,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
         if (m.Stat("sharpened_blades_gain_%_of_damage_as_physical_on_slicing") is not (> 0 and var percent)) return sent;
         _honed = Math.Min(m.Stat("sharpened_blades_max_stacks"), (_supportBuffs.ContainsKey(HonedEdge) ? _honed : 0) + 1);
         sent.AddRange(GrantSupportBuff(skillId, HonedEdge, m.Stat("sharpened_blades_duration_ms") / 1000.0, now,
-            ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2Build.Stat(17448), percent * _honed)));
+            ("non_skill_base_all_damage_%_to_gain_as_physical", 17449u, percent * _honed)));
         return sent;
     }
 }

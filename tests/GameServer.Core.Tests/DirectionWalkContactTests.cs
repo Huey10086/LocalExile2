@@ -137,7 +137,7 @@ public class DirectionWalkContactTests
     }
 
     [Theory]
-    [InlineData(1, 1)]
+    [InlineData(1, 0)]      // the last middle reached (DirectionWalk.CellAtMiddle), not the cell whose edge it stands on
     [InlineData(-1, 0)]
     public void Partial_steps_on_a_cell_boundary_use_the_same_cell(int direction, int end)
     {
@@ -155,9 +155,11 @@ public class DirectionWalkContactTests
         walk.Turn(1, 0, 0);
         Assert.Equal((0, 0), walk.Cell(.4));
         walk.Turn(-1, 0, .4);
-        Assert.Equal((-1, 0), walk.Cell(1.4));
+        Assert.Equal(-0.1, walk.Position(1.4).X, 6);
+        Assert.Equal((0, 0), walk.Cell(1.4));       // back past its own middle; the next one is not reached (DirectionWalk.CellAtMiddle)
         walk.SetCell(20, 20, 1.4);
-        Assert.Equal((19, 20), walk.Cell(2.1));
+        Assert.Equal(19.8, walk.Position(2.1).X, 6);
+        Assert.Equal((20, 20), walk.Cell(2.1));
         walk.Place(0, 0, 2.1);
         walk.WalkTo(0, 5, 2.1);
         Assert.Equal((0, 5), walk.Cell(10));

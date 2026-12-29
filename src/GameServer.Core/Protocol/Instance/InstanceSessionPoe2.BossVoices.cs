@@ -58,13 +58,16 @@ public sealed partial class InstanceSessionPoe2
     /// random rest and the time since an attack was first held back), and one the first time a running line holds an attack back.</summary>
     public Action<string>? BossVoiceLog { get; set; }
 
+    /// <summary>For the lab: a line of text for each action a boss picks: his phase, life, distance, what he took and what he could have taken.</summary>
+    public Action<string>? BossChoiceLog { get; set; }
+
     /// <summary>An action of his that is no attack (an intro, a change of phase) starts its line at once: it waits for none.</summary>
     internal void BossSpeaks(int i, string effect, double now) => Speaks(i, effect, VoiceOf(i, effect), now);
 
     // Whether the move's own line would stop the running one. (One of a lower priority is refused, so its attack is as good as a silent one.)
     private bool StopsHisLine(int i, BossState b, BossMovePoe2 move, double now)
     {
-        if (!BossesPause || now >= b.SpeaksUntil + b.Rest || VoiceOf(i, move.Effect) is not { } line || line.Priority < b.SpeaksPriority
+        if (!BossesPause || b.Script.NeverWaits || now >= b.SpeaksUntil + b.Rest || VoiceOf(i, move.Effect) is not { } line || line.Priority < b.SpeaksPriority
             || now + line.From / 1000.0 >= b.SpeaksUntil + b.Rest) return false;
         if (double.IsNaN(b.HeldSince)) b.HeldSince = now;
         if (b.HeldBack.Add(move))
@@ -93,7 +96,7 @@ public sealed partial class InstanceSessionPoe2
     // He faces past her and has the time to turn.
     private bool TurnsWhileWaiting(int i, BossState b, (int X, int Y) at, (int X, int Y) player, double now)
     {
-        if (!BossesPause || b.Script.KeepsHeading || Math.Max(b.RestsUntil, b.SpeaksUntil) - now < WaitTurnSeconds || at == player
+        if (!BossesPause || b.Script.NeverWaits || b.Script.KeepsHeading || Math.Max(b.RestsUntil, b.SpeaksUntil) - now < WaitTurnSeconds || at == player
             || _monsterStates[i] is not { Walk.Walking: false, Facing: { } facing }) return false;
         double off = Math.Abs(Math.IEEERemainder(Math.Atan2(player.Y - at.Y, player.X - at.X) - facing, 2 * Math.PI));
         return off * 180 / Math.PI > WaitTurnDegrees;

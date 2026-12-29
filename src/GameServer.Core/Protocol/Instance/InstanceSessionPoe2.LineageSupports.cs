@@ -116,7 +116,10 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Rakiata's Flow, Esh's Prowess ----
 
-    private bool _hitEmpowered;     // while an Empowered attack's hit meets the resistances
+    private bool _hitEmpowered;     // while an Empowered skill's hit meets the resistances
+
+    // The client's is_empowered_spell: is_empowered_skill (0x142806420: what empowers a next skill, Align Fate's flux, an Ancestral Boost) of a cast.
+    private static bool EmpoweredSpell(SpellCast c) => c.Empowered || c.Cast.FateMore != 0 || c.Cast.TempestGain != 0 || c.Cast.TempestSplits != 0;
 
     private bool InvertsResistance(uint skillId) => _hitEmpowered && _hitBy is null && skillId != 0
         && Roll(GemModifiers(skillId).Stat("empowered_skills_treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"));

@@ -140,6 +140,9 @@ public sealed partial class InstanceSessionPoe2
     // Every cursed monster in the area (at most hexblast_maximum_number_of_explosions, nearest the aim first: ours) loses
     // its curse, which explodes round it with the secondary radius (0x1416f71d0); a curse half over deals and covers more
     // (0x141caad40, hexblast_*_while_curse_is_50%_expired). A monster without a curse has nothing to detonate.
+    // One after the other (0x141cbaff0): each looks for its monster's curse when it explodes and hands it to the hit on that monster, so the
+    // hit still finds the curse (Despair's resistance), and so do the hits on the cursed ones beside it. That it goes only after the hit on
+    // its own monster is inferred from that order: the removal itself is the server's.
     private IEnumerable<byte[]> SpellHexblast(SpellCast c, SpellPayload part, (int X, int Y) at, double radius, double now)
     {
         var first = c.Def.First;
@@ -148,19 +151,16 @@ public sealed partial class InstanceSessionPoe2
             .Where(x => x.Curse is not null && InArea(x.I, at, radius, now))
             .OrderBy(x => Distance(x.Cell, at)).Take(first.Stat("hexblast_maximum_number_of_explosions")).ToList();
         var sent = new List<byte[]>();
-        foreach (var (i, curse, _) in cursed)
-        {
-            _debuffs[i].Remove(curse!);
-            sent.AddRange(HideBuff(MonsterId(i), curse!.Buff, now));
-            sent.AddRange(CurseRemoved(i, curse, now));
-        }
-        foreach (var (_, curse, cell) in cursed)
+        foreach (var (i, curse, cell) in cursed)
         {
             bool late = curse!.HalfExpired(now);
             double more = late ? 1 + first.Stat("hexblast_damage_+%_final_while_curse_is_50%_expired") / 100.0 : 1;
             double area = late ? Math.Sqrt(1 + first.Stat("hexblast_area_of_effect_+%_final_while_curse_is_50%_expired") / 100.0) : 1;
             var blast = c with { More = c.More * more, Area = c.Area * area };
             sent.AddRange(SpellHitArea(blast, part, cell, SpellRadius(first.SecondaryRadius > 0 ? first.SecondaryRadius : first.Radius, blast), now));
+            if (!_debuffs.TryGetValue(i, out var on) || !on.Remove(curse)) continue;
+            sent.AddRange(HideBuff(MonsterId(i), curse.Buff, now));
+            sent.AddRange(CurseRemoved(i, curse, now));
         }
         return sent;
     }
@@ -223,7 +223,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- the jump back of a spell aimed close ----
 
-    private sealed record Backflip((int X, int Y) From, (int X, int Y) To, double Start, double End, bool OfClip = false, (double X, double Y)[]? Track = null, bool Stops = false, Func<double, double>? Pace = null);   // Pace: the share of the way after a share of the time; evenly without
+    private sealed record Backflip((int X, int Y) From, (int X, int Y) To, double Start, double End, bool OfClip = false, (double X, double Y)[]? Track = null, bool Dash = false, bool Followed = false, bool Stops = false, Func<double, double>? Pace = null, bool Knocked = false);   // Pace: the share of the way after a share of the time; evenly without
 
     private const string BackflipDistanceStat = "range_backflip_conditional_distance";
 
@@ -236,9 +236,9 @@ public sealed partial class InstanceSessionPoe2
     // action each plays for, its length, and the start and end of its MoveEventType "move", position (0, 200, 0) in model
     // space, where -y is ahead (comet.atl, screaming_devastation.atl, verisium_comet.atl, lightning_conduit.atl; seconds).
     // Comet's shorter clips inherit the longest one's event as it is, so it runs past their end.
-    private static readonly (double Shortest, double Length, double From, double To)[] CometBackflips =
+    internal static readonly (double Shortest, double Length, double From, double To)[] CometBackflips =
         [(2.1, 2.5, 1.40008, 2.24898), (1.7, 2.0, 1.40008, 2.24898), (1.5, 1.75, 1.40008, 2.24898), (0, 1.5, 1.40008, 2.24898)];
-    private static readonly (double Shortest, double Length, double From, double To)[] ConduitBackflips =
+    internal static readonly (double Shortest, double Length, double From, double To)[] ConduitBackflips =
         [(2.1, 2.5, 1.40008, 2.24898), (1.7, 2.0, 0.90065, 1.76035), (1.5, 1.75, 0.66743, 1.50293), (0, 1.5, 0.43082, 1.25182)];
 
     /// <summary>Whether those clips move the player with these hands (ItemStances rows, null: empty). In Character.act's
@@ -299,11 +299,22 @@ public sealed partial class InstanceSessionPoe2
     // jump's end ends it.
     private void BackflipTick(double now)
     {
+        // While a dash or a leap moves her a silent client is no sign of anything (DirectionWalk.RecordsSilentAfter).
+        if (_backflip is not null || _slamTravel is not null) Walk.RecordSeen(now);
         if (_backflip is not { } flip) return;
         if (_roll is not null || _playerLife <= 0)
         {
             _backflip = null;
             return;
+        }
+        if (flip.Followed)      // the client's own records lead (InstanceSessionPoe2.WalkRecords.cs) while they come: a released key ends them
+        {
+            if (now - Math.Max(_recordAt, _recordSeenAt) < DashRecordGap)
+            {
+                if (now >= flip.End) _backflip = null;
+                return;
+            }
+            flip = _backflip = flip with { From = Walk.Cell(now), Start = Math.Min(now, flip.End), Followed = false, Track = null, Pace = null };
         }
         double t = flip.End <= flip.Start ? 1 : Math.Clamp((now - flip.Start) / (flip.End - flip.Start), 0, 1);
         if (flip.Pace is { } pace) t = pace(t);

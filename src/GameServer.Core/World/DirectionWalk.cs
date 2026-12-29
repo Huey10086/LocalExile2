@@ -19,6 +19,9 @@ public sealed class DirectionWalk
     /// <summary>The time between two searches: <see cref="RepathSeconds"/>, which a client rounds up to its frames (0.067 s at 30 a second).</summary>
     public double RepathEvery { get; init; } = RepathSeconds;
 
+    /// <summary>The time to the next search after one that gave no way: the client asks again in every frame then.</summary>
+    public double RepathWithoutWay { get; init; } = RepathSeconds;
+
     /// <summary>Asked every <see cref="RepathEvery"/> of a walk in a direction, with the walker's cell, where it is while it walks
     /// (in cells, a cell's middle at the whole number; null when it stood), its way and the time:
     /// the cells to head for one after the other, none when there is no way (it stands), null to walk straight on.</summary>
@@ -62,16 +65,56 @@ public sealed class DirectionWalk
     public DirectionWalk(int x, int y, double speed = DefaultSpeed, Func<int, int, bool>? walkable = null)
     {
         if (!(speed > 0) || double.IsInfinity(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
-        (_x, _y, _speed, _walkable) = (x + 0.5, y + 0.5, speed, walkable);
+        (_x, _y, _speed, _walkable, _named) = (x + 0.5, y + 0.5, speed, walkable, (x, y));
     }
 
     /// <summary>The way so far in cells, from cell to cell, by whatever moved the walker: as the client adds up its player's cells
     /// for <c>skill_unusable_until_moved_X_distance</c> (0x142469530, once a frame).</summary>
     public double Moved { get; private set; }
 
+    /// <summary>Whether <see cref="Cell"/> is the last cell whose middle was reached (env <c>Game_POE2_CELL_AT_MIDDLE</c>; on unless "0"), as the
+    /// official server names the cell of what moves (recorded there, 28 Dec, 1.0.1: starts of a walk within one cell 88 % of 359, 57 % with the
+    /// nearest cell). The exact place goes on through a turn; a walk from standing begins in the middle of its cell.</summary>
+    public static bool CellAtMiddle { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CELL_AT_MIDDLE") != "0";
+
+    // The last cell whose middle was reached. What stops a step goes by the cell the walker is in (Here).
+    private (int X, int Y) _named;
+    private (int X, int Y) Named => CellAtMiddle ? _named : Here;
+
+    // The rule of Poe2WalkCell for a way of small steps, with turns and slides in between (WalkCellPoe2Tests holds both to the same cells).
+    // On its way from the place it has to another: the longer axis of the way decides, the other is rounded where the way passes that middle.
+    // It never goes back: after a turn the cell stays until the next middle.
+    private void Reach(double x, double y)
+    {
+        double dx = x - _x, dy = y - _y;
+        bool across = Math.Abs(dy) > Math.Abs(dx);
+        double from = (across ? _y : _x) - 0.5, way = across ? dy : dx, side = across ? _x : _y, sideWay = across ? dx : dy;
+        if (way == 0) return;
+        // On a middle itself (a waypoint) it is that cell, by whichever axis it came: else the next search led back to the waypoint for good.
+        double midX = Math.Floor(x) + 0.5, midY = Math.Floor(y) + 0.5;
+        if (Math.Abs(x - midX) <= EdgeTolerance && Math.Abs(y - midY) <= EdgeTolerance)
+        {
+            _named = ((int)Math.Floor(x), (int)Math.Floor(y));
+            return;
+        }
+        int before = across ? _named.Y : _named.X;
+        int middle = way > 0 ? (int)Math.Floor(from + way + EdgeTolerance) : (int)Math.Ceiling(from + way - EdgeTolerance);
+        if (way > 0 ? middle <= before : middle >= before) return;
+        int beside = (int)Math.Floor(side + sideWay * Math.Clamp((middle - from) / way, 0, 1) + EdgeTolerance);
+        _named = across ? (beside, middle) : (middle, beside);
+    }
+
+    // Put there, not walked.
+    private void PutAt(double x, double y)
+    {
+        MoveTo(x, y);
+        _named = Here;
+    }
+
     private void MoveTo(double x, double y)
     {
         var from = Here;
+        Reach(x, y);
         _moves = true;
         (_x, _y) = (x, y);
         var to = Here;
@@ -81,6 +124,26 @@ public sealed class DirectionWalk
     }
 
     public bool Walking => _dx != 0 || _dy != 0;
+
+    /// <summary>The walker's own reports say where it is (<see cref="SetCell"/>): the walk keeps its direction and does not go
+    /// on by itself between two of them. A <see cref="Peek"/> past the present still looks ahead, straight on.</summary>
+    public bool ByRecords { get; set; }
+
+    /// <summary>How long a held direction may stay without a report before the walk goes on by itself, from the place and time of the last one: five times
+    /// the longest gap between two of 85,838 of the patched client's (19.8 ms), so a slow frame or a server beat (33 ms) handing them on changes nothing.
+    /// Counted from the end of an action that holds the walk: in a roll the client reports on (6 with the key held, 582 reports, no gap over 8.7 ms), of a dash,
+    /// a leap and a channel there is no recording.</summary>
+    public const double RecordsSilentAfter = 0.1;
+    private double _recordSeen = double.NegativeInfinity;
+    private bool _silent;      // the walk goes on by itself since the reports stay away
+    public void RecordSeen(double now) => (_recordSeen, _silent) = (Math.Max(_recordSeen, now), false);
+
+    /// <summary>Whether reports lead the walk at <paramref name="now"/>: they have, and the last one, or the start of the direction, is not long ago.</summary>
+    public bool LedByRecords(double now) => ByRecords && now - Math.Max(_recordSeen, _pausedUntil) <= RecordsSilentAfter;
+
+    /// <summary>Its reports name one cell although the direction is held: something holds the walker there, so a <see cref="Peek"/> ahead does not go on
+    /// either. A new direction ends it.</summary>
+    public bool StandsByRecords { get; set; }
 
     /// <summary>The direction walked (a unit vector; 0, 0 when standing), kept while the walk is paused.</summary>
     public (double X, double Y) Direction => (_dx, _dy);
@@ -131,7 +194,7 @@ public sealed class DirectionWalk
     public (int X, int Y) Cell(double now)
     {
         Advance(now);
-        return Here;
+        return Named;
     }
 
     /// <summary>The place reached at <paramref name="now"/>, within its cell.</summary>
@@ -166,10 +229,13 @@ public sealed class DirectionWalk
     public (int X, int Y) Turn(int dx, int dy, double now)
     {
         var here = Cell(now);
-        _remaining = double.PositiveInfinity;
+        (_remaining, _stopping) = (double.PositiveInfinity, false);
         _clickGoal = null;
         _steerUntil = double.NegativeInfinity;   // a new direction searches at once
+        StandsByRecords = false;
+        RecordSeen(now);
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
+        if (CellAtMiddle && length > 0 && !Walking && (_x, _y) != (_named.X + 0.5, _named.Y + 0.5)) (_x, _y) = (_named.X + 0.5, _named.Y + 0.5);
         bool turns = _turnRate is not null && Walking && length > 0;
         if (length == 0 || Math.Abs(dx / length - _dx) >= 1e-14 || Math.Abs(dy / length - _dy) >= 1e-14)
             _stepLeft = 0;
@@ -179,12 +245,41 @@ public sealed class DirectionWalk
         return here;
     }
 
+    /// <summary>The key let go, as the official server takes it (recorded there, 28 Dec, 1.0.1): it names the cell reached, and she walks on for one more
+    /// <paramref name="beat"/> the old way (within a cell of the next one named in 91 to 95 % of 207 stops in the open, 16 to 29 % without it).
+    /// A start and a turn act at once.</summary>
+    public (int X, int Y) StopOnTheBeat(double now, double beat)
+    {
+        var here = Cell(now);
+        if (_stopping) return here;
+        if (!Walking || _noWay || now < _pausedUntil || now < _since) return Turn(0, 0, now);
+        // The way it goes now: to the next waypoint, or along its heading.
+        double wayX = _headX, wayY = _headY;
+        if (_turnRate is null && _steer is not null && _leg < _steer.Count)
+        {
+            double x = _steer[_leg].X + 0.5 - _x, y = _steer[_leg].Y + 0.5 - _y, far = Math.Sqrt(x * x + y * y);
+            if (far > 1e-9) (wayX, wayY) = (x / far, y / far);
+        }
+        (_dx, _dy, _headX, _headY, _stepLeft, _clickGoal) = (wayX, wayY, wayX, wayY, 0, null);
+        (_remaining, _stopping) = (Going * beat, true);
+        return here;
+    }
+
+    // The last beat of a walk whose key is up.
+    private bool _stopping;
+
+    private void EndStop() => (_stopping, _remaining, _dx, _dy, _moves) = (false, double.PositiveInfinity, 0, 0, false);
+
     /// <summary>The walk does not advance before <paramref name="until"/>, while the direction stays: the player's own
     /// action holds the client's walk (Actor 0x141e5e000: a direction move during an action that cannot be performed
     /// while moving, not against its facing, waits; the client tries the stored direction again each frame,
     /// 0x141e516f8-0x141e5171b, and walks once the action has ended). <paramref name="until"/> at or before now ends
     /// the pause.</summary>
-    public void PauseUntil(double until) => _pausedUntil = until;
+    public void PauseUntil(double until)
+    {
+        _pausedUntil = until;
+        if (_stopping && until > _since) EndStop();     // held in its last beat: nothing of it is walked afterwards
+    }
 
     /// <summary>When the walk may advance again (<see cref="PauseUntil"/>).</summary>
     public double PausedUntil => _pausedUntil;
@@ -195,11 +290,20 @@ public sealed class DirectionWalk
     {
         if (Cell(now) == (x, y)) return;
         _steerUntil = double.NegativeInfinity;
-        MoveTo(x + 0.5, y + 0.5);
+        PutAt(x + 0.5, y + 0.5);
         _moves = false;
         _since = Math.Max(_since, now);
         _stepLeft = 0;
         if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
+        Remember(now);
+    }
+
+    /// <summary>A walker that stands goes on <paramref name="cells"/> in a direction, as far as the ground allows, and stands there.</summary>
+    public void GoOn(int dx, int dy, double cells, double now)
+    {
+        Turn(dx, dy, now);
+        AdvanceDistance(cells);
+        Turn(0, 0, now);
         Remember(now);
     }
 
@@ -208,7 +312,7 @@ public sealed class DirectionWalk
     {
         Advance(now);
         for (int i = 0; i < (_past?.Count ?? 0); i++) _past![i] = (_past[i].At, _past[i].X + dx, _past[i].Y + dy);
-        MoveTo(_x + dx, _y + dy);
+        PutAt(_x + dx, _y + dy);
         _stepLeft = 0;
         if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
         _moves = false;
@@ -250,10 +354,11 @@ public sealed class DirectionWalk
     /// <summary>Puts the walker in a cell, standing (e.g. the client reported where it is).</summary>
     public void Place(int x, int y, double now)
     {
-        MoveTo(x + 0.5, y + 0.5);
+        PutAt(x + 0.5, y + 0.5);
         _moves = false;
         _stepLeft = 0;
         _clickGoal = null;
+        if (_stopping) EndStop();
         (_since, _dx, _dy) = (now, 0, 0);
         Remember(now);
     }
@@ -262,7 +367,7 @@ public sealed class DirectionWalk
     public void Shift(int x, int y, double now)
     {
         Advance(now);
-        MoveTo(x + 0.5, y + 0.5);
+        PutAt(x + 0.5, y + 0.5);
         _stepLeft = 0;
         if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
         Remember(now);
@@ -272,6 +377,7 @@ public sealed class DirectionWalk
     public void WalkTo(int x, int y, double now)
     {
         Advance(now);
+        _stopping = false;
         _clickGoal = (x, y);
         _finishingClick = false;
         AimAt(x, y);
@@ -329,17 +435,30 @@ public sealed class DirectionWalk
         double from = Math.Max(_since, _pausedUntil), elapsed = now - from;
         _since = Math.Max(_since, now);
         if (elapsed <= 0 || !Walking) return;
+        if (ByRecords && double.IsPositiveInfinity(_remaining))
+        {
+            // (Who looks ahead asks for a later time than has come: that alone is no silence.)
+            if (Math.Min(now, Clock?.Invoke() ?? now) - Math.Max(_recordSeen, _pausedUntil) <= RecordsSilentAfter)
+            {
+                if (!StandsByRecords && _past is null && Clock?.Invoke() is double clock && now > clock) AdvanceDistance(Going * (now - Math.Max(from, clock)));
+                return;
+            }
+            // The reports of a held direction stay away: she goes on as for a client that never sends one, from where and when the last one came.
+            if (!_silent) (_silent, from) = (true, Math.Max(_recordSeen, _pausedUntil));
+            elapsed = now - from;
+            StandsByRecords = false;
+        }
         if (Steer is not null && double.IsPositiveInfinity(_remaining))
         {
             for (double t = from; t < now && Walking;)
             {
                 if (t >= _steerUntil)
                 {
-                    (_steer, _steerUntil) = (Steer(Here, _moves ? (_x - 0.5, _y - 0.5) : null, (_headX, _headY), t), t + RepathEvery);
+                    (_steer, _steerUntil) = (Steer(Named, _moves ? (_x - 0.5, _y - 0.5) : null, (_headX, _headY), t), t + RepathEvery);
                     _leg = 0;
                     if (_steer is not null) _stepLeft = 0;
                     _noWay = _steer is { Count: 0 };
-                    if (_noWay) _moves = false;
+                    if (_noWay) (_moves, _steerUntil) = (false, t + RepathWithoutWay);
                 }
                 double until = Math.Min(now, _steerUntil), way = Going * (Pace?.Seconds(t, until) ?? until - t);
                 double part = 1;
@@ -372,8 +491,10 @@ public sealed class DirectionWalk
             if (AdvanceDistance(last) && _remaining > 0) return;
         }
         _stepLeft = 0;
+        if (_clickGoal is not null) _named = Here;      // at its end: a slide can bring it there beside the middle
         _clickGoal = null;
         (_dx, _dy) = (0, 0);
+        if (_stopping) EndStop();
     }
 
     // From waypoint to waypoint: the part of the distance until the last one, from where the way on is searched at once.

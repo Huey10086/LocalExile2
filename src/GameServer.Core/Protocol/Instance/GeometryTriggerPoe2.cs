@@ -54,7 +54,7 @@ public sealed record GeometryTriggerData(int Row, int Effect, string? EffectId, 
 /// only when +0x39 is set, and draws its beam to the target object when +0x45 is set (<paramref name="TargetsObject"/>),
 /// else to the target location (0x1414ec5b0).
 /// </summary>
-public sealed record TriggerBeamData(int Row, int RelocateMax, int RelocateMin, bool TargetsObject);
+public sealed record TriggerBeamData(int Row, int RelocateMax, int RelocateMin, bool TargetsObject, int Cells = 0);
 
 /// <summary>One type a SpawnObject row can create (a MiscObjects row): its .ot type path, the components the client
 /// deserializes, its shared states and timers, its Animated .ao and that .ao's default clip with its length and contact

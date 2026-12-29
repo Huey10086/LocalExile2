@@ -11,9 +11,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// (0x141ed7e30, 0x141ed7d60). That these are the names of the two event hashes 0x8ea2 and 0xe440 is inferred: the other way
 /// round no late release would ever fail;</item>
 /// <item>the window is <c>perfect_strike_timing_window_base_ms</c> × (100 + <c>perfect_timing_window_ms_+%</c>) / 100, 100 ms at
-/// least (0x1427ffbf0).</item>
+/// least (0x1427ffbf0), times how much the clip is stretched: over the action's speed (1.0.1: 0x141effea0, 0x1420046c0), for the
+/// bows' also × <c>skill_animation_duration_multiplier_override</c> (0x141f40550); 0.1 s at least (0x141ee8b30).</item>
 /// </list>
-/// Inferred: that the window is not scaled by the action's speed, and that the end lasts <c>channel_end_duration_as_%_of_use_time</c>
+/// Inferred: that the end lasts <c>channel_end_duration_as_%_of_use_time</c>
 /// × <c>channel_skill_end_animation_duration_multiplier_permyriad</c> of the attack's time. Without the clip's events (a
 /// player-clips.json written before them) the skills stay what they were: a plain shot, a plain rush.
 ///
@@ -71,6 +72,7 @@ public sealed partial class InstanceSessionPoe2
                 Of("channel_skill_end_animation_duration_override_ms") / 1000.0) { Stages = stages, AimFrom = Walk.Cell(now) };
             if (monster is int first) Provoke(first);
             _attackFreeAt = Math.Max(start + channel, stages[^1]);
+            PaceCharge(skillId, start);
             return true;
         }
         double end = use * (Of("channel_end_duration_as_%_of_use_time") is > 0 and var share ? share / 100.0 : 1)
@@ -89,15 +91,45 @@ public sealed partial class InstanceSessionPoe2
             return true;
         }
         if (PlayerClips.PerfectMarks(ClassRow.ObjectType, gem.Effect.Id, MainHand?.Stance, OffHand?.Stance, channel) is not { } marks) return false;
-        const string Wider = "perfect_timing_window_ms_+%";
-        double window = Math.Max(100, Math.Round(Of("perfect_strike_timing_window_base_ms")
-            * (100 + gem.Effect.Sets.Sum(s => s.Stats.GetValueOrDefault(Wider)) + GemModifiers(skillId).Stat(Wider) + TasalioWindow(skillId) + PlayerStatBag().GetValueOrDefault(Wider)
-                + FlaskDuring("local_flask_grant_perfect_timing_window_+%_during_flask_effect")) / 100.0, MidpointRounding.AwayFromZero)) / 1000;
+        // As long as the clip is stretched: the attack's time over the weapon's own, and the skill's multiplier.
+        double own = weapon.AttackMs > 0 ? (weapon.AttackMs + (combat?.AddedAttackMs ?? 0)) / 1000.0 : Poe2AttackTime.MissingBaseSeconds;
+        double window = Math.Max(LeastWindow, WindowMs(skillId, gem) / 1000.0 * channel / own);
         _timed = new(skillId, weapon, monster, aim, start, ShortestChannel(skillId), start + marks.Leeway, start + marks.MaxStage + window, end) { AimFrom = Walk.Cell(now) };
         MoveByClip(gem.Effect.Id, start, channel, Walk.Cell(now), aim);
+        if (GemModifiers(skillId).Stat("support_stomping_ground") != 0 && TriggeredUse(skillId, gem, now) is { } steps && _timed is var on)
+            StompClip(steps, gem.Effect.Id, start, channel, () => ReferenceEquals(_timed, on));
         if (monster is int m) Provoke(m);
         _attackFreeAt = start + channel;
+        PaceCharge(skillId, start);
         return true;
+    }
+
+    private const string WiderWindow = "perfect_timing_window_ms_+%", WiderByFlask = "local_flask_grant_perfect_timing_window_+%_during_flask_effect";
+    private const double LeastWindow = 0.1;
+
+    /// <summary>virtual_perfect_strike_timing_window_ms.</summary>
+    internal static uint PerfectWindowStat => 0x4901u;
+
+    // The skill's window before its clip's speed (1.0.1: 0x1428144e0); 0 for a skill without one.
+    private int WindowMs(uint skillId, Poe2Gems.Gem gem) =>
+        gem.Effect.Sets is not [var main, ..] || main.Stats.GetValueOrDefault("perfect_strike_timing_window_base_ms") is not (> 0 and var own) ? 0
+            : Math.Max(100, (int)Math.Round(own * (100 + gem.Effect.Sets.Sum(s => s.Stats.GetValueOrDefault(WiderWindow)) + GemModifiers(skillId).Stat(WiderWindow) + TasalioWindow(skillId)
+                + PlayerStatBag().GetValueOrDefault(WiderWindow) + FlaskDuring(WiderByFlask)) / 100.0, MidpointRounding.AwayFromZero));
+
+    // The client's action reads the final from its record: without it its window was always the least, 0.1 s.
+    private GrantedSkillPoe2 WithPerfectWindow(GrantedSkillPoe2 record, Poe2Gems.Gem gem) =>
+        WindowMs(record.Id, gem) is not (> 0 and var ms) ? record
+            : record with { SkillStats = [.. (record.SkillStats ?? []).Where(s => s.Key != PerfectWindowStat), (PerfectWindowStat, ms)] };
+
+    private int _windowOfFlask;
+
+    // A flask that widens the window began or ended.
+    private IEnumerable<byte[]> FlaskChangesWindow()
+    {
+        int now = FlaskDuring(WiderByFlask);
+        if (now == _windowOfFlask) return [];
+        _windowOfFlask = now;
+        return PassiveSkillRecordsChanged();
     }
 
     // A stun or a freeze cuts the channel, and what it costs: the hold starts a new one after it.
@@ -123,6 +155,7 @@ public sealed partial class InstanceSessionPoe2
             yield break;
         }
         if (t.Stages is [.., var full] && now >= full && t.LetGo is null && GemOf(t.Skill)?.Gem.Effect.Id == SuperchargedSlam) t.LetGo = full;
+        if (t.Stages is [.., var last] && now >= last + CleaveHeldSeconds && t.LetGo is null && GemOf(t.Skill)?.Gem.Effect.Id == Worldcutter) t.LetGo = last + CleaveHeldSeconds;
         if (t.LetGo is null)
         {
             if (_held is { } held && held.SkillId == t.Skill)
@@ -135,6 +168,7 @@ public sealed partial class InstanceSessionPoe2
         }
         double at = Math.Max(t.LetGo.Value, t.Start + t.Least);
         if (now < at) yield break;
+        bool walked = WalksCharging(t.Skill);
         _timed = null;
         EndClipMove(now);
         var stands = Walk.Cell(now);
@@ -144,9 +178,12 @@ public sealed partial class InstanceSessionPoe2
         _attackFreeAt = at;
         _timedEnd = (t.LetGo >= t.From && t.LetGo <= t.To, t.End, GemOf(t.Skill)?.Gem.Effect.Id is StagedArrow or SuperchargedSlam or Worldcutter ? t.Stages.Count(s => s <= at) : null);
         foreach (var m in PerfectionOn(t.Skill, _timedEnd.Value.Perfect, now)) yield return m;
+        int stacks = _tasalio;
         foreach (var m in TasalioOn(t.Skill, _timedEnd.Value.Perfect, now)) yield return m;
+        if (_tasalio != stacks) foreach (var m in PassiveSkillRecordsChanged()) yield return m;     // the next window
         try { BeginSkillAttack(t.Skill, t.Weapon, t.Monster is int i && _monsterLife[i] > 0 ? i : null, t.Aim, at); }
         finally { _timedEnd = null; }
+        if (walked) Walk.PauseUntil(_attackFreeAt);
         ChannelDropped(t.Skill, at);   // the attack was refused
         if (t.LetGo >= t.From && t.LetGo <= t.To) foreach (var m in FlasksOfPerfectTiming(at)) yield return m;
         yield return InstanceSkillsPoe2.FinishChannel(PlayerId, _clientSequence);
@@ -171,7 +208,7 @@ public sealed partial class InstanceSessionPoe2
         _perfection = perfect ? Math.Min(PerfectionStacks, _perfection + gained) : 0;
         if (_perfection == 0) return [.. RemoveBuff(PlayerId, PerfectionBuff), .. GiveSpiritStats(PerfectionBuff, now)];
         _perfectionUntil = now + PerfectionSeconds;
-        return [.. ApplyBuff(PlayerId, PerfectionBuff, PerfectionSeconds, now, stacks: _perfection), .. GiveSpiritStats(PerfectionBuff, now, ("perfection_damage_+%_final", Poe2Build.Stat(0x5332), PerfectionMore * _perfection))];
+        return [.. ApplyBuff(PlayerId, PerfectionBuff, PerfectionSeconds, now, stacks: _perfection), .. GiveSpiritStats(PerfectionBuff, now, ("perfection_damage_+%_final", 0x5335u, PerfectionMore * _perfection))];
     }
 
     private IEnumerable<byte[]> PerfectionTick(double now)
@@ -211,6 +248,7 @@ public sealed partial class InstanceSessionPoe2
         // has struck (it plays the hits it is sent): ours, each enemy once.
         double length = Math.Max(1, Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y)), far = SetRange(use, dash) * use.Modifiers.RadiusMultiplier;
         (int X, int Y) ahead = (end.X + (int)Math.Round(aim.X / length * far), end.Y + (int)Math.Round(aim.Y / length * far));
+        if (use.Modifiers.Stat("support_stomping_ground") != 0) StompClip(use, use.Gem.Effect.Id + (use.Perfect ? "|perfect" : "|end"), start, seconds, () => true);
         // He crosses from the end clip's dash_start on, and is there at its contact: in the real client 75 cells in 0.2 s, from 0.2 s before the server's
         // contact on (2026-12-27, two uses). That he goes evenly is read off those films.
         if (ClipMoves && AllGlides && PlayerClips.DashStartsAt(ClassRow.ObjectType, use.Gem.Effect.Id + (use.Perfect ? "|perfect" : "|end"), MainHand?.Stance, OffHand?.Stance, seconds) is { } dashes
@@ -220,10 +258,11 @@ public sealed partial class InstanceSessionPoe2
                 if (_playerLife <= 0) return;
                 var at = Walk.Cell(t);
                 _backflip = new(at, end, t, contact, OfClip: true);
+                _ownWay = (at, end, contact, OwnWaySlack);
             }, cancellable: true);
         Schedule(contact, t =>
         {
-            Walk.Place(end.X, end.Y, t);
+            SetDown(end, t);
             double radius = SetRadius(use, 0) + AreaSlack, half = SetRadius(use, 0) / 2;
             var (min, max) = use.Damage(dash);
             var sent = new List<byte[]>();

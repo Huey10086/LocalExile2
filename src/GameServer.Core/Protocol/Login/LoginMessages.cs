@@ -11,19 +11,14 @@ public interface ILoginMessage
 
     /// <summary>Writes the fields after the id.</summary>
     void WriteFields(LoginWriter w);
-
-    /// <summary>Most messages use the same fields across builds.</summary>
-    void WriteFields(LoginWriter w, LoginDialect dialect) => WriteFields(w);
 }
 
 public static class LoginMessage
 {
-    public static byte[] Encode(ILoginMessage m) => Encode(m, LoginDialect.Poe2);
-
-    public static byte[] Encode(ILoginMessage m, LoginDialect dialect)
+    public static byte[] Encode(ILoginMessage m)
     {
-        var w = new LoginWriter().U16(Poe2Build.LoginToWire(m.MessageId, dialect));
-        m.WriteFields(w, dialect);
+        var w = new LoginWriter().U16(Poe2Build.LoginToWire(m.MessageId));
+        m.WriteFields(w);
         return w.ToArray();
     }
 }
@@ -249,9 +244,6 @@ public sealed record EpicLogin(string Name, byte Realm, byte[] Token) : ILoginMe
 
 public enum LoginDirection { ServerToClient, ClientToServer }
 
-/// <summary>PoE2 0.5.5 and 1.0. Each connection uses a single dialect in both directions.</summary>
-public enum LoginDialect { Poe2, Poe2V100 }
-
 /// <summary>Id → layout tables for both directions and a framing-free stream decoder.</summary>
 public static class LoginCodec
 {
@@ -260,7 +252,7 @@ public static class LoginCodec
     private static ILoginMessage ReadKeyExchange(ushort id, ref LoginReader r) => new KeyExchange(r.Blob(), r.Blob());
     private static ILoginMessage ReadEmpty(ushort id, ref LoginReader r) => new EmptyMessage(id);
 
-    // Logical ids for PoE2 0.5.5f. The 1.0 tables below override only the layouts that changed.
+    // The tables use logical ids, 0.5.5f's. Only the codec translates between them and the wire ids (Poe2Build.LoginToWire).
     private static readonly Dictionary<ushort, Reader> Poe2ServerToClient = new()
     {
         [0x01] = ReadEmpty, [0x02] = ReadKeyExchange, [0x04] = LoginResultPoe2.Read,
@@ -287,31 +279,20 @@ public static class LoginCodec
         [0x3f] = WStringMessage.Read, [0x40] = WStringMessage.Read, [0x42] = U8Message.Read, [0x46] = U32Message.Read,
     };
 
-    // The tables use logical ids. Only the codec translates between logical ids and wire ids.
-    private static readonly Dictionary<ushort, Reader> Poe2V100ServerToClient = new(Poe2ServerToClient)
-    {
-        [0x04] = LoginResultPoe2.Read100, [0x15] = CharacterListPoe2.Read100,
-    };
-    private static readonly Dictionary<ushort, Reader> Poe2V100ClientToServer = new(Poe2ClientToServer)
-    {
-        [0x10] = CharacterDetailRequestPoe2.Read100,
-    };
-
-    public static bool IsKnown(LoginDirection dir, ushort id, LoginDialect dialect) =>
-        Poe2Build.LoginFromWire(id, dialect) is ushort logical && Table(dir, dialect).ContainsKey(logical);
+    public static bool IsKnown(LoginDirection dir, ushort id) =>
+        Poe2Build.LoginFromWire(id) is ushort logical && Table(dir).ContainsKey(logical);
 
     /// <summary>
     /// Decodes one message from the start of <paramref name="buf"/>. Returns false if more bytes are needed. An unknown
     /// id throws: without a length prefix the rest of the stream cannot be resynchronized.
     /// </summary>
-    public static bool TryDecode(LoginDirection dir, ReadOnlySpan<byte> buf, out ILoginMessage? message, out int consumed,
-        LoginDialect dialect)
+    public static bool TryDecode(LoginDirection dir, ReadOnlySpan<byte> buf, out ILoginMessage? message, out int consumed)
     {
         message = null; consumed = 0;
         var r = new LoginReader(buf);
         ushort wire = r.U16();
         if (r.Short) return false;
-        if (Poe2Build.LoginFromWire(wire, dialect) is not ushort id || !Table(dir, dialect).TryGetValue(id, out var read))
+        if (Poe2Build.LoginFromWire(wire) is not ushort id || !Table(dir).TryGetValue(id, out var read))
             throw new InvalidDataException($"unknown {dir} login message 0x{wire:x4}");
         var m = read(id, ref r);
         if (r.Short) return false;
@@ -319,12 +300,5 @@ public static class LoginCodec
         return true;
     }
 
-    private static Dictionary<ushort, Reader> Table(LoginDirection dir, LoginDialect dialect) => (dir, dialect) switch
-    {
-        (LoginDirection.ServerToClient, LoginDialect.Poe2V100) => Poe2V100ServerToClient,
-        (LoginDirection.ClientToServer, LoginDialect.Poe2V100) => Poe2V100ClientToServer,
-        (LoginDirection.ServerToClient, LoginDialect.Poe2) => Poe2ServerToClient,
-        (LoginDirection.ClientToServer, LoginDialect.Poe2) => Poe2ClientToServer,
-        _ => throw new ArgumentOutOfRangeException(nameof(dialect)),
-    };
+    private static Dictionary<ushort, Reader> Table(LoginDirection dir) => dir == LoginDirection.ServerToClient ? Poe2ServerToClient : Poe2ClientToServer;
 }

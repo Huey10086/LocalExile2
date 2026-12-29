@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.World;
@@ -20,11 +21,33 @@ public static class Poe2WoundedMan
     public const double HoldSeconds = 6.0;
 
     /// <summary>IntroZombieStab, Animation.datc64's row (1.0).</summary>
-    public static ushort StabAnimation => Protocol.Poe2Build.Animation(797);
+    public static ushort StabAnimation => 798;
 
-    /// <summary>His intro_01's event <c>spike_dropped</c>. Chosen for the weapon's fall: the data name no moment for the
-    /// weapon itself, and this is the scene's only drop, 0.2 s before the player can move again.</summary>
-    public const double WeaponDropSeconds = 5.8;
+    /// <summary>His three lines, the weapon's fall and "Find Clearfell" as recorded on the official server (28 Dec, 1.0.1; one visit).
+    /// <c>Game_POE2_WOUNDED_MAN_WORDS=0</c>: he is silent, the weapon falls at 5.8 s (his intro_01's event <c>spike_dropped</c>), and the
+    /// quest starts at entry, as until then.</summary>
+    public static bool Words { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WOUNDED_MAN_WORDS") != "0";
+
+    /// <summary>When his weapon falls in the scene: recorded once, 5.575 s after his talk was closed, with his last line.</summary>
+    public static double WeaponDropSeconds => Words ? 5.575 : 5.8;
+
+    /// <summary>The flag of TheMiller's first step ("Find Clearfell"), and when it comes in the scene: recorded once, between 9.98 and
+    /// 10.23 s after his talk was closed.</summary>
+    public const string DyingWords = "SamuelDyingWords", Attacked = "SamuelZombieAttackSeen";
+    public const double DyingWordsSeconds = 10.1;
+
+    /// <summary>His NPCs row and his NPCTextAudio rows in 1.0.1: as she came within 90 cells (recorded once, 87.2 cells), as the
+    /// scene began, and with the weapon's fall, 1.3 s delayed. Other builds' rows are not known.</summary>
+    public const ushort NpcRow = 683, CallLine = 12113, StabLine = 12115, LastLine = 12116;
+    public const int CallReach = 90;
+    public const uint LastLineDelayMs = 1300;
+
+    /// <summary>Whether he says his lines: the rows above are this build's.</summary>
+    public static bool Speaks => Words;
+
+    /// <summary>Whether "Find Clearfell" waits for his words: he is in the area and has not died yet.</summary>
+    public static bool WordsAwaited(IEnumerable<ServerObjectPoe2>? objects, IReadOnlySet<string> flags) =>
+        Words && !flags.Contains(Attacked) && objects?.Any(Is) == true;
 
     /// <summary>A server-side name among the character's quest flags (as <see cref="Poe2QuestObjects.BenchToolsUsed"/>; no
     /// QuestFlags row): the starting weapon was held back for the scene and not picked up yet.</summary>

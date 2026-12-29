@@ -96,20 +96,35 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Lich, Eldritch Empowerment ----
 
-    // "Sacrifice {0}% of maximum Energy Shield when you Cast a Spell; Spells that Sacrifice Energy Shield this way deal {0}% more
-    // Damage": you cannot sacrifice what you do not have, so without energy shield there is no more damage. No damage taken, and the
+    // "Sacrifice {0}% of maximum Energy Shield when you Cast a Spell; Spells for which this Sacrifice was fully made deal {1}% more
+    // Damage": of every spell, a curse too, and less energy shield than the share is given for nothing. The more is one of all the spell's
+    // damage (combined_all_damage_+%_final, 0x1426ce5b5), so of its damage over time as well. No damage taken, and the
     // recharge goes on (sacrificing_energy_shield_does_not_interrupt_recharge).
     private SkillCastPoe2 SacrificeShield(SkillCastPoe2 cast, double now, List<byte[]> sent)
     {
-        if (cast.Triggered || cast.LevelSet(0) is not { Damage.Count: > 0 } || _playerEnergyShield <= 0
-            || BagStat("spells_sacrifice_%_of_your_energy_shield") is not (var share and > 0)) return cast;
-        int lost = Math.Min(_playerEnergyShield, _maximumEnergyShield * share / 100);
-        if (lost <= 0) return cast;
+        if (cast.Triggered || !cast.Is("Spell")) return cast;
+        double more = SacrificeShield(now, sent);
+        return more == 1 ? cast : cast with { DamageMore = cast.DamageMore * more, MoreBeforeSupports = cast.MoreBeforeSupports * more };
+    }
+
+    // A minion's raise that is a spell; the minions' own damage is not the spell's.
+    private List<byte[]> SacrificedFor(uint skillId, double now)
+    {
+        var sent = new List<byte[]>();
+        if (GemOf(skillId)?.Gem.Effect.Is("Spell") == true) SacrificeShield(now, sent);
+        return sent;
+    }
+
+    // One spell's sacrifice: what its damage is multiplied by.
+    private double SacrificeShield(double now, List<byte[]> sent)
+    {
+        if (_playerEnergyShield <= 0 || BagStat("spells_sacrifice_%_of_your_energy_shield") is not (var share and > 0)) return 1;
+        int whole = _maximumEnergyShield * share / 100, lost = Math.Min(_playerEnergyShield, whole);
+        if (lost <= 0) return 1;
         _playerEnergyShield -= lost;
         if (BagStat("sacrificing_energy_shield_does_not_interrupt_recharge") == 0) _lastHitAt = now;
         sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
-        double more = 1 + BagStat("ascendancy_lich_spell_damage_+%_final_when_sacrificing_energy_shield") / 100.0;
-        return cast with { DamageMore = cast.DamageMore * more, MoreBeforeSupports = cast.MoreBeforeSupports * more };
+        return lost < whole ? 1 : 1 + BagStat("ascendancy_lich_spell_damage_+%_final_when_sacrificing_energy_shield") / 100.0;
     }
 
     // ---- Martial Artist, Way of the Mountain ----
@@ -179,7 +194,7 @@ public sealed partial class InstanceSessionPoe2
         double phase = (now - _sandsFrom) % (2 * SandsSeconds) / SandsSeconds, down = Math.Abs(1 - phase);      // 1 at first, 0 after ten seconds
         int speed = 1 + (int)Math.Round(59 * down, MidpointRounding.AwayFromZero), area = 61 - speed;
         List<(string, uint, int)> stats = [];
-        if (speeds) stats.Add(("skill_speed_+%", Poe2Build.Stat(0x4ca8), speed));
+        if (speeds) stats.Add(("skill_speed_+%", 0x4caau, speed));
         if (widens) stats.Add(("base_skill_area_of_effect_+%", 0x1a9, area));
         var given = GiveSpiritStats(SandsSpeedBuff, now, [.. stats]).ToList();
         if (given.Count == 0 && HasBuff(PlayerId, speeds ? SandsSpeedBuff : SandsAreaBuff, now)) return [];
@@ -201,8 +216,8 @@ public sealed partial class InstanceSessionPoe2
 
     // Acolyte of Chayula, Unravelling: "your Chaos Damage randomly either also contributes to Freeze buildup, Flammability and Ignite
     // Magnitudes, or Shock chance - changing which it contributes to every two seconds": always to another one than before.
-    private static readonly (string Buff, string Stat, uint Key)[] UnravellingKinds =
-        [("unravelling_ignite", "base_chaos_damage_can_ignite", Poe2Build.Stat(0x2dea)), ("unravelling_shock", "chaos_damage_can_shock", Poe2Build.Stat(0x64c)), ("unravelling_freeze", "chaos_damage_can_freeze", Poe2Build.Stat(0x1952))];
+    internal static readonly (string Buff, string Stat, uint Key)[] UnravellingKinds =
+        [("unravelling_ignite", "base_chaos_damage_can_ignite", 0x2debu), ("unravelling_shock", "chaos_damage_can_shock", 0x64du), ("unravelling_freeze", "chaos_damage_can_freeze", 0x1953u)];
     private int _unravelling = -1;
     private double _unravellingUntil;
 
@@ -246,7 +261,7 @@ public sealed partial class InstanceSessionPoe2
         _jade = stacks;
         return stacks == 0 ? [.. RemoveBuff(PlayerId, JadeBuff), .. GiveSpiritStats(JadeBuff, now)]
             : [.. ApplyBuff(PlayerId, JadeBuff, double.PositiveInfinity, now, stacks: stacks),
-                .. GiveSpiritStats(JadeBuff, now, ("base_additional_physical_damage_reduction_%", Poe2Build.Stat(0x408), stacks * BagStat("additional_physical_damage_reduction_%_per_jade")))];
+                .. GiveSpiritStats(JadeBuff, now, ("base_additional_physical_damage_reduction_%", 0x409u, stacks * BagStat("additional_physical_damage_reduction_%_per_jade")))];
     }
 
     // "Consume all stacks of Jade to grant Guard based off your maximum Life for each Jade consumed", at the end of its cast.

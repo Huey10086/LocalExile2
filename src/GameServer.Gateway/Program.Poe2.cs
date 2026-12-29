@@ -60,12 +60,11 @@ partial class Program
     // Game_POE2_TRACE=1 logs every decrypted client chunk (its first 48 bytes), to map new C→S messages.
     static bool Poe2Trace = Environment.GetEnvironmentVariable("Game_POE2_TRACE") == "1";
 
-    // The client build's message ids, as shifts from the code's (Poe2WireIds): selected by Game_POE2_BUILD unless Game_POE2_ID_SHIFTS
-    // gives others ("2f1:3": hex first id, shift; "0:0" for none, a 0.5.5e client), to find the ids of a new build.
+    // The client build's message ids, as shifts from the code's (Poe2WireIds): Game_POE2_ID_SHIFTS
+    // gives others ("2f1:3": hex first id, shift; "0:0" for none), to find the ids of a new build.
     static readonly Poe2WireIds Poe2Ids = Environment.GetEnvironmentVariable("Game_POE2_ID_SHIFTS") is { Length: > 0 } shifts
         ? Poe2WireIds.Parse(shifts)
-        : GameServer.Core.Protocol.Poe2Build.Is101 ? Poe2WireIds.Client101
-        : GameServer.Core.Protocol.Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+        : Poe2WireIds.Client;
 
     // The server mods (Agents/docs/modding.md), from the mods folder or the one Game_POE2_MODS names (0: none).
     static GameServer.Core.Modding.ModHost? Poe2Mods;
@@ -73,6 +72,11 @@ partial class Program
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
         Console.WriteLine($"[gateway] PoE2 profile {GameServer.Core.Protocol.Poe2Build.Profile}");
+        if (Poe2DataBuild.Refusal(Path.Combine("data", "poe2")) is { } otherData)
+        {
+            Console.Error.WriteLine($"[gateway] {otherData}");
+            return 2;
+        }
         var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
         if (!IPAddress.IsLoopback(bind))
         {
@@ -245,6 +249,10 @@ partial class Program
                 var (area, instance) = (ticket.Area, ticket.Instance);
                 string instanceKey = Poe2InstanceKey(area, instance, ticket.Created);
                 if (ticket.Session != 0) entered = opening.Ticket;
+                // What belongs to the instance she left stays there, and this one's is hers again (before anybody reads her flags).
+                var instanceFlags = Poe2InstanceFlags.Enabled ? Poe2InstanceFlags.Of(Poe2GemTable.Value.ClientTables) : null;
+                if (instanceFlags is not null)
+                    ticket = ticket with { QuestFlags = [.. Poe2FlagsOfInstances.Enter(instanceKey, ticket.MemoryKey, Poe2Areas.ByHash(area)?.Town == true, ticket.QuestFlags, instanceFlags)] };
                 // An open map is served as it was checked before its waystone was taken (PreparePoe2Map). Else a seed that stops the
                 // generator is replaced before the client hears of it. The capture tour keeps its own.
                 var prepared = atlasSaves is null ? null : PreparedFor(ticket.MemoryKey, area, ticket.Seed, instance);
@@ -261,11 +269,17 @@ partial class Program
                 if (latency is null)
                     Console.WriteLine($"[gateway] {remote} no {Poe2LatencyAnswers.DefaultPath} or {Poe2LatencyAnswers.SideStreamPath}: the F1 network graph does not work (scripts/re/poe2/client_constants.py or side_stream.py)");
                 var gate = new SemaphoreSlim(1, 1);
+                var silence = new Poe2ClientSilence();
+                static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
                 // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate).
                 byte[] Seal(byte[] message, string? log)
                 {
                     message = Poe2Ids.ToWire(message);
-                    if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
+                    if (log is not null)
+                    {
+                        Console.WriteLine($"[gateway] {remote} => {log}");
+                        silence.Sent(Now(), log);
+                    }
                     ciphers.Send.Process(message);
                     return message;
                 }
@@ -304,6 +318,7 @@ partial class Program
                     ? Poe2MapNumbers.Value.For(visited, ticket.MemoryKey, instance, ticket.Created) : 0;
                 await Send(Poe2AreaInstance(area, seed, instance, ticket.QuestFlags, Poe2QuestObjectTypes.Value, areaRow, worldMapSeed).Encode(),
                     $"0x1e area 0x{area:x4} seed {seed} instance {instance} map number 0x{worldMapSeed:x8}");
+                Poe2OldConnections.Arrived(opening.Ticket);
 
                 var row = Poe2Classes.Of(ticket.Class);
                 // The client derives no life or mana from the attributes: the final values go in the Stats, full pools.
@@ -331,13 +346,19 @@ partial class Program
                 var layout = await areaData;
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 var serverObjects = Poe2AreaServerObjects(remote, area,
-                    Poe2WithTileNpcs(remote, area, Poe2WithQuestObjects(remote, area, objects, layout), layout), areaRow?.Level);   // wave 102; the tiles' glyphs
+                    Poe2WithTileNpcs(remote, area, Poe2WithQuestObjects(remote, area, objects, layout), layout), areaRow?.Level, Poe2InstanceMemory.Altars(instanceKey));   // wave 102; the tiles' glyphs
                 serverObjects = Poe2SwitchDoors.Served(serverObjects, Poe2SwitchesUsed(instanceKey));
+                var crowbellPlaces = Poe2Bosses.Enabled && Poe2CrowbellArena.Enabled
+                    ? Poe2CrowbellArena.Of([.. (layout.Objects ?? []).Select(o => (o.Type, o.X, o.Y)), .. layout.Points.Select(o => (o.Name, o.X, o.Y))]) : null;
+                bool crowbellDead = crowbellPlaces is null || Poe2KilledBosses.In(instanceKey).Any(k => k.Split('#')[0] == Act1BossScripts.Crowbell);
+                serverObjects = Poe2CrowbellArena.Served(serverObjects, crowbellDead);
+                serverObjects = Poe2ArenaDoors.Served(serverObjects, !Poe2Bosses.Enabled || Poe2KilledBosses.In(instanceKey).Any(k => k.Split('#')[0] == Act1BossScripts.Executioner));
                 // Before anybody reads the walk grid: the player's walk, the monsters' and minions', the packs, the drops and the chests.
                 layout = Poe2ClosedBySent(remote, Poe2AreaId(area), layout, serverObjects);
                 if (tour is null)
                     layout = Poe2ClosedByChests(remote, Poe2AreaId(area), layout, Poe2StandingChests(objects, layout, Poe2ChestTable.Value, Poe2ChestsOn, Poe2QuestObjectsOn), Poe2ChestTable.Value,
                         ServerLevelsPoe2.HullOf, Environment.GetEnvironmentVariable("Game_POE2_SENT_HULLS"));
+                layout = WithTrialRoomsOnOpenGround(layout);   // the crystals stand in the ground they close
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.CaravanStop, area, objects, exits);   // wave 90, 99
                 ticket = Poe2EnterCaravan(remote, opening.Ticket, ticket, area, inventorySaves);
@@ -394,10 +415,13 @@ partial class Program
                     [.. monsters.Where(m => !m.Dormant).Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY)), .. chests.Select(c => (c.GridX, c.GridY))])];
                 // What was placed since the level's own were closed, before the session takes the grids.
                 layout = Poe2ClosedByPlaced(remote, Poe2AreaId(area), layout, serverObjects.Skip(levels), ServerLevelsPoe2.ClosingOf, Environment.GetEnvironmentVariable("Game_POE2_SENT_HULLS"));
+                // The Devourer's bodies close the ground as the fight goes on. (Before the doors: they open the grids they were given.)
+                if (monsters.Any(m => m.VarietyId == Act1BossScripts.Devourer)) layout = layout.WithOwnGrids();
                 // The last: opening a door writes into the grids the session reads. The packs were drawn on the open ground, behind the door too.
                 (layout, serverObjects, var doorGrounds) = Poe2ClosedByDoors(layout, serverObjects, ServerLevelsPoe2.HullOf, tour is null && Poe2QuestBlocking.Enabled);
+                serverObjects = Poe2CrowbellArena.OutIsOpen(serverObjects, doorGrounds);
                 // The arenas' fields come and go in the same grids: a second copy would leave the doors' ground in the first.
-                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled, own: doorGrounds.Count > 0);
+                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled && Poe2ArenaDoors.Enabled, own: doorGrounds.Count > 0);
                 walkable = layout.Walkable ?? walkable;
                 serverObjects = Poe2ArenaTests.WithPassed([.. serverObjects], Poe2ArenaTests.In(Poe2AreaId(area), objects), questFlagSet);
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
@@ -418,7 +442,7 @@ partial class Program
                     Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(Poe2Experience.ExperienceFor(ticket.Level), ticket.Experience),
                     // With the gem table, which has the additional stat sets of the Duelist's and the Sorceress's first
                     // weapons: a record without them misaligns the client's reader (Poe2StartingSkills.ExtraStatSets).
-                    Skills: [.. Poe2StartingSkills.For(row, weapon, gems: Poe2GemTable.Value),
+                    Skills: [.. Poe2StartingSkills.For(row, weapon, gems: Poe2GemTable.Value, characterLevel: ticket.Level),
                         .. InstanceGemsPoe2.Skills(Poe2GemTable.Value, ticket.Gems ?? [], InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, weapon)))],
                     Visible: weapon is null ? null : [Poe2Items.Visible(weapon)],
                     // The flags the character already has: without them the 0x2f9 after the entry turns them all on at
@@ -431,6 +455,7 @@ partial class Program
                     itemTypes: Poe2ItemTypes.Value, weapon: weapon, serverObjects: serverObjects,
                     questFlags: [.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags], waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: sessionArea,
                     onQuestFlags: flags => {
+                        if (instanceFlags is not null) Poe2FlagsOfInstances.Note(instanceKey, ticket.MemoryKey, flags, instanceFlags);
                         if (trialsEnabled) inventorySaves.SaveTrialFlags(flags);
                         else SavePoe2List(remote, inventorySaves, "set_quest_flags", flags);
                     },
@@ -474,11 +499,14 @@ partial class Program
                     trialMode: trials ? TrialModePoe2.Encounter : trialsEnabled ? TrialModePoe2.Campaign : TrialModePoe2.Off)
                 {
                     ClientDevice = (byte)opening.Flag,
+                    ClosesGround = (model, at, rotation) => layout.CloseUnder(model, ServerLevelsPoe2.HullOf(model), at, rotation),
                     DoorGrounds = doorGrounds, SwitchesUsedBefore = Poe2SwitchesUsed(instanceKey),
                     OnSwitchUsed = type => Poe2UsedSwitches[(instanceKey, type)] = true,
                     StashLayouts = Poe2StashLayoutTable.Value,
                     Mods = Poe2Mods,
                     EssencePrisons = Poe2PlacedPrisons.GetValueOrDefault(instanceKey) ?? [],
+                    FungalBurst = Poe2FungalBurst(objects, areaRow?.Level ?? 1),
+                    SpiritPlace = tour is null ? Poe2SpiritPlace(objects) : null,
                     Shrines = Poe2PlacedShrines.GetValueOrDefault(instanceKey) ?? [], ShrineTable = Poe2ShrinesServed(instanceKey).Shrines,
                     OnShrineUsed = shrine => Poe2UsedShrines[(instanceKey, shrine)] = true,
                     OnPrisonEmptied = prison => Poe2EmptiedPrisons[(instanceKey, prison)] = true,
@@ -538,10 +566,11 @@ partial class Program
                     OnBossKilled = boss => Poe2BossDied(remote, instanceKey, boss), KilledBefore = Poe2KilledBosses.In(instanceKey),
                     // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2, when it is served.
                     QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") != "0",
-                    Benches = Poe2Benches.Enabled,   // the crafting benches, Game_POE2_BENCHES (on by default on 1.0)
+                    Benches = Poe2Benches.Enabled,   // the crafting benches, Game_POE2_BENCHES (on by default)
                     // Wave 102: the quest objects' triggers, the reward window, SendOpenScreen.
                     QuestObjectsOn = Poe2QuestObjectsOn, QuestTriggers = Poe2QuestTriggers(remote, area, objects, layout),
-                    BossMarkers = [.. (layout.Objects ?? []).Where(o => o.Type.StartsWith(InstanceSessionPoe2.BossMarkerType, StringComparison.Ordinal))],
+                    BossMarkers = InstanceSessionPoe2.BossPlaces(layout.Objects ?? []), BossPath = Poe2BossPath.Of(layout.Objects ?? []),
+                    CrowbellArena = crowbellPlaces,
                     QuestDropMarkers = [.. layout.QuestMarkers.Where(o => Poe2QuestObjects.DropMarkers.ContainsKey(o.Type))], Telepads = layout.Telepads,
                     FarrowPlaces = Poe2DesertedPost.FarrowPlaces(objects),
                     // Plunder's Point's explosives, Game_POE2_EXPLOSIVES=1 (Poe2Expedition).
@@ -568,7 +597,7 @@ partial class Program
                 };
                 if (Poe2HardcoreDeathsOn && ticket.Hardcore) session.OnHardcoreDeath = () => SavePoe2HardcoreDeath(remote, inventorySaves, ticket.Character);
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
-                session.WaitForClient = GameServer.Core.Protocol.Poe2Build.Is100;
+                session.WaitForClient = true;
                 var groundVisit = new Poe2InstanceItems.Visit($"{instanceKey}|{ticket.MemoryKey}", session.TakeGroundItems, inventorySaves.Drain);
                 leaveInstance = saved =>
                 {
@@ -614,6 +643,7 @@ partial class Program
                 {
                     Console.WriteLine($"[gateway] cosmetic slot table unavailable, model updates disabled: {e.Message}");
                 }
+                session.TrialLog = line => Console.WriteLine($"[gateway] ERROR {remote} trial: {line}");
                 session.CosmeticLog = line => Console.WriteLine($"[gateway] {remote} cosmetics: {line}");
                 session.ShopLog = line => Console.WriteLine($"[gateway] {remote} shop: {line}");
                 // Bundles grant their parts (data/poe2/mtx-bundles.json, from the client's cached catalogue by mtx.py).
@@ -644,6 +674,7 @@ partial class Program
                 session.EndgameLog = line => Console.WriteLine($"[gateway] {remote} endgame: {line}");
                 session.CheckpointLog = line => Console.WriteLine($"[gateway] {remote} {line}");
                 session.DropLog = line => Console.WriteLine($"[gateway] {remote} drop: {line}");
+                session.SkillLog = line => Console.WriteLine($"[gateway] {remote} {line}");
                 session.AmmunitionLog = line => Console.WriteLine($"[gateway] {remote} ammunition: {line}");
                 session.CurrencyLog = line => Console.WriteLine($"[gateway] {remote} currency: {line}");
                 int aheads = 20;   // a fault of ours; the first ones name who asked
@@ -663,7 +694,7 @@ partial class Program
                     session.MonsterTrace = line =>
                         Console.WriteLine($"[gateway] {remote} monster-trace {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {line}");
                 }
-                session.BossVoiceLog = line =>
+                session.BossChoiceLog = session.BossVoiceLog = line =>
                     Console.WriteLine($"[gateway] {remote} monster-trace {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {line}");
                 if (Poe2GemTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2Gems.DefaultPath}: no gem skills, no uncut gems (scripts/re/poe2/gems.py)");
@@ -671,6 +702,8 @@ partial class Program
                     Console.WriteLine($"[gateway] {remote} no {GameServer.Core.World.Poe2ModTable.DefaultPath}: currency changes no item (scripts/re/poe2/mods.py)");
                 var clock = Stopwatch.StartNew();
                 session.SentAt = () => clock.Elapsed.TotalSeconds;
+                session.FramesReach = () => frames.Clock?.WorldEnd;
+                session.WholeFrames = Poe2FrameClock.WholeFrames && InstanceSessionPoe2.PreciseFramesDefault;
                 using var combatRecorder = Environment.GetEnvironmentVariable("Game_POE2_MEASURE_DIR") is { Length: > 0 } folder
                     ? new CombatMeasurementPoe2(folder, Environment.GetEnvironmentVariable("Game_POE2_MEASURE_RUN") ?? CombatMeasurementPoe2.ProcessRun,
                         "gateway", new { profile = GameServer.Core.Protocol.Poe2Build.Profile,
@@ -683,6 +716,7 @@ partial class Program
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_VERBOSE") == "1" ||
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_AREA") == Poe2AreaId(area)) : null;
                 if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
+                using var walkRecords = Poe2WalkRecordLog.For(session);
                 flushFlasks = session.FlushFlaskCharges;
                 double? leavingSince = null;
                 string? refused = null;
@@ -690,8 +724,14 @@ partial class Program
                 protocolLog = Poe2ProtocolLog.Current?.Begin(opening.Ticket, Poe2Ids);
                 byte[] unread = [.. pending.Skip(InstanceOpeningPoe2.Length)];
                 ciphers.Receive.Process(unread);
+                void Handled()
+                {
+                    if (session.TakeTravelNote() is { } travelNote) Console.WriteLine($"[gateway] {remote} travel from {travelNote}");
+                    walkRecords?.Handled();
+                    if (session.TravelRefused is { } why && why != refused) Console.WriteLine($"[gateway] {remote} travel refused: {why}");
+                    refused = session.TravelRefused;
+                }
                 Task<int>? reading = null;   // one read at a time: it goes on while the loop looks after a player who leaves
-                Task look = Task.CompletedTask;
                 while (true)
                 {
                     var messages = InstanceSessionPoe2.Split(unread, out int rest, Poe2Ids);
@@ -716,16 +756,31 @@ partial class Program
                         // connection down (and with it the client) mid-session. A dead socket still ends the read loop.
                         try
                         {
-                            var answers = Timed("message", () => session.Handle(message, clock.Elapsed.TotalSeconds));
-                            if (session.TakeTravelNote() is { } travelNote) Console.WriteLine($"[gateway] {remote} travel from {travelNote}");
-                            if (session.TravelRefused is { } why && why != refused) Console.WriteLine($"[gateway] {remote} travel refused: {why}");
-                            refused = session.TravelRefused;
                             // With the frames running, the answers go in a frame of their own that ends at once
                             // (Poe2FrameClock.Flush): the client reads them on arrival instead of at the next beat.
-                            if (frames.Clock is { } frameClock && answers.Count > 0)
-                                await SendBatch(() => frameClock.Flush(clock.Elapsed.TotalSeconds, answers).Select(Poe2FrameLog));
-                            else
-                                foreach (var answer in answers) await Send(answer, DescribePoe2(answer));
+                            // Or they wait for the beat (InstanceSessionPoe2.AnswersInBeat); not while the player leaves: that goes on without one.
+                            if (InstanceSessionPoe2.AnswersInBeat && frames.Clock is not null && session.InWorld && session.LeavingTo is null)
+                            {
+                                frames.Wait(now =>
+                                {
+                                    try { return Timed("message", () => session.AnswerInBeat(message, now)); }
+                                    catch (Exception e)
+                                    {
+                                        Console.WriteLine($"[gateway] {remote} C→S {Convert.ToHexString(message.AsSpan(0, Math.Min(2, message.Length)))}: {e.GetType().Name}: {e.Message}");
+                                        return [];
+                                    }
+                                    finally { Handled(); }
+                                });
+                                continue;
+                            }
+                            await frames.InTurn(() => Timed("message", () => session.Answer(message, clock.Elapsed.TotalSeconds)), async answers =>
+                            {
+                                if (frames.Clock is { } frameClock && answers.Count > 0)
+                                    await SendBatch(() => frameClock.Flush(clock.Elapsed.TotalSeconds, answers).Select(Poe2FrameLog));
+                                else
+                                    foreach (var answer in answers) await Send(answer, DescribePoe2(answer));
+                            }, closed.Token);
+                            Handled();
                             frames.Poke();   // a use may have made player work due before the next beat
                         }
                         catch (Exception e) when (e is not (IOException or ObjectDisposedException or OperationCanceledException or SocketException))
@@ -737,9 +792,10 @@ partial class Program
                             Poe2RestCollection.Server.Enter();
                             if (session.ClientAreaHashes is { } hashes) _ = ServerLevelsPoe2.Shared.CheckClient(Poe2AreaId(area), seed, hashes.Tile);
                             frameLoop = InstanceSessionPoe2.PreciseFramesDefault
-                                ? RunPoe2PreciseFrames(SendBatch, session, clock, frames, playing.Token)
+                                ? RunPoe2PreciseFrames(SendBatch, session, clock, frames, instanceKey, playing.Token)
                                 : RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), playing.Token);
                             _ = frameLoop.ContinueWith(_ => Poe2RestCollection.Server.Leave(), TaskScheduler.Default);
+                            _ = WatchPoe2Silence(remote, silence, Now, () => session.LeavingTo is null && !session.ExitRequested, playing.Token);
                             if (tour is not null)
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
                             // wave 90: an area past Act 1 the server could not generate sends the player back to a town.
@@ -790,6 +846,12 @@ partial class Program
                             // Through a map's portal (wave 105): its own instance, made with the map's seed the first time.
                             var entering = session.EnteringMap;
                             var byPortal = session.LeavingByPortal;   // a town portal: its instance and arrival
+                            // Back into this same instance (a death): what it keeps is stored before the next connection reads it.
+                            if (byPortal is not null && byPortal.Instance == instance && session.LeavingTo == area)
+                            {
+                                leaveInstance?.Invoke(true);
+                                leaveInstance = null;
+                            }
                             sent = await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
                                 seed: tourSeed, instance: byPortal?.Instance ?? 0, portal: byPortal,
                                 map: entering, atlasKey: ticket.MemoryKey,
@@ -807,13 +869,13 @@ partial class Program
                         unread = [];
                         latency?.TicksLost();
                     }
+                    long asked = Stopwatch.GetTimestamp();
                     reading ??= stream.ReadAsync(buffer, closed.Token).AsTask();
-                    // A client on its loading screen may send nothing more, not even its 0x355, and a frame may have sent the player
-                    // away since: the loop comes round without a message too.
+                    // A client on its loading screen may send nothing more, not even its 0x355: the loop comes round without a message too,
+                    // when a frame has sent the player away and when the wait for the 0x355 is over.
                     if (!transferred && !reading.IsCompleted)
                     {
-                        if (look.IsCompleted) look = Task.Delay(Poe2LeaveLook, closed.Token);
-                        if (await Task.WhenAny(reading, look) != reading && !closed.IsCancellationRequested)
+                        if (await Task.WhenAny(reading, frames.Exit, Poe2LeaveWait(session.Leaving, clock.Elapsed.TotalSeconds - leavingSince, closed.Token)) != reading && !closed.IsCancellationRequested)
                         {
                             _ = reading.ContinueWith(r => r.Exception, TaskContinuationOptions.OnlyOnFaulted);   // seen, should the loop end first
                             continue;
@@ -822,6 +884,8 @@ partial class Program
                     int got = await reading;
                     reading = null;
                     if (got == 0) break;
+                    walkRecords?.Arrived(asked);
+                    if (silence.Heard(Now()) is { } again) Console.WriteLine($"[gateway] {remote} {again}");
                     byte[] chunk = buffer[..got];
                     ciphers.Receive.Process(chunk);
                     if (Poe2Trace) Console.WriteLine($"[gateway] {remote} C→S chunk {Convert.ToHexString(chunk, 0, Math.Min(got, 48))}");
@@ -851,6 +915,18 @@ partial class Program
                 Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
             }
         }
+    }
+
+    // On a timer of its own: the frame loop may stand still in a write to a client that no longer reads.
+    static async Task WatchPoe2Silence(string remote, Poe2ClientSilence silence, Func<double> now, Func<bool> expected, CancellationToken stop)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(0.5));
+            while (await timer.WaitForNextTickAsync(stop))
+                if (silence.Check(now(), expected()) is { } line) Console.WriteLine($"[gateway] {remote} {line}");
+        }
+        catch (OperationCanceledException) { }
     }
 
     // A final frame can still enqueue a save. Observe both queues only after it has stopped.
@@ -1294,6 +1370,7 @@ partial class Program
         var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout), layout.RoomDestinations,
             Poe2LaterEntrancePoints(area, layout), layout.Telepads);
         if (Poe2InAreaOn && area.Id == "G5_13") exits = CradleArenaExits(area, layout, exits);
+        exits = [.. exits.Select(e => e.InAreaTarget is null ? e : e with { LabelRow = layout.Teleports.FirstOrDefault(t => (t.X, t.Y) == (e.GridX, e.GridY))?.LabelRow })];
         // A lift's transition also has a target of its own (Poe2InAreaExits.Pair): the lift is the one served.
         AreaTransitionObjectPoe2[] lifts = [.. Poe2Lifts(area, layout, notes)];
         exits = [.. exits.Where(e => e.InAreaTarget is null || !lifts.Any(l => (l.GridX, l.GridY) == (e.GridX, e.GridY))), .. lifts];
@@ -1361,6 +1438,7 @@ partial class Program
         if (Poe2VoiceLines.Shared.Count == 0)
             Console.WriteLine($"[gateway] PoE2 boss voices: no {Poe2VoiceLines.DefaultPath} (scripts/re/poe2/voice_lines.py): no boss waits for his line");
         if (!Poe2AnimationClips.Enabled) { Console.WriteLine("[gateway] PoE2 animation clock: off (Game_POE2_ANIMATION_CLOCK=0)"); return; }
+        _ = Poe2PlayerClips.Shared;     // read now, so that what its file lacks is said at the start and not with the first player
         var clips = Poe2AnimationClips.Shared;
         if (clips.VarietyCount == 0)
         {
@@ -1422,7 +1500,7 @@ partial class Program
             Poe2MonsterLevels.Value, notes, minion: true).FirstOrDefault();
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} minion: {note}");
         if (minion is null) Console.WriteLine($"[gateway] {remote} no {variety} in {Poe2Monsters.DefaultPath}: its skill summons nothing (scripts/re/poe2/monster_varieties.py)");
-        return minion is not null && Poe2SkillKinds.CarriesItsSkills(variety, minion.Variety) ? Poe2MonsterSkillTable.Value.Equip(minion, minion: true) ?? minion : minion;
+        return minion is not null ? Poe2MonsterSkillTable.Value.EquipMinion(minion) : null;
     }
 
     /// <summary>Game_POE2_PACKS=0 leaves the packs out (only the capture's monsters).</summary>
@@ -1483,7 +1561,7 @@ partial class Program
             List<bool>? drawn = companions is null ? null : [];
             var placed = Poe2AreaPacks(packs, layout, spawn, exits, run, random, packOf, packRows, post,
                 post is null ? [] : [.. objects.Where(o => Poe2DesertedPost.Types.Contains(o.Type)).Select(o => (o.X, o.Y))], drawn,
-                post is null && Poe2MonsterPacks.ByAreaNumber ? Poe2MonsterMods.Value.Areas?.GetValueOrDefault(id)?.Monsters ?? 0 : 0);
+                post is null && Poe2MonsterPacks.ByAreaNumber ? Poe2MonsterPacks.MonstersOf(id, Poe2MonsterMods.Value.Areas?.GetValueOrDefault(id)?.Monsters ?? 0) : 0);
             for (int i = 0; i < drawn?.Count; i++) if (drawn[i]) companions!.Add((placed[i].X, placed[i].Y));
             Console.WriteLine($"[gateway] {remote} {id}: {placed.Count} pack monsters from {packs.Count} packs");
             for (int i = 0; i < placed.Count; i++) packCells[(placed[i].X, placed[i].Y)] = packOf[i];
@@ -1498,11 +1576,12 @@ partial class Program
         // Those of a room's own objects that wait come with the ones of its points, below.
         Poe2Areas.PlacedObject[] waiting = Poe2RoomMonsters.Enabled ? [.. objects.Where(Poe2RoomMonsterTable.Value.Waits)] : [];
         if (waiting.Length > 0) objects = [.. objects.Except(waiting)];
-        var monsters = Poe2Monsters.InArea(objects, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes);
+        var monsters = Poe2AtTheirLevels(objects, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes);
         monsters = Poe2RarityMonsters(remote, id, monsters, packCells, packOf.Count == 0 ? 0 : packOf.Max() + 1, random, packRows,
             run is null ? null : run.Adjust, companions: companions);
         monsters = [.. monsters, .. Poe2NamedRareMonsters(remote, id, [.. layout.Points.Select(p => new Poe2Bosses.RoomPoint(p.Name, p.X, p.Y, p.Angle, p.Room))], level, random),
-            .. Poe2ArenaTestMonsters(remote, id, objects, level, random)];
+            .. Poe2ArenaTestMonsters(remote, id, objects, level, random), .. Poe2SpiritMonsters(remote, id, objects, level),
+            .. Poe2FungalDaemons(remote, id, objects, level)];
         monsters = Poe2BossMonsters(remote, id, monsters, level, random);
         if (layout.TrialRooms.Count > 0)
             monsters = PrepareRoomGuards(monsters, layout.TrialRooms, random);
@@ -1518,6 +1597,8 @@ partial class Program
             monsters = [.. monsters, .. Poe2StrongboxGuards(boxes, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, Poe2MonsterMods.Value, walkable, random, notes)];
         }
         monsters = [.. monsters, .. Poe2ObeliskSoldiers(remote, [.. (sent ?? []).Where(o => string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase)).Select(o => (o.GridX, o.GridY))], level, random, notes)];
+        monsters = [.. monsters, .. Poe2BasinAcolyte(objects, level, random, notes)];
+        monsters = [.. monsters, .. Poe2RitualGuards(remote, objects, level, walkable, random, notes)];
         if (Poe2EssencePrisons.Enabled && instanceKey is not null && walkable is not null)
         {
             var imprisoned = Poe2PrisonMonsters(Poe2PrisonsOf(remote, id, instanceKey, level, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))],
@@ -1526,8 +1607,7 @@ partial class Program
                 Poe2Packs.Value.GetValueOrDefault(id) ?? [], Poe2Varieties.Value, level, Poe2MonsterLevels.Value, Poe2MonsterMods.Value, walkable, random, notes,
                 Poe2PrisonTable.Value.VarietyHashes);
             monsters = [.. monsters, .. imprisoned];
-            // One without a monster could never be emptied: it is not placed.
-            Poe2PlacedPrisons[instanceKey] = [.. Poe2PlacedPrisons[instanceKey].Where(p => imprisoned.Any(m => m.EssencePrison == p.Number))];
+            Poe2PlacedPrisons[instanceKey] = Poe2PrisonsWith(Poe2PlacedPrisons[instanceKey], imprisoned);
         }
         monsters = [.. monsters, .. Poe2CampMonsters(remote, id, layout, monsters, level, random)];
         monsters = Poe2SkilledMonsters(remote, id, monsters, @class);   // wave 96, Game_POE2_MONSTER_SKILLS=1
@@ -1536,6 +1616,7 @@ partial class Program
             monsters = Poe2WithRoomMonsters(remote, id, monsters, [.. layout.Points.Select(p => new Poe2Bosses.RoomPoint(p.Name, p.X, p.Y, p.Angle, p.Room)), .. waiting.Select(o => new Poe2Bosses.RoomPoint(o.Type, o.X, o.Y, o.Rotation, o.Room ?? ""))],
                 level, Poe2MonsterEmerge.Enabled ? Poe2RoomMonsters.Sleepers : Poe2RoomMonsters.Sleeping.None);
         if (Poe2RoomSpawners.Enabled && Poe2MonsterEmerge.Enabled) monsters = Poe2WithSpawned(remote, id, monsters, [.. layout.Objects ?? [], .. layout.TileSpawners], level);
+        monsters = Poe2WithPigs(remote, id, monsters, [.. layout.Objects ?? [], .. layout.TileSpawners], level);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {monsters.Count} monsters " +
             string.Join(", ", monsters.Select(m => $"{m.VarietyId.Split('/')[^1]} ({m.Object.GridX}, {m.Object.GridY}) life {m.Object.Life}")));
@@ -1558,7 +1639,7 @@ partial class Program
     // The NPCs, waypoint and other server objects the area's capture places, of the types in
     // data/poe2/server-objects.json (the session sets their states for the player's quest flags).
     static IReadOnlyList<ServerObjectPoe2> Poe2AreaServerObjects(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects,
-        byte? areaLevel = null)
+        byte? areaLevel = null, IReadOnlyCollection<(int X, int Y)>? finishedAltars = null)
     {
         string id = Poe2AreaId(hash);
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types;
@@ -1589,8 +1670,10 @@ partial class Program
         // can open them (Program.Poe2QuestObjects.cs).
         if (Poe2MentorController.Enabled && types.ContainsKey(Poe2MentorController.Controller)) objects = Poe2MentorController.WithController(objects);
         objects = Poe2ServedBlockers(remote, id, objects);
+        if (!InstanceSessionPoe2.FungalBursts) objects = [.. objects.Where(o => o.Type is not (InstanceSessionPoe2.FungalSpawner or InstanceSessionPoe2.FungalPit))];
         var placed = Poe2ServerObjects.InArea(objects, types, notes, level, Poe2MonsterLevels.Value);
         if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
+        placed = Poe2RitualAltars.With(placed, objects, finishedAltars);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         if (Poe2QuestObjectsOn)
             foreach (var (type, reason) in Poe2QuestObjects.NotCreated(objects.Select(o => o.Type), types))
@@ -1717,7 +1800,11 @@ partial class Program
 
     // How long the Gateway waits for the client's C→S 0x355 after a change area before it transfers anyway.
     static readonly TimeSpan Poe2LeaveTimeout = TimeSpan.FromSeconds(2);
-    static readonly TimeSpan Poe2LeaveLook = TimeSpan.FromMilliseconds(250);   // how often a quiet connection is looked at for it
+
+    /// <summary>What the read loop waits for beside the client's next message: that the player leaves, or, <paramref name="gone"/> seconds after
+    /// she did, the end of <see cref="Poe2LeaveTimeout"/>.</summary>
+    internal static Task Poe2LeaveWait(Task leaving, double? gone, CancellationToken stop) => gone is not { } since ? leaving
+        : Task.Delay((int)Math.Ceiling(Math.Max(0, Poe2LeaveTimeout.TotalMilliseconds - since * 1000)), stop);
 
     // A destination without a level is replaced before the 0x29, unless Game_POE2_RESCUE_FIRST=0. Without it the rescue after the client's
     // 0x9a needs a client that can build the level itself. That the client bears the wait for up to nine generations before
@@ -1776,6 +1863,7 @@ partial class Program
         Poe2Areas.CameFrom[r.Ticket] = new(from, byWaypoint, ByPortal: portal is not null, At: portal?.ArriveAt, Landing: landing);
         string host = Environment.GetEnvironmentVariable("Game_GATEWAY_HOST") ?? "127.0.0.1";
         ushort port = ushort.TryParse(Environment.GetEnvironmentVariable("Game_GATEWAY_PORT"), out var gp) ? gp : (ushort)6112;
+        _ = Poe2OldConnections.End(r.Ticket, send);
         await send(InstanceProtocolPoe2.ConnectInstance(host, port, r.Ticket, r.Area, keyring.Key(r.Ticket)),
             $"0x29 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {r.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
         return true;
@@ -1840,7 +1928,7 @@ partial class Program
         InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B) {Convert.ToHexString(message.AsSpan(13, Math.Min(message.Length - 13, 120)))}",
         InstanceNpcsPoe2.TalkId => $"0xa3 npc 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} mode 0x{message[13]:x2}",
         InstanceNpcsPoe2.ShopWindowId => $"0xaf buy window ({message.Length} B)",
-        InstanceCheckpointsPoe2.ListId => $"0x352 checkpoint list (wire 0x355) {Convert.ToHexString(message, 3, message.Length - 3)}",
+        InstanceCheckpointsPoe2.ListId => $"0x352 checkpoint list (wire 0x382) {Convert.ToHexString(message, 3, message.Length - 3)}",
         InstanceWaypointsPoe2.WaypointsId =>$"0x5a waypoints {Convert.ToHexString(message, 7, InstanceWaypointsPoe2.BitsetLength)}",
         InstanceWaypointsPoe2.OpenUiId => $"0x98 open ui kind {message[3]}" + (message[3] == InstanceStashPoe2.OpenStashUi ? " (stash)"
             : message[3] == InstanceGuildPoe2.OpenGuildStashUi ? " (guild stash)"

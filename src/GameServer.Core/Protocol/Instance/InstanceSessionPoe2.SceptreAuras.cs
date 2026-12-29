@@ -10,15 +10,15 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // What an aura gives the player: the skill's stat, the player's and its client key.
-    private static readonly (string Effect, string Skill, string Player, uint Key)[] SceptreAuraStats =
+    internal static readonly (string Effect, string Skill, string Player, uint Key)[] SceptreAuraStats =
     [
         ("PurityOfFirePlayer", "base_skill_buff_fire_damage_resistance_%_to_apply", "base_fire_damage_resistance_%", 0x8c),
         ("PurityOfIcePlayer", "base_skill_buff_cold_damage_resistance_%_to_apply", "base_cold_damage_resistance_%", 0x8e),
         ("PurityOfLightningPlayer", "base_skill_buff_lightning_damage_resistance_%_to_apply", "base_lightning_damage_resistance_%", 0x90),
         ("ImpurityPlayer", "base_skill_buff_chaos_damage_resistance_%_to_apply", "base_chaos_damage_resistance_%", 0x92),
-        ("DisciplinePlayer", "base_skill_buff_total_maximum_energy_shield_+_to_apply", "base_total_maximum_energy_shield_+", Poe2Build.Stat(0x4c84)),
-        ("TransiencePlayer", "base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply", "base_cooldown_speed_+%", Poe2Build.Stat(0xc7b)),
-        ("TransiencePlayer", TransienceSpeed, "skill_speed_+%", Poe2Build.Stat(0x4ca8)),
+        ("DisciplinePlayer", "base_skill_buff_total_maximum_energy_shield_+_to_apply", "base_total_maximum_energy_shield_+", 0x4c86u),
+        ("TransiencePlayer", "base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply", "base_cooldown_speed_+%", 0xc7cu),
+        ("TransiencePlayer", TransienceSpeed, "skill_speed_+%", 0x4caau),
     ];
 
     private static readonly IGrouping<string, (string Effect, string Skill, string Player, uint Key)>[] SceptreAurasByEffect = [.. SceptreAuraStats.GroupBy(a => a.Effect)];
@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
             Provoke(other);
             sent.Add(TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(other), SpellHitFlags([Poe2DamageType.Lightning]),
                 InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y), null), other, now));
-            sent.AddRange(DamageMonster(other, WholeHit(taken), now, mitigated: true));
+            sent.AddRange(WithParts(DamagePoe2.Of(DamageType.Physical, taken), () => DamageMonster(other, WholeHit(taken), now, mitigated: true)));
         }
         return sent;
     }

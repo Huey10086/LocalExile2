@@ -44,18 +44,18 @@ public sealed record AreaInstancePoe2(uint InstanceId, ushort AreaHash, uint See
             : new(instance, area, seed, row?.Level ?? 0, League: Poe2MapWorld.League ?? NoLeague, WorldMapSeed: Poe2MapWorld.Seed,
                 LeagueSiteCulture: Poe2MapWorld.SiteOf(row?.Id).Culture);
 
-    /// <summary>The area's own stats, 1.0.0's keys: the league's site, and the culture whose site it is (ContentCultures' number).
+    /// <summary>The area's own stats: the league's site, and the culture whose site it is (ContentCultures' number).
     /// Read at 0x142925a80 only with bit 7 of the first flag byte (0x1425047fa), kept at the level's +0x140, asked at 0x142451725
     /// and 0x1421a98b2.</summary>
-    const uint AreaCulture = 0x5ffd, ConquerorsLeague = 0x7085;
+    const uint AreaCulture = 0x6000, ConquerorsLeague = 0x7089;
 
     public byte[] Encode()
     {
         var w = Head();
         if (LeagueSiteCulture == 0) return w.ToArray();
         InstanceProtocol.CompactUInt(w, 2);
-        w.U16((ushort)Poe2Build.Stat(AreaCulture)); InstanceProtocol.CompactInt(w, LeagueSiteCulture);
-        w.U16((ushort)Poe2Build.Stat(ConquerorsLeague)); InstanceProtocol.CompactInt(w, 1);
+        w.U16((ushort)AreaCulture); InstanceProtocol.CompactInt(w, LeagueSiteCulture);
+        w.U16((ushort)ConquerorsLeague); InstanceProtocol.CompactInt(w, 1);
         InstanceProtocol.CompactUInt(w, 0);   // the second list, +0x150
         return w.U8(0).ToArray();             // further lists, +0x170
     }

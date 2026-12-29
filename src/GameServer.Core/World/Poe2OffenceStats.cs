@@ -7,19 +7,16 @@ namespace GameServer.Core.World;
 /// (Agents/docs/poe2-offence-calc.md): the sums and "_final" combiners of <see cref="Poe2StatCalculatorTable"/>, the 30
 /// hit damage calculators of <see cref="Poe2OffenceLayouts"/>, and the hand-ported ones below (<see cref="Poe2OffenceCalc"/>:
 /// conversion, the weapon or unarmed base, critical chance and bonus, accuracy, attack and cast speed). Any other stat is
-/// its base value. Each value is worked out once per instance. The tables are the client build's: 1.0 has its own
-/// (<see cref="Poe2StatCalculatorTable100"/>, <see cref="Poe2OffenceLayouts100"/>: a hit's damage is there the scaled damage
-/// plus the unscalable one). The inputs that need a condition are 1.0's only (<see cref="Poe2OffenceConditions100"/>).
+/// its base value. Each value is worked out once per instance. A hit's damage is the scaled damage plus the unscalable one. The inputs
+/// that need a condition are in <see cref="Poe2OffenceConditions100"/>.
 /// </summary>
-public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 = null)
+public sealed class Poe2OffenceStats(Func<string, int> baseStat)
 {
-    private readonly bool _is100 = build100 ?? Poe2Build.Is100;
-
-    private IReadOnlyDictionary<string, Poe2OffenceCalc.DamageLayout> Layouts => _is100 ? Poe2OffenceLayouts100.ByName : Poe2OffenceLayouts.ByName;
-    private IReadOnlyDictionary<string, (string Stat, int Weight)[]> Sums => _is100 ? Poe2StatCalculatorTable100.Sums : Poe2StatCalculatorTable.Sums;
-    private IReadOnlyDictionary<string, (string Stat, int Offset)[]> PerLevel => _is100 ? Poe2StatCalculatorTable100.PerLevel : Poe2StatCalculatorTable.PerLevel;
-    private IReadOnlyDictionary<string, string[]> Mores => _is100 ? Poe2StatCalculatorTable100.Mores : Poe2StatCalculatorTable.Mores;
-    private IReadOnlySet<string> PermyriadMores => _is100 ? Poe2StatCalculatorTable100.PermyriadMores : Poe2StatCalculatorTable.PermyriadMores;
+    private IReadOnlyDictionary<string, Poe2OffenceCalc.DamageLayout> Layouts => Poe2OffenceLayouts.ByName;
+    private IReadOnlyDictionary<string, (string Stat, int Weight)[]> Sums => Poe2StatCalculatorTable.Sums;
+    private IReadOnlyDictionary<string, (string Stat, int Offset)[]> PerLevel => Poe2StatCalculatorTable.PerLevel;
+    private IReadOnlyDictionary<string, string[]> Mores => Poe2StatCalculatorTable.Mores;
+    private IReadOnlySet<string> PermyriadMores => Poe2StatCalculatorTable.PermyriadMores;
 
     private readonly Dictionary<string, int> _memo = new(StringComparer.Ordinal);
     private readonly HashSet<string> _busy = new(StringComparer.Ordinal);
@@ -32,9 +29,9 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
 
     /// <summary>One calculator on its own, its inputs taken as they are in <paramref name="table"/> (as the client's
     /// calculator reads the stored values of its inputs): what the emulator's vectors test.</summary>
-    public static int Single(string name, Func<string, int> table, bool? build100 = null)
+    public static int Single(string name, Func<string, int> table)
     {
-        var s = new Poe2OffenceStats(table, build100) { _only = name };
+        var s = new Poe2OffenceStats(table) { _only = name };
         return s.Get(name);
     }
 
@@ -47,26 +44,28 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
     // All that is worked out in this table against one of its own (KeptCheck).
     internal void CheckKept()
     {
-        var fresh = new Poe2OffenceStats(baseStat, _is100);
+        var fresh = new Poe2OffenceStats(baseStat);
         Protocol.Instance.KeptCheck.Same("offence", _memo, _memo.Keys.ToList().ToDictionary(name => name, fresh.Get, StringComparer.Ordinal));
     }
 
-    private Dictionary<(int Chance, int Bonus, int ExcessBase), Poe2OffenceStats>? _criticals;
+    private Dictionary<(int Chance, int Bonus, int ExcessBase, int Pinpoint, int Overextend), Poe2OffenceStats>? _criticals;
 
-    /// <summary>The same table with more critical chance, critical damage bonus and base chance of attacks; one for each such triple.</summary>
-    internal Poe2OffenceStats WithCriticals(int chance, int bonus, int excessBase)
+    /// <summary>The same table with more critical chance, critical damage bonus, base chance of attacks and the
+    /// supports' "more" critical damage bonus; one for each such combination.</summary>
+    internal Poe2OffenceStats WithCriticals(int chance, int bonus, int excessBase, int pinpoint = 0, int overextend = 0)
     {
-        if (chance == 0 && bonus == 0 && excessBase == 0) return this;
-        if ((_criticals ??= []).TryGetValue((chance, bonus, excessBase), out var kept) && !kept.Cyclic)
+        if ((chance, bonus, excessBase, pinpoint, overextend) == default) return this;
+        if ((_criticals ??= []).TryGetValue((chance, bonus, excessBase, pinpoint, overextend), out var kept) && !kept.Cyclic)
         {
             if (Protocol.Instance.KeptCheck.Now) kept.CheckKept();
             return kept;
         }
-        return _criticals[(chance, bonus, excessBase)] = new(n => baseStat(n) + n switch
+        return _criticals[(chance, bonus, excessBase, pinpoint, overextend)] = new(n => baseStat(n) + n switch
         {
             "critical_strike_chance_+%" => chance, "base_critical_strike_multiplier_+" => bonus,
-            "attack_additional_critical_strike_chance_permyriad" => excessBase, _ => 0,
-        }, _is100);
+            "attack_additional_critical_strike_chance_permyriad" => excessBase,
+            Protocol.Instance.SkillModifiers.PinpointBonus => pinpoint, Protocol.Instance.SkillModifiers.OverextendBonus => overextend, _ => 0,
+        });
     }
 
     public int Get(string name)
@@ -89,14 +88,14 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
         if (supports <= 0) return (0, 0);
         int Of(string end)
         {
-            string whole = $"{hand}_{end}_{type}_damage", scaled = _is100 ? $"{hand}_{end}_{type}_scaled_damage" : whole;
+            string whole = $"{hand}_{end}_{type}_damage", scaled = $"{hand}_{end}_{type}_scaled_damage";
             return Get(whole) - Get(scaled) + Poe2OffenceCalc.Damage(Layouts[scaled], Get, supports);
         }
         return (Of("minimum"), Of("maximum"));
     }
 
     // 0x142740818, 0x142741ef6: asked for skill_is_herald_skill, in the base with the other additional chances.
-    private int HeraldCritical => _is100 && Get("skill_is_herald_skill") != 0 ? Get("additional_critical_strike_chance_permyriad_with_herald_skills") : 0;
+    private int HeraldCritical => Get("skill_is_herald_skill") != 0 ? Get("additional_critical_strike_chance_permyriad_with_herald_skills") : 0;
 
     private int Compute(string name)
     {
@@ -105,7 +104,7 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
         if (name != "attack_speed_+%_from_rage" && Protocol.Instance.RagePoe2.FromRage(name, Get) is int raging) return raging;
         if (Custom(name) is int custom) return custom;
         if (Sum(name) is int sum) return sum;
-        if (Mores.TryGetValue(name, out var mores) || _is100 && Poe2OffenceConditions100.Mores.TryGetValue(name, out mores))
+        if (Mores.TryGetValue(name, out var mores) || Poe2OffenceConditions100.Mores.TryGetValue(name, out mores))
             return Poe2OffenceCalc.More(mores.Select(m => (m, Counted(name, m))).Concat(Conditional(name)), PermyriadMores.Contains(name));
         return baseStat(name);
     }
@@ -113,8 +112,8 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
     // A sum calculator of the table: its weighted inputs and per-level inputs; null when it has none.
     private int? Sum(string name)
     {
-        if (!Sums.TryGetValue(name, out var terms) && !(_is100 && Poe2OffenceConditions100.Sums.TryGetValue(name, out terms))) return null;
-        if (_is100 && Poe2OffenceConditions100.Multiplied.Contains(name))
+        if (!Sums.TryGetValue(name, out var terms) && !Poe2OffenceConditions100.Sums.TryGetValue(name, out terms)) return null;
+        if (Poe2OffenceConditions100.Multiplied.Contains(name))
             return Poe2OffenceCalc.More(terms.Select(t => (t.Stat, Counted(name, t.Stat))).Concat(Conditional(name)), permyriad: false);
         int sum = 0;
         foreach (var (_, value) in Conditional(name)) sum += value;
@@ -146,7 +145,7 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
     private int Counted(string name, string stat)
     {
         int value = Get(stat);
-        if (value == 0 || !_is100) return value;
+        if (value == 0) return value;
         if (Poe2OffenceConditions100.Unless.TryGetValue((name, stat), out var states) && states.Any(s => Get(s) != 0)) return 0;
         return Poe2OffenceConditions100.WhileEqual.TryGetValue((name, stat), out var pairs) && pairs.Any(p => Get(p.A) != Get(p.B)) ? 0 : value;
     }
@@ -154,12 +153,12 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
     // The inputs of a calculator that count only under a condition (a projectile's increases, those for each charge), with what
     // they come to now. The conditions are read first: one that is not met does not work out its input.
     // Several rules of one input that hold are one value: added, also where the calculator multiplies its inputs, or the one of them.
-    private IEnumerable<(string Name, int Value)> Conditional(string name) => !_is100 || RulesOf(name) is null ? [] : Met(name).GroupBy(m => m.Name)
+    private IEnumerable<(string Name, int Value)> Conditional(string name) => RulesOf(name) is null ? [] : Met(name).GroupBy(m => m.Name)
         .Select(g => (g.Key, Poe2OffenceConditions100.Once.Contains((name, g.Key)) ? g.Max(m => m.Value) : g.Sum(m => m.Value)));
 
     private IEnumerable<(string Name, int Value)> Met(string name)
     {
-        if (!_is100 || RulesOf(name) is not { } rules) yield break;
+        if (RulesOf(name) is not { } rules) yield break;
         foreach (var (stat, when) in rules)
         {
             bool met = true;
@@ -269,7 +268,7 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
                 when baseStat(name) is var state and not 0:
                 return state;
             // 0x1427cae30: what a skill or an item makes of bare hands. Which of two counts first is not known: nothing has two.
-            case "main_hand_weapon_type" when _is100 && Get("has_main_hand_weapon") == 0
+            case "main_hand_weapon_type" when Get("has_main_hand_weapon") == 0
                     && BareHandsAs.FirstOrDefault(r => Get($"replace_main_hand_unarmed_attack_stats_with_{r.As}_type") != 0) is { Type: not 0 } bare:
                 return bare.Type;
             case "main_hand_base_crit_chance_from_weapon":
@@ -330,7 +329,7 @@ public sealed class Poe2OffenceStats(Func<string, int> baseStat, bool? build100 
             case "spell_cast_time_ms":
                 if (Get("spell_cast_time_cannot_be_modified") != 0) return Get("virtual_base_spell_cast_time_ms");
                 return Poe2OffenceCalc.CastTime(Get("virtual_base_spell_cast_time_ms"), Get("cast_speed_+%_for_scaling_and_display"), Get("total_cast_time_+_ms"));
-            case "virtual_ignite_faster_burn_%" when _is100:
+            case "virtual_ignite_faster_burn_%":
                 // 0x1427b01a0 (1.0; a sum before): rounded before the 100 is taken off.
                 return Poe2OffenceCalc.Round(100f * Poe2OffenceCalc.Factor(Get("faster_burn_%") + Get("damaging_ailments_deal_damage_+%_faster"))
                     * Poe2OffenceCalc.Factor(Get("active_skill_faster_burn_%_final"))) - 100;

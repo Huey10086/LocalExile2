@@ -64,20 +64,20 @@ public sealed partial class InstanceSessionPoe2
     // A hit of `damage` from the skill `skillId` on the i-th monster, with its supports' on-hit effects; a skill without
     // supports (or not a gem's) is a plain DamageMonster.
     // `attack`: not a spell's bolt, so that the weapon's and the player's leech apply.
-    private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now, bool attack = true)
+    private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now, bool attack = true, int stun = 0)
     {
         NoteHitSkill(i, skillId);   // wave 95: its kill's and stun's charges
         var m = skillId == 0 ? null : GemModifiers(skillId);
         int before = _monsterLife[i];
         if (m is null || m.IsEmpty)
         {
-            foreach (var msg in DamageMonster(i, damage, now)) yield return msg;
+            foreach (var msg in DamageMonster(i, damage, now, stun)) yield return msg;
             if (attack) foreach (var msg in LeechFromHit(null, i, DealtTo(i, before), 1, now)) yield return msg;
             foreach (var msg in KillingNodes(i, before, now)) yield return msg;
             yield break;
         }
         damage = ConditionalDamage(m, DamageType.Physical, i, damage);   // the weapon skills the server knows hit physical
-        foreach (var msg in DamageMonster(i, damage, now)) yield return msg;
+        foreach (var msg in DamageMonster(i, damage, now, stun)) yield return msg;
         foreach (var msg in AfterSupportedHit(m, i, before, now)) yield return msg;
         foreach (var msg in KillingNodes(i, before, now)) yield return msg;
     }
@@ -161,12 +161,8 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in WeakenToCriticals(i, m.Stat("apply_X_stacks_of_critical_weakness_on_hit_vs_enemies_on_full_life"), _lastHitSkill.GetValueOrDefault(i), now)) yield return msg;
         bool culled = m.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), before / (double)full, CullThreshold(i, now))
             || CullsByNode(i, before, now);
-        if (culled && (now < SpellAilmentOf(i).ShockUntil || MonsterElectrocuted(i, now)))
-            foreach (var msg in ThrillOfTheKill(m, i, now)) yield return msg;
-        // Culling Strike II: "Gain {0}% increased Culling Strike Threshold for 20 seconds on Culling with Supported Skills".
-        if (culled && _hitBy is null && m.Stat("support_culling_strike_threshold_+%_on_cull_for_seconds_from_code") is > 0 and var wider)
-            (_cullWider, _cullWiderUntil) = (wider, now + CullWiderSeconds);
-        if (culled && after > 0) foreach (var msg in Cull(i, now)) yield return msg;
+        if (culled && after > 0) foreach (var msg in Cull(i, now, supports: m)) yield return msg;
+        else if (culled) foreach (var msg in SupportsOnCull(m, i, now)) yield return msg;      // the blow itself took the rest
         if (culled) foreach (var msg in OnCull(i, now)) yield return msg;
         if (MonsterTargetable(i, now) && m.Stat("support_gem_consume_enemy_fully_broken_armour_to_gain_damage_+%_final") != 0 && MonsterArmourFullyBroken(i, now))
             foreach (var msg in ConsumeBrokenArmour(i, now)) yield return msg;
@@ -175,8 +171,22 @@ public sealed partial class InstanceSessionPoe2
         bool attack = m.SkillTypes.Count == 0 || m.SkillTypes.Contains("Attack");
         if (attack) foreach (var msg in LeechFromHit(m, i, dealt, physicalShare, now)) yield return msg;
         else if (m.SkillTypes.Contains("Spell")) foreach (var msg in LeechFromSpell(i, dealt, now)) yield return msg;
-        if (culled && m.LifeOnCullPercent > 0) foreach (var msg in RecoverOnCull(InstanceCombatPoe2.LifePool, _maximumLife * m.LifeOnCullPercent / 100.0, now)) yield return msg;
-        if (culled && m.ManaOnCullPercent > 0) foreach (var msg in RecoverOnCull(InstanceCombatPoe2.ManaPool, _maximumMana * m.ManaOnCullPercent / 100.0, now)) yield return msg;
+    }
+
+    private (int Monster, double At) _supportsCulled = (-1, 0);
+
+    // What the skill's supports give for a cull with it, whatever gave the Culling Strike: a support, the skill, the weapon or the player. Once for a hit.
+    private IEnumerable<byte[]> SupportsOnCull(SkillModifiers m, int i, double now)
+    {
+        if (_supportsCulled == (i, now)) yield break;
+        _supportsCulled = (i, now);
+        if (now < SpellAilmentOf(i).ShockUntil || MonsterElectrocuted(i, now))
+            foreach (var msg in ThrillOfTheKill(m, i, now)) yield return msg;
+        // Culling Strike II: "Gain {0}% increased Culling Strike Threshold for 20 seconds on Culling with Supported Skills".
+        if (_hitBy is null && m.Stat("support_culling_strike_threshold_+%_on_cull_for_seconds_from_code") is > 0 and var wider)
+            (_cullWider, _cullWiderUntil) = (wider, now + CullWiderSeconds);
+        if (m.LifeOnCullPercent > 0) foreach (var msg in RecoverOnCull(InstanceCombatPoe2.LifePool, _maximumLife * m.LifeOnCullPercent / 100.0, now)) yield return msg;
+        if (m.ManaOnCullPercent > 0) foreach (var msg in RecoverOnCull(InstanceCombatPoe2.ManaPool, _maximumMana * m.ManaOnCullPercent / 100.0, now)) yield return msg;
     }
 
     /// <summary>The seconds of Culling Strike II's text; its stat is "for seconds from code".</summary>
@@ -242,9 +252,9 @@ public sealed partial class InstanceSessionPoe2
         var (lifeShare, manaShare) = LeechShares(physicalShare, player);
         if (m?.Stat("mana_leech_from_elemental_instead") is not (null or 0)) manaShare = Math.Min(1, elemental);   // Oisin's Oath
         double whole = Poe2CombatRules.LeechDamage(dealt);
-        double leeched = Math.Round(whole * lifeShare) * LeechedFrom(i, "life"), leechedMana = Math.Round(whole * manaShare) * LeechedFrom(i, "mana");
+        double leeched = Math.Round(whole * lifeShare) * LeechedFrom(i, "life", now), leechedMana = Math.Round(whole * manaShare) * LeechedFrom(i, "mana", now);
         // Death's fourth Chord: "Leeches 100% of Hit Damage as Life", whatever its type.
-        if ((_hitChords & Chords.Leech) != 0) foreach (var msg in Leech(InstanceCombatPoe2.LifePool, whole * LeechedFrom(i, "life"))) yield return msg;
+        if ((_hitChords & Chords.Leech) != 0) foreach (var msg in Leech(InstanceCombatPoe2.LifePool, whole * LeechedFrom(i, "life", now))) yield return msg;
         if (leeched <= 0 && leechedMana <= 0) yield break;
         int Permyriad(string pool, int supports) => S(player, "base_cannot_leech") != 0 || S(player, $"base_cannot_leech_{pool}") != 0 ? 0
             : supports + (pool == "life" && _strikeBoost == StrikeBoost.Vampiric ? VampiricLeech : 0) + S(player, $"base_{pool}_leech_from_physical_attack_damage_permyriad") + StrikingHandLocal($"local_{pool}_leech_from_physical_damage_permyriad") + QuiverLocal($"local_{pool}_leech_from_physical_damage_permyriad")
@@ -302,7 +312,7 @@ public sealed partial class InstanceSessionPoe2
     private SkillCastPoe2 SupportsCast(SkillCastPoe2 cast)
     {
         var m = ModifiersOf(cast);
-        if (m.IsEmpty) return cast;
+        if (m.IsEmpty && m is { AreaMore: 1, AreaIncrease: 0, DurationMore: 1 }) return cast;
         double more = 1;
         if (MainType(cast) != DamageType.Physical || cast.Weapon is null || cast.Is("Spell"))
         {

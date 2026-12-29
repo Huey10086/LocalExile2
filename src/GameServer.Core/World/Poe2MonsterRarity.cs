@@ -76,7 +76,28 @@ public static class Poe2MonsterRarity
         /// <summary>How many monsters the area's packs have together (WorldAreas +_44 / 100; 0: not known). What the column is, is inferred: in
         /// the five areas recorded on the official server it says 60, 120, 80, 250 and 200, and there were 37, 115, 86, 235 and 216.</summary>
         public int Monsters { get; init; }
+
+        /// <summary>Whether the first pack that can have one gets a rare (<see cref="FirstRareAreas"/>).</summary>
+        public bool FirstRare { get; init; }
     }
+
+    /// <summary>What was recorded of the rarities in place of what the WorldAreas columns seem to say (env <c>Game_POE2_RECORDED_RARITY</c>, on
+    /// unless "0"): how many affixes, which members of a magic pack share theirs, the rare of the Red Vale and the Grim Tangle.</summary>
+    public static bool Recorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RECORDED_RARITY") != "0";
+
+    /// <summary>The highest monster level at which affixes were counted. Above it the area's weights hold as before: nothing was recorded there.</summary>
+    public const int RecordedToLevel = 13;
+
+    /// <summary>How many affixes a magic and a rare monster have up to <see cref="RecordedToLevel"/>. Recorded on the official server, 28 and 27 Dec,
+    /// 1.0.1: 105 of 105 magic monsters had one, 25 of 26 rares two; the other, the werewolf prowler of Ogham's landmark, three. The
+    /// areas' columns (<see cref="AreaRules.MagicMods"/>, <see cref="AreaRules.RareMods"/>) would give six rares of the Farmlands two with a
+    /// chance of 0.006 %, so they mean something else. The client has no rule: it loads the two columns (0x1429fce60) and never reads them.</summary>
+    public const int RecordedMagicAffixes = 1, RecordedRareAffixes = 2;
+
+    /// <summary>The areas with exactly one rare though their chance is 0. Recorded: one in each of three visits (the Red Vale twice, the Grim Tangle
+    /// once), in the first, second and first pack that was made, of about 40; the one passed over has no additional monster in its row. That is
+    /// no roll of each pack. What says so in the client's tables was not found.</summary>
+    public static readonly IReadOnlySet<string> FirstRareAreas = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "G1_5", "G1_6" };
 
     /// <summary>An area with this many packs or more has at least one with a rare (ours).</summary>
     public const int PacksForARare = 4;
@@ -198,7 +219,7 @@ public static class Poe2MonsterRarity
                 areas[p.Name] = new(r.GetProperty("magicPacks").GetDouble(), r.GetProperty("rareMonsters").GetDouble(),
                     r.GetProperty("magicChance").GetInt32(), r.GetProperty("rareChance").GetInt32(),
                     Ints(r.GetProperty("magicMods")), Ints(r.GetProperty("rareMods")),
-                    r.GetProperty("bosses").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase)) { Monsters = r.TryGetProperty("monsters", out var most) ? most.GetInt32() : 0 };
+                    r.GetProperty("bosses").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase)) { Monsters = r.TryGetProperty("monsters", out var most) ? most.GetInt32() : 0, FirstRare = FirstRareAreas.Contains(p.Name) };
             }
         // Absent in a file written before it was read: then only the rarity's own.
         var drops = root.TryGetProperty("drops", out var d)
@@ -218,8 +239,11 @@ public static class Poe2MonsterRarity
     /// <summary>Whether an affix can roll, with <paramref name="full"/> (<see cref="ModsOn"/>) also the ones the server
     /// plays beyond their stats (<see cref="Poe2MonsterModEffects.Supported"/>); and those whose helper acts
     /// (<see cref="Poe2ModHelper.Acts"/>).</summary>
-    public static bool CanRoll(Mod m, bool full) => CanRoll(m) || Poe2ModHelper.Acts(m.Id) || full && Poe2MonsterModEffects.Supported(m)
+    public static bool CanRoll(Mod m, bool full) => CanRoll(m) || Poe2ModHelper.Acts(m.Id) || RevivesMinions(m.Id) && InstanceSessionPoe2.RevivesMinions || full && Poe2MonsterModEffects.Supported(m)
         && !m.Stats.Any(s => NeedsSystem.Contains(s.Stat));
+
+    /// <summary>The affix whose pack stands up again; the session plays it (InstanceSessionPoe2.RevivesMinions.cs).</summary>
+    static bool RevivesMinions(string id) => id.StartsWith("MonsterRevivesMinions", StringComparison.Ordinal);
 
     /// <summary>The monster's tags for spawn weights.</summary>
     public static IReadOnlySet<string> TagsOf(Table table, string varietyId, MonsterRarity rarity)
@@ -232,8 +256,11 @@ public static class Poe2MonsterRarity
 
     /// <summary>How many affixes: by the area's weights (index 0 = one affix) when it has them, else magic 1–2, rare
     /// 2–4.</summary>
-    public static int AffixCount(MonsterRarity rarity, Random random, AreaRules? rules = null)
+    /// <param name="level">The monster's level: up to <see cref="RecordedToLevel"/> the recorded count holds; null: not asked.</param>
+    public static int AffixCount(MonsterRarity rarity, Random random, AreaRules? rules = null, int? level = null)
     {
+        if (Recorded && level <= RecordedToLevel && rarity is (MonsterRarity.Magic or MonsterRarity.Rare))
+            return rarity == MonsterRarity.Magic ? RecordedMagicAffixes : RecordedRareAffixes;
         var weights = rarity switch
         {
             MonsterRarity.Magic => rules?.MagicMods,
@@ -272,7 +299,7 @@ public static class Poe2MonsterRarity
         bool all = full ?? ModsOn;
         var pool = table.Affixes.Where(m => CanRoll(m, all) && m.Level <= level).Select(m => (m, m.WeightFor(tags)))
             .Where(p => p.Item2 > 0).ToList();
-        int want = count ?? AffixCount(rarity, random, rules);
+        int want = count ?? AffixCount(rarity, random, rules, level);
         int max = AreaCounts(rarity, rules) ? want : rarity == MonsterRarity.Magic ? 1 : 3;
         var chosen = new List<Mod>();
         while (chosen.Count < want)
@@ -334,7 +361,9 @@ public static class Poe2MonsterRarity
     /// <see cref="AreaRules.RareMonsters"/>, and magic until it has <see cref="AreaRules.MagicPacks"/> (a fraction is
     /// the chance of one more). Packs that cannot be upgraded stay normal; there are never more than the packs.
     /// </summary>
-    public static MonsterRarity[] PackRarities(IReadOnlyList<bool> upgrade, AreaRules rules, Random random, bool? minimums = null)
+    /// <param name="withAdditional">Whether each pack's row has an additional monster (<see cref="AreaRules.FirstRare"/>).</param>
+    public static MonsterRarity[] PackRarities(IReadOnlyList<bool> upgrade, AreaRules rules, Random random, bool? minimums = null,
+        IReadOnlyList<bool>? withAdditional = null)
     {
         int packs = upgrade.Count;
         var r = new MonsterRarity[packs];
@@ -346,6 +375,9 @@ public static class Poe2MonsterRarity
             int roll = random.Next(10000);
             r[i] = roll < rareChance ? MonsterRarity.Rare : roll < rareChance + magicChance ? MonsterRarity.Magic : MonsterRarity.Normal;
         }
+        // The rare of FirstRareAreas: withAdditional is null for the packs of a camp, which are no part of it.
+        if (Recorded && rules.FirstRare && !RareChanceSet && withAdditional is not null && Enumerable.Range(0, packs).FirstOrDefault(i => upgrade[i] && withAdditional[i], -1) is >= 0 and var first)
+            r[first] = MonsterRarity.Rare;
         if (!(minimums ?? Minimums)) return r;
         TopUp(r, upgrade, MonsterRarity.Rare, Least(rules.RareMonsters, random), random);
         TopUp(r, upgrade, MonsterRarity.Magic, Least(rules.MagicPacks, random), random);
@@ -393,11 +425,13 @@ public static class Poe2MonsterRarity
     /// <summary>
     /// The monsters with their rarities: <paramref name="packOf"/> gives a monster's pack (null: a captured, scripted
     /// monster, which stays normal unless it is one of the area's bosses), <paramref name="rarities"/> each pack's.
-    /// A rare pack has one rare member, picked at random among its members (<paramref name="rareFirst"/>: such a one if it has it); a magic pack's members of one variety share
-    /// one roll. With <paramref name="rules"/> the affix counts are the area's and its bosses are unique.
+    /// A rare pack has one rare member, picked at random among its members (<paramref name="rareFirst"/>: such a one if it has it); a magic pack's leader (<paramref name="leads"/>), its
+    /// ranged members and the rest have one roll each (<see cref="Shares"/>).
+    /// With <paramref name="rules"/> the affix counts are the area's and its bosses are unique.
     /// </summary>
     public static List<Poe2Monster> Apply(Table table, IReadOnlyList<Poe2Monster> monsters, Func<Poe2Monster, int?> packOf,
-        IReadOnlyList<MonsterRarity> rarities, Random random, AreaRules? rules = null, bool? full = null, Func<Poe2Monster, bool>? rareFirst = null)
+        IReadOnlyList<MonsterRarity> rarities, Random random, AreaRules? rules = null, bool? full = null, Func<Poe2Monster, bool>? rareFirst = null,
+        Func<Poe2Monster, bool>? leads = null)
     {
         var packs = monsters.Select(m => packOf(m) is int p && p >= 0 && p < rarities.Count ? p : -1).ToList();
         var rare = new Dictionary<int, int>();
@@ -424,8 +458,9 @@ public static class Poe2MonsterRarity
             if (rarity == MonsterRarity.Normal) { result.Add(m); continue; }
             if (rarity == MonsterRarity.Magic)
             {
-                if (!shared.TryGetValue((p, m.VarietyId), out var roll))
-                    shared[(p, m.VarietyId)] = roll = Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules, full: full);
+                string share = Recorded ? Shares(table, m, leads) : m.VarietyId;
+                if (!shared.TryGetValue((p, share), out var roll))
+                    shared[(p, share)] = roll = Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules, full: full);
                 result.Add(With(m, roll, full));
                 continue;
             }
@@ -436,7 +471,32 @@ public static class Poe2MonsterRarity
                 if (packs[i] is >= 0 and var p && rare.TryGetValue(p, out int leader) && leader != i && result[i].Rolled is null && result[leader].Rolled is { } his)
                     result[i] = With(result[i], Create(table, MonsterRarity.Normal, [new(ModSection.Explicit, own.Hash, [.. own.Stats.Select(s => s.Min)]),
                         .. his.Mods.Where(m => table.ByHash(m.Hash) is { Prefix: false })], []), full);
+        foreach (var (p, leader) in rare)
+            if (result[leader].Rolled is { } affixes && affixes.ModIds.Any(RevivesMinions))
+            {
+                var band = new object();
+                for (int i = 0; i < result.Count; i++) if (packs[i] == p) result[i] = result[i] with { RevivalBand = band };
+            }
+        foreach (var (p, leader) in rare)
+            if (PackLifeExperience && result[leader].Rolled is { } affixes && affixes.ModIds.Contains(TakesPackDamage))
+                for (int i = 0; i < result.Count; i++) if (packs[i] == p && i != leader) result[i] = result[i] with { PackExperience = 1.5 };
         return result;
+    }
+
+    /// <summary>The others of a rare monster's pack give half as much experience again while it has <see cref="TakesPackDamage"/>. Recorded on
+    /// the official server, 28 Dec, 1.0.1: ONE such pack (G1_13_1, level 12), five of five members 325 instead of 217; 33 members of the other
+    /// rare packs, and the soldiers beside them in the same seconds, the plain number. No stat of the affix (rows 5410 and 5412) says so.
+    /// <c>Game_POE2_PACK_LIFE_EXPERIENCE=0</c>: as the others.</summary>
+    public static bool PackLifeExperience { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PACK_LIFE_EXPERIENCE") != "0";
+    public const string TakesPackDamage = "MonsterMinionsTakeLifeInstead1";
+
+    /// <summary>Which members of a magic pack have the same affixes: its leader, those that only shoot or cast, and all others. Recorded on the
+    /// official server, 28 Dec, 1.0.1: 10 of 10 mixed packs (four kinds of mercenaries with one, five of farmers; a bowman, a caster and a leader
+    /// each with another).</summary>
+    static string Shares(Table table, Poe2Monster m, Func<Poe2Monster, bool>? leads)
+    {
+        var tags = table.Tags.GetValueOrDefault(m.VarietyId) ?? [];
+        return leads?.Invoke(m) == true ? "leader" : tags.Contains("ranged") && !tags.Contains("melee") ? "ranged" : "rest";
     }
 
     /// <summary>
@@ -485,6 +545,7 @@ public static class Poe2MonsterRarity
             ? v with
             {
                 MovementSpeed = v.MovementSpeed <= 0 ? v.MovementSpeed : Math.Max(1, (int)Math.Round(v.MovementSpeed * (1 + movement / 100.0))),
+                OwnExperience = v.OwnExperience ?? v.ExperienceMultiplier,
                 ExperienceMultiplier = (int)Math.Round(v.ExperienceMultiplier * (1 + rolled["monster_slain_experience_+%"] / 100.0)),
             }
             : null;
@@ -501,6 +562,19 @@ public static class Poe2MonsterRarity
             ExtraStats = ClientStats(rolled, visuals ?? ModsOn, Poe2MonsterSpeeds.Default.Attack(m.VarietyId, null)),
         };
         return m with { Object = o, Attack = attack, Variety = variety, Rolled = rolled };
+    }
+
+    /// <summary>
+    /// The factor of its rarity on a monster's experience: 1 + monster_slain_experience_+% (magic 3.5, unique 8.5, as recorded), for a
+    /// rare with two affixes of its own 7.5 (13 of 13) and with three 10 (seen once), on the official server, 28 Dec, 1.0.1. The data
+    /// has 5 for every rare; what adds the rest is not in the client's data. One affix stays at the data's; more than three were not
+    /// seen and count as three.
+    /// </summary>
+    public static double ExperienceFactor(Rolled? rolled, int bossPercent = 0)
+    {
+        if (rolled is null) return 1 + bossPercent / 100.0;
+        double factor = 1 + (rolled["monster_slain_experience_+%"] + bossPercent) / 100.0;
+        return rolled.Rarity != MonsterRarity.Rare ? factor : rolled.Affixes.Count switch { < 2 => factor, 2 => Math.Max(factor, 7.5), _ => Math.Max(factor, 10) };
     }
 
     // A captured beast keeps the same skill modifiers but must not inherit the wild monster's rarity scaling.
@@ -523,7 +597,7 @@ public static class Poe2MonsterRarity
 
     /// <summary>The client stat key of <c>actor_scale_+%</c> (Stats.datc64 row 1913 + 1 on build 26744644): the size the
     /// client draws an actor at (PoE1's server sends a rare's in its Stats, Agents/docs/protocol/14-monster-packs.md).</summary>
-    public static uint ActorScaleKey => Poe2Build.Is100 ? Poe2Build.Stat(0x765u) : 0x77au;
+    public static uint ActorScaleKey => 0x766u;
 
     /// <summary>The stats a magic or rare monster's Stats component adds (after its life and attack): its walk, attack and
     /// cast speed (<see cref="SpeedStats"/>) and, with <paramref name="visuals"/>

@@ -104,7 +104,9 @@ public sealed partial class InstanceSessionPoe2
         DamagePoe2 Growth(int set, int increase, Dictionary<string, int>? adds, DamagePoe2 of, double at) => Grown(set, increase, adds, of, at, null);
         DamagePoe2 Grown(int set, int increase, Dictionary<string, int>? adds, DamagePoe2 of, double at, FlameWallAddedPoe2? wall)
         {
-            var (without, with) = (With(set, 10000, 0, null, wall)!.At(at), With(set, 10000, increase, adds, wall)!.At(at));
+            // At the set's own multiplier: the ends of the hit's range are whole at that one, and against ends of another one the share is a little off.
+            int multiplier = TypesRoundedDown && use.Multiplier(set) is not 0 and var own ? own : 10000;
+            var (without, with) = (With(set, multiplier, 0, null, wall)!.At(at), With(set, multiplier, increase, adds, wall)!.At(at));
             return DamagePoe2.From(e => without[e] > 0 ? of[e] * with[e] / without[e]
                 : of[e] + (without.Total > 0 ? of.Total * with[e] / without.Total : 0));
         }
@@ -224,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
 
     // "3 to 5 Added Physical Damage per 15 Armour on Shield": the value times the shield's armour, over 15, in whole numbers
     // (the client's 0x142679764 to 0x142679865); the forms with other steps, defences and damage types the same way.
-    private static readonly (string Type, string Per, int Step, bool Armour, bool Evasion)[] ShieldDamage =
+    internal static readonly (string Type, string Per, int Step, bool Armour, bool Evasion)[] ShieldDamage =
     [
         ("physical", "15_shield_armour", 15, true, false), ("physical", "5_shield_armour", 5, true, false),    // Raise Shield's bash
         ("physical", "5_shield_armour_and_evasion_rating", 5, true, true),      // Parry
@@ -253,7 +255,7 @@ public sealed partial class InstanceSessionPoe2
             && Poe2ItemProperties.Defences(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash) is var d ? (d.Armour, d.Evasion) : default;
 
     // The increases for a weapon's kind that no calculator of the client reads ("increased Damage with Maces"); the others with a
-    // condition are the calculators' own on 1.0 (Poe2OffenceConditions100), and here for the build before.
+    // condition are the calculators' own (Poe2OffenceConditions100).
     private int ConditionalAttackIncrease(IReadOnlyDictionary<string, int> stats, AttackUse use, double now)
     {
         int increase = 0;
@@ -264,13 +266,6 @@ public sealed partial class InstanceSessionPoe2
             if (stats.GetValueOrDefault("arrow_speed_additive_modifiers_also_apply_to_bow_damage") != 0) increase += use.Modifiers.ProjectileSpeedIncrease;
         }
         if ((use.OffHand ? WordOf(OffHandWeapon) : WeaponWord) is { } weapon) increase += stats.GetValueOrDefault(weapon + "_damage_+%");
-        if (Poe2Build.Is100) return increase;
-        if (use.ByTotem) increase += stats.GetValueOrDefault("totem_damage_+%");
-        if (use.Gem.Weapons is [6]) increase += stats.GetValueOrDefault("damage_+%_with_bow_skills");
-        if (_charmActiveUntil.Values.Any(until => now < until)) increase += stats.GetValueOrDefault("damage_+%_while_using_charm");
-        if (_activePersistent.Values.Any(a => SkillKind(a.SkillId) is { } k && k.Gem.Effect.Is("Herald"))) increase += stats.GetValueOrDefault("damage_+%_while_affected_by_a_herald");
-        if (PlayerOnLowLife) increase += stats.GetValueOrDefault(LowLifeAttackDamage);
-        if (now - _lifeFlaskAt < 8) increase += stats.GetValueOrDefault("damage_+%_if_used_life_flask_in_past_8_seconds");
         return increase;
     }
 
@@ -325,10 +320,15 @@ public sealed partial class InstanceSessionPoe2
         return increase;
     }
 
-    private enum Hits { Any, Attack, Melee, Projectile }
+    internal enum Hits { Any, Attack, Melee, Projectile }
 
-    // "Immobilised" is the KeywordPopups' word for frozen, electrocuted, heavy stunned (and pinned, which the server has not).
-    private bool MonsterImmobilised(int i, double now) => MonsterParalysed(i, now) || IsMonsterFrozen(i, now) || MonsterElectrocuted(i, now) || MonsterHeavyStunned(i, now);
+    /// <summary>Whether a pinned enemy counts as immobilised (<c>Game_POE2_PIN_IMMOBILISES=0</c>: only a frozen, electrocuted, heavy stunned or
+    /// paralysed one, as before the server had pins).</summary>
+    public static bool PinImmobilises { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PIN_IMMOBILISES") != "0";
+
+    // KeywordPopups Immobilised: "if it cannot move, for example due to being Frozen, Pinned, Heavy Stunned, or Electrocuted".
+    private bool MonsterImmobilised(int i, double now) => MonsterParalysed(i, now) || IsMonsterFrozen(i, now) || MonsterElectrocuted(i, now) || MonsterHeavyStunned(i, now)
+        || PinImmobilises && PinOf(i, now) is not null;
     private double MetresTo(int i, double now) => Distance(Walk.Look(now), MonsterCell(i, now)) / AreaCells(10);
     /// <summary>The categories the varieties are tagged with (data/poe2/monster-tags.json by default).</summary>
     public Poe2MonsterTags MonsterTags { get; set; } = Poe2MonsterTags.Shared;
@@ -353,7 +353,7 @@ public sealed partial class InstanceSessionPoe2
 
     // What the texts name of the target. No calculator of the client reads most of these: that they join the one sum of the
     // increased damage (and of the critical damage bonus) is inferred from their "increased".
-    private static readonly (string Stat, Hits Of, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetDamage =
+    internal static readonly (string Stat, Hits Of, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetDamage =
     [
         ("projectile_damage_+%_vs_enemies_further_than_6m_distance", Hits.Projectile, (s, i, now) => s.MetresTo(i, now) > 6),
         ("projectile_damage_+%_vs_enemies_within_2m_distance", Hits.Projectile, (s, i, now) => s.MetresTo(i, now) <= 2),
@@ -384,7 +384,7 @@ public sealed partial class InstanceSessionPoe2
         ("damage_+%_vs_demons", Hits.Any, (s, i, _) => s.MonsterHasTag(i, Poe2MonsterTags.Demon)),
     ];
 
-    private static readonly (string Stat, Hits Of, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetCritical =
+    internal static readonly (string Stat, Hits Of, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetCritical =
     [
         ("critical_strike_multiplier_+_vs_stunned_enemies", Hits.Any, (s, i, now) => s.MonsterStunned(i, now) || s.MonsterHeavyStunned(i, now)),
         ("opening_strike_critical_damage_bonus_+", Hits.Any, (s, i, _) => s.OpeningBlow(i)),
@@ -399,7 +399,7 @@ public sealed partial class InstanceSessionPoe2
     ];
 
     // The critical hit chance's increases for the target (0x1427ac2f6, 0x1427ae086), in the one sum of its increases.
-    private static readonly (string Stat, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetCriticalChance =
+    internal static readonly (string Stat, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetCriticalChance =
     [
         ("critical_strike_chance_+%_vs_marked_enemies", (s, i, now) => s.DebuffsOn(i, now).Any(d => d.Kind == Poe2SkillKinds.Kind.Mark)),
         ("critical_strike_chance_+%_vs_enemies_further_than_6m_distance", (s, i, now) => s.MetresTo(i, now) > 6),
@@ -418,18 +418,18 @@ public sealed partial class InstanceSessionPoe2
         int more = SnipersMarkBonus(i, now);
         if (!Poe2PassiveStats.Enabled) return more;
         var stats = CombatStatsLocked(now);
-        more += ForArmed("hazard_critical_damage_bonus_+_per_second_while_armed_up_to_100%");
+        more += ForArmed("hazard_critical_damage_bonus_+_per_second_while_armed_up_to_100%") + ArrowFlownCritical();
         foreach (var row in TargetCritical)
             if (S(stats, row.Stat) is var v and not 0 && (row.Of != Hits.Projectile || projectile) && row.When(this, i, now)) more += v;
         return more;
     }
 
     // An attack's hit by type with what the state of the monster and the arrow's flight add to it; `at`: where its roll stands.
-    private DamagePoe2 GrownHit(AttackUse use, int set, int i, double now, DamagePoe2 types, double at)
+    private DamagePoe2 GrownHit(AttackUse use, int set, int i, double now, DamagePoe2 types, double at, double unrounded)
     {
         if (use.Growth is not { } growth) return types;
         var stats = CombatStatsLocked(now);
-        int increase = TargetIncrease(i, stats, attack: true, projectile: _hitFlown is not null || !IsMelee(use.Gem) && use.Gem.Effect.Is("Projectile"), now, melee: IsMelee(use.Gem));
+        int increase = TargetIncrease(i, stats, attack: true, projectile: _hitFlown is not null || !IsMelee(use.Gem) && use.Gem.Effect.Is("Projectile"), now, melee: IsMelee(use.Gem)) + OwnVersusFrozen(use.SkillId, i, now);
         double more = 1;
         // "0% more Hit damage in the first 3.5 metres, up to {0}% after 7 metres": a metre is 10 of the area radius units.
         // Point Blank is the reverse: all of it in the first 3.5 metres, none after 7.
@@ -446,7 +446,7 @@ public sealed partial class InstanceSessionPoe2
         var adds = DamageAddedAgainst(i, now);
         if (ArrowRodGain(i, now) is > 0 and var gain) (adds ??= [])[LightningGain] = adds.GetValueOrDefault(LightningGain) + gain;
         var grown = increase == 0 && adds is null ? types : growth(set, increase, adds, types, at);
-        return DamagePoe2.From(e => grown[e] * more);
+        return DamagePoe2.From(e => (types[e] + (grown[e] - types[e]) * unrounded) * more);     // what the target adds is a share of the roll before it was made whole
     }
 
     private int ElementalAilmentsOn(int i, double now) =>

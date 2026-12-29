@@ -70,11 +70,11 @@ public static class ChannelCostPoe2
     /// <summary>The cost in a skill's record, by the keys the client's cost getter 0x14229dc10 reads.</summary>
     public static IEnumerable<(uint Key, int Value)> RecordStats(PerMinute cost, int baseMana)
     {
-        if (cost.Mana > 0) { yield return (Poe2Build.Stat(0x34cd), baseMana); yield return (Poe2Build.Stat(0x34d3), cost.Mana); }
-        if (cost.Life > 0) yield return (Poe2Build.Stat(0x34d4), cost.Life);
-        if (cost.EnergyShield > 0) yield return (Poe2Build.Stat(0x3520), cost.EnergyShield);
-        if (cost.Rage > 0) yield return (Poe2Build.Stat(0x5da5), cost.Rage);
-        if (cost.Ward > 0) yield return (Poe2Build.Stat(0x61b7), cost.Ward);
+        if (cost.Mana > 0) { yield return (0x34ceu, baseMana); yield return (0x34d4u, cost.Mana); }
+        if (cost.Life > 0) yield return (0x34d5u, cost.Life);
+        if (cost.EnergyShield > 0) yield return (0x3521u, cost.EnergyShield);
+        if (cost.Rage > 0) yield return (0x5da6u, cost.Rage);
+        if (cost.Ward > 0) yield return (0x61bau, cost.Ward);
     }
 }
 
@@ -140,7 +140,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_runningCost is not { } run || _pausedAt is not null) return [];
         double until = _timed is { LetGo: { } let } t && t.Skill == run.Skill ? Math.Max(let, t.Start + t.Least) : now;
-        if (_playerLife <= 0 || PlayerStunBlocks(now) || until == now && _held?.SkillId != run.Skill && _timed?.Skill != run.Skill && _fuelBurn?.SkillId != run.Skill && !Rampages(run.Skill, now))
+        if (_playerLife <= 0 || PlayerStunBlocks(now) || until == now && _held?.SkillId != run.Skill && _timed?.Skill != run.Skill && _fuelBurn?.SkillId != run.Skill && !Rampages(run.Skill, now) && !ChariotGoesOn(run.Skill, now) && !Breathes(run.Skill, now) && !OilBarrages(run.Skill, now))
         {
             _runningCost = null;
             return [];
@@ -163,7 +163,7 @@ public sealed partial class InstanceSessionPoe2
         int mana = Due(0, rate.Mana, _playerMana), life = Due(1, rate.Life, _playerLife - 1), shield = Due(2, rate.EnergyShield, _playerEnergyShield);
         double free = RageFreeSeconds(run.Skill);
         bool dryElse = dry;
-        int rage = Due(3, rate.Rage, _rage, free);
+        int rage = Due(3, (int)Math.Round(rate.Rage * BreathRage(run.Skill)), _rage, free);
         // One that owes no Rage at first (Rampage) can start with none (0x141c1f4a0) and lasts its shortest time; from then on it ends with
         // the last Rage. Inferred from "spending Rage is what prolongs it".
         if (free > 0) dry = dryElse || _rage - rage <= 0 && now >= run.Began + Math.Max(free, run.Least) - 1e-9;

@@ -68,21 +68,13 @@ public sealed record ClientLayout(
     /// probability 2^-64. Tells it apart from a short exponent, which is a subgroup element half the time.</summary>
     private const int FullSizeSlackBits = 64;
 
-    /// <summary>PoE2 0.5.5e (Steam): server static public immediately *before* the SPKI, the client static
-    /// private (a short exponent) at +0x350.</summary>
-    public static readonly ClientLayout Poe2_055e = new("PoE2 0.5.5e", 0x346, 0x350, -0x180, 384, ShortExponentBits);
-
-    /// <summary>PoE2 0.5.5f (Steam): both static keys before the SPKI, server static public then client static
-    /// private (PORTING-POE2.md, wave 34). What follows the SPKI is unrelated data.</summary>
-    public static readonly ClientLayout Poe2_055f = new("PoE2 0.5.5f", 0x346, -0x180, -0x300, 384, ShortExponentBits);
-
     /// <summary>PoE2 1.0.1 (Steam build 27643583): both static keys after the SPKI, client static private then
     /// server static public.</summary>
     public static readonly ClientLayout Poe2_101 = new("PoE2 1.0.1", 0x346, 0x350, 0x4d0, 384, ShortExponentBits);
 
-    /// <summary>Only the supported PoE2 layouts, newest first.</summary>
+    /// <summary>Only the supported client's layout.</summary>
     public static IReadOnlyList<ClientLayout> Known { get; } =
-        [Poe2_101, Poe2_055f, Poe2_055e];
+        [Poe2_101];
 
     /// <summary>The layout with this display name (spaces optional, case-insensitive); for <c>--layout</c>.</summary>
     public static ClientLayout ByName(string name)
@@ -92,7 +84,7 @@ public sealed record ClientLayout(
                ?? throw new FormatException($"unknown layout '{name}' (known: {string.Join(", ", Known.Select(l => l.Name))})");
     }
 
-    // "PoE2 0.5.5f", "poe2 0.5.5f" and "PoE2055f" are the same layout name on a command line.
+    // "PoE2 1.0.1", "poe2 1.0.1" and "PoE2101" are the same layout name on a command line.
     private static string Normalize(string name) =>
         name.Replace(" ", "", StringComparison.Ordinal).Replace(".", "", StringComparison.Ordinal);
 
@@ -197,11 +189,11 @@ public sealed class ClientImage
     /// <summary>Size + SHA-256 of a client executable, matched against the builds this project has seen.</summary>
     public sealed record Fingerprint(long Size, string Sha256, string? Build)
     {
-        /// <summary>Builds the project has actually identified (see PORTING-POE2.md). An unknown build is not an
-        /// error — Steam ships new patches that keep a known key layout — but it is worth saying out loud.</summary>
+        /// <summary>The supported client's own executable (Agents/ClientBuild.md). Another file is not an error, for a
+        /// patched copy is one, but it is worth saying out loud.</summary>
         public static IReadOnlyList<Fingerprint> Known { get; } =
         [
-            new(78_440_792, "7e0d36655e6e788202d2d588429c45064bbf87caec95938ebb19a317947c834e", "PoE2 0.5.5f"),
+            new(86_056_792, "23fcca714ad0198b25062aebfdafbc964e2a10b5fda6cb7c788b83df8cdc6756", "PoE2 1.0.1 (Steam build 27643583)"),
         ];
 
         public static Fingerprint Of(byte[] image)
@@ -222,7 +214,7 @@ public sealed class ClientImage
             : throw new NotSupportedException($"{what} location not yet mapped for this client (see PORTING-POE2.md)");
 
     /// <summary>Loads a client image and auto-detects its key layout; <paramref name="layoutName"/> forces one
-    /// (<c>--layout "PoE2 0.5.5f"</c>) when the operator knows better than the heuristics.</summary>
+    /// (<c>--layout "PoE2 1.0.1"</c>) when the operator knows better than the heuristics.</summary>
     public static ClientImage Load(byte[] bytes, string? layoutName = null) =>
         new(bytes, layoutName is null ? Detect(bytes) : ClientLayout.ByName(layoutName));
 

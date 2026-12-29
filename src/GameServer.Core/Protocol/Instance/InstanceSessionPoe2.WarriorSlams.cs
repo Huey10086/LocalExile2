@@ -40,7 +40,7 @@ public sealed partial class InstanceSessionPoe2
             _ => "skill_grant_X_endurance_charges_against_normal_and_magic_monsters",
         });
         if (charges > 0 && !CannotGenerate(SkillStatBag(use.SkillId), ChargeTypePoe2.Endurance))
-            foreach (var m in GainChargesNow(ChargeTypePoe2.Endurance, charges, now)) yield return m;
+            foreach (var m in GainChargesWithStats(ChargeTypePoe2.Endurance, charges, now, null, SkillStatBag(use.SkillId))) yield return m;
         double more = rarity == MonsterRarity.Unique ? 1 + use.Value(1, "boneshatter_damage_+%_final_if_created_from_unique") / 100.0 : 1;
         var wave = more == 1 ? use : Weaker(use, more) with { More = use.More * more };
         // The client draws the shockwave only when it is told of it (0x1417a4970).
@@ -48,6 +48,19 @@ public sealed partial class InstanceSessionPoe2
         if (Untried.Contains(BoneshatterWaveShown)) yield return InstanceSkillsPoe2.DetachedAction(PlayerId, TraumaStrikeAction, use.SkillId, use.Sequence, InstanceSkillsPoe2.FirstDetachedClone,
             InstanceSkillsPoe2.WaveData(at.X, at.Y, MonsterId(i)));
         foreach (var m in AttackArea(wave, 1, at, SetRadius(use, 1), now)) yield return m;
+    }
+
+    // ---- Wing Blast ----
+
+    private const string WingBlastWave = "WingBlastStunExplosionPlayer";
+
+    // "Enemies Primed for Heavy Stun will be stunned, release a shockwave": round the stunned one, more "originating from a Unique enemy". The
+    // client draws it by itself at a hit of the blast that is a heavy stun (0x141eca170).
+    private IEnumerable<byte[]> AfterWingBlast(AttackUse use, int set, int i, double now)
+    {
+        if (set != 0 || use.Count < 2 || use.Id(1) != WingBlastWave) return [];
+        double more = _monsters[i].Object.Rarity == MonsterRarity.Unique ? 1 + use.Value(1, "wing_blast_shockwave_damage_+%_final_if_created_from_unique") / 100.0 : 1;
+        return AttackArea(more == 1 ? use : Weaker(use, more) with { More = use.More * more }, 1, MonsterCell(i, now), SetRadius(use, 1), now);
     }
 
     // ---- what a set deals more of to its target ----

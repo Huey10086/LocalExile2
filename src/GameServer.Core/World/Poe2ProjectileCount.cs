@@ -209,8 +209,8 @@ public static class Poe2ProjectileCount
             : stat("lightning_strike_base_number_of_projectiles_per_power_charge") != 0 ? Math.Max(0, b) : Math.Max(1, b);
         int projectiles = UnscaledAdditionalProjectiles(stat), arrows = UnscaledAdditionalArrows(stat);
         // 1.0's number_of_projectiles_does_not_get_modified (0x14278ee60).
-        bool kept = Protocol.Poe2Build.Is100 && KeepsCount.Any(n => stat(n) != 0);
-        int final = Protocol.Poe2Build.Is100 ? CombinedFinal(stat) : 0;
+        bool kept = KeepsCount.Any(n => stat(n) != 0);
+        int final = CombinedFinal(stat);
         return name => name switch
         {
             "combined_projectile_count_+permyriad_final" => final != 0 ? final : stat(name),

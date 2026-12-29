@@ -128,15 +128,16 @@ public class ClipMovesPoe2Tests(ITestOutputHelper output)
 
     // Every attack skill whose clip carries the player along, at a place 60 cells away: as far as the client goes.
     [Theory]
+    [InParts(5)]
     [Trait("Speed", "Slow")]
-    [InlineData(1)]
-    [InlineData(20)]
-    public void The_player_is_carried_as_far_as_the_clip_of_his_attack_does(int level)
+    public void The_player_is_carried_as_far_as_the_clip_of_his_attack_does(int part, int parts)
     {
         if (!Ready || !Has(PresetWorldPoe2.Clips.HasGlides, "player-clips.json does not say where a clip carries the player: run scripts/re/poe2/player_clips.py")) return;
         var wrong = new List<string>();
-        int seen = 0;
-        foreach (var gem in PresetWorldPoe2.Gems.Gems.Where(g => g.Kind == Poe2Gems.SkillKind && g.Effect.Is("Attack") && !g.Effect.SkillName!.Contains("DNT")).DistinctBy(g => g.Effect.Id))
+        var seen = new Dictionary<int, int> { [1] = 0, [20] = 0 };
+        // At its first level and at the 20th.
+        foreach (var (gem, level) in InPartsAttribute.Of(PresetWorldPoe2.Gems.Gems.Where(g => g.Kind == Poe2Gems.SkillKind && g.Effect.Is("Attack") && !g.Effect.SkillName!.Contains("DNT")).DistinctBy(g => g.Effect.Id)
+            .SelectMany(g => new[] { 1, 20 }.Select(level => (Gem: g, Level: level))), part, parts))
         {
             string id = gem.Effect.Id;
             if (gem.At(level) is null || Open.ContainsKey(id) || OwnWay.ContainsKey(id)) continue;
@@ -150,19 +151,21 @@ public class ClipMovesPoe2Tests(ITestOutputHelper output)
             if (on.LastPlayerAction is not { Seconds: var seconds }) { output.WriteLine($"{id}: not used here (its combo, charges or Glory are missing)"); continue; }
             var glides = PresetWorldPoe2.Clips.Glides(of, id, (byte?)main?.GetType().GetProperty("Stance")!.GetValue(main), hand, seconds);
             if (glides.Length == 0) continue;
-            seen++;
+            seen[level]++;
             // Without the clip Rolling Slam has a roll of the server's own after its walk into range, which the clip's takes the place of.
             if (id == "RollingSlamPlayer") without = (260 - (Reach(off) - 1 + StepOf(off)), without.Y);
             if (id == "WhirlingAssaultPlayer") without = (200, without.Y);     // so has the whirl its 50 cells
             double moved = with.X - without.X, wanted = glides.Sum(g => (g.Way.Back ? -1 : 1) * Poe2MoveEnd.Glide(g, null, 0));
-            // These two came walking, for the place is out of their range: the glide starts at the walk's speed and falls to its own along the curve.
-            if (id is "RollingSlamPlayer" or "FallingThunderPlayer")
+            // These two came walking, for the place is out of their range: their moving clip, else the glide starts at the walk's speed and falls to its own.
+            if (PresetWorldPoe2.Clips.Glides(of, id + Poe2PlayerClips.MovingSuffix, (byte?)main?.GetType().GetProperty("Stance")!.GetValue(main), hand, seconds) is { Length: > 0 } goes && on.SlamMovingClip)
+                wanted = goes.Sum(g => Poe2MoveEnd.Glide(g, null, 0));
+            else if (id is "RollingSlamPlayer" or "FallingThunderPlayer")
                 wanted += glides.Sum(g => Math.Max(0, (double)Call(on, "get__walkSpeed")! * (g.To - g.From) - Poe2MoveEnd.Glide(g, null, 0)) * Poe2MoveEnd.Weight(g.Way.Curve, 1));
-            output.WriteLine($"{id}: {moved:+0;-0;0} cells over {seconds:0.00} s, wanted {wanted:+0;-0;0}, without {without.X - 200}");
-            if (Math.Abs(moved - wanted) > 1.5 || with.Y != without.Y) wrong.Add($"{id}: moved {moved}, wanted {wanted}, without the clip {without.X - 200}");
+            output.WriteLine($"{id} at {level}: {moved:+0;-0;0} cells over {seconds:0.00} s, wanted {wanted:+0;-0;0}, without {without.X - 200}");
+            if (Math.Abs(moved - wanted) > 1.5 || with.Y != without.Y) wrong.Add($"{id} at {level}: moved {moved}, wanted {wanted}, without the clip {without.X - 200}");
         }
         Assert.True(wrong.Count == 0, string.Join("; ", wrong));
-        Assert.True(seen > 2, $"only {seen} skills");
+        if (InPartsAttribute.Together(nameof(The_player_is_carried_as_far_as_the_clip_of_his_attack_does), part, parts, seen[1], seen[20]) is { } all) Assert.All(all, n => Assert.True(n > 2, $"only {n} skills"));
     }
 
     // Recorded in the real client on 2026-12-26: it rolled 12.7 cells in 0.7 s at a place 14 cells away, and as far at one 1.4 cells away.
@@ -195,6 +198,39 @@ public class ClipMovesPoe2Tests(ITestOutputHelper output)
         Assert.InRange(moved, Poe2MoveEnd.Glide(glide, null, 0) - 1, Poe2MoveEnd.Glide(glide, null, 0) + 1);
         Assert.True(moved > 8);
         if (first == 0) Assert.True(SkillsWestWorldPoe2.Lost(s, 0) > 0);
+    }
+
+    // Recorded in our own lab on 29 Dec, 1.0.1: 17 Rolling Slams with WASD from a stand. At places up to 17.7 cells away the client played the plain clip, from
+    // 20.4 on DoubleSlamMoving, which carried her 46 to 47 cells in 1.9 s and 22 of them before the first slam; the server had 8 there, up to 20 cells behind.
+    [Theory]
+    [InlineData("RollingSlamPlayer", 11, false)]
+    [InlineData("RollingSlamPlayer", 17, false)]
+    [InlineData("RollingSlamPlayer", 21, true)]
+    [InlineData("RollingSlamPlayer", 34, true)]
+    [InlineData("RollingSlamPlayer", 90, true)]
+    public void From_a_stand_Rolling_Slam_plays_its_moving_clip_at_a_place_beyond_its_distance(string id, int away, bool moving)
+    {
+        if (!Ready) return;
+        (int Moved, double Seconds, byte? Stance, string Of) Roll(bool on)
+        {
+            var s = InFight(id, 1, 1, Still(200, 330));
+            s.ClipMoves = s.AllGlides = true;
+            s.SlamMovingClip = on;
+            s.Handle([0, 0x62, 0, 1], 0.5);     // WASD: nothing walks her into reach
+            s.Handle(PresetWorldPoe2.UseAt(Skill, away, 0), 1);
+            s.Handle(Release, 1.02);
+            var main = Call(s, "get_MainHand");
+            double seconds = s.LastPlayerAction!.Value.Seconds;
+            for (double t = 1.03; t < 6; t += 0.01) s.Tick(t);
+            return (s.PlayerCellAt(6).X - 200, seconds, (byte?)main?.GetType().GetProperty("Stance")!.GetValue(main), ((GameServer.Core.Accounts.Poe2Classes.Row)Call(s, "get_ClassRow")!).ObjectType);
+        }
+        var (with, without) = (Roll(true), Roll(false));
+        if (!Has(PresetWorldPoe2.Clips.Has(with.Of, id + Poe2PlayerClips.MovingSuffix, with.Stance, null), "player-clips.json lacks the slams' moving clips: run scripts/re/poe2/player_clips.py")) return;
+        int Way(string clip) => Poe2MoveEnd.Glide(Assert.Single(PresetWorldPoe2.Clips.Glides(with.Of, clip, with.Stance, null, with.Seconds)), null, 0);
+        output.WriteLine($"{away} away: {with.Moved} cells, without {without.Moved}; the clips say {Way(id)} and {Way(id + Poe2PlayerClips.MovingSuffix)} in {with.Seconds:0.00} s");
+        Assert.InRange(with.Moved, Way(moving ? id + Poe2PlayerClips.MovingSuffix : id) - 1, Way(moving ? id + Poe2PlayerClips.MovingSuffix : id) + 1);
+        Assert.InRange(without.Moved, Way(id) - 1, Way(id) + 1);
+        Assert.True(Way(id + Poe2PlayerClips.MovingSuffix) > Way(id) + 3);
     }
 
     [Fact]
@@ -360,7 +396,7 @@ public class ClipMovesPoe2Tests(ITestOutputHelper output)
     [InlineData(CharacterClass.Duelist, PlayerInputPoe2.Wasd, 40)]
     public void A_held_weapon_strike_at_nothing_steps_on_with_every_swing(CharacterClass of, byte device, byte aim)
     {
-        if (!Poe2Build.Is101 || !Ready || !HasGlidingClips) return;
+        if (!Ready || !HasGlidingClips) return;
         var row = Poe2Classes.Of(of);
         var weapon = Poe2Items.StartingWeapon(PresetWorldPoe2.Items, row.Index);
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 50, ClassRow: row.Index,

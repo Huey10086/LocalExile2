@@ -385,9 +385,13 @@ public sealed class SkillModifiers
     /// CullingStrike has 35 % normal, 20 % magic, 10 % rare, 5 % unique; the server had 30 % normal for the build before.</summary>
     public static bool InCullRange(int rarity, double lifeFraction, double factor = 1)
     {
-        double threshold = rarity switch { 0 => Protocol.Poe2Build.Is100 ? 0.35 : 0.30, 1 => 0.20, 2 => 0.10, _ => 0.05 };
+        double threshold = rarity switch { 0 => 0.35, 1 => 0.20, 2 => 0.10, _ => 0.05 };
         return lifeFraction > 0 && lifeFraction <= threshold * factor;
     }
+
+    /// <summary>The supports' "more" critical damage bonus that combined_critical_strike_multiplier_+%_final reads (0x14274b1b0): Pinpoint
+    /// Critical's and Overextend's.</summary>
+    public const string PinpointBonus = "support_pinpoint_critical_strike_multiplier_+%_final", OverextendBonus = "support_overextend_critical_strike_multiplier_+%_final";
 
     /// <summary>The scope of the supported skill, from its types (unknown: <see cref="HitScopePoe2.Any"/>, so only the
     /// supports' unscoped "more" apply).</summary>
@@ -398,9 +402,9 @@ public sealed class SkillModifiers
 
     /// <summary>The "more" factor for damage of a type, for a hit (or damage over time), with the conditions the hit
     /// meets (<see cref="SupportsPoe2.Conditions"/>) and the enemies its projectile has <paramref name="pierced"/>.</summary>
-    public double MoreFor(DamageType type, bool overTime = false, IReadOnlySet<string>? conditions = null, int pierced = 1, bool area = true)
+    public double MoreFor(DamageType type, bool overTime = false, IReadOnlySet<string>? conditions = null, int pierced = 1, bool area = true, HitScopePoe2 without = 0)
     {
-        var scope = SkillScope | (overTime ? HitScopePoe2.DamageOverTime : HitScopePoe2.Hit);
+        var scope = (SkillScope | (overTime ? HitScopePoe2.DamageOverTime : HitScopePoe2.Hit)) & ~without;
         if (!area) scope &= ~HitScopePoe2.Area;
         double m = 1;
         foreach (var more in More)
@@ -416,9 +420,20 @@ public sealed class SkillModifiers
     }
 
     /// <summary>The factor of a skill's own damage over time of a type: neither conversion nor gained damage ("Damage over
-    /// time cannot benefit from damage Gain", "... cannot be converted", KeywordPopups Gain and Conversion).</summary>
-    public double OverTimeFactor(DamageType type, IReadOnlySet<string>? conditions = null) =>
-        (NoDamage & DamageTypeSets.Flag(type)) != 0 ? 0 : MoreFor(type, overTime: true, conditions);
+    /// time cannot benefit from damage Gain", "... cannot be converted", KeywordPopups Gain and Conversion). As for the player's increases
+    /// (InstanceSessionPoe2.SkillDotFactor), what is for spells, projectiles or areas counts only for a stat set whose flags say so.</summary>
+    public double OverTimeFactor(DamageType type, IReadOnlySet<string>? conditions = null, IReadOnlyCollection<string>? flags = null)
+    {
+        if ((NoDamage & DamageTypeSets.Flag(type)) != 0) return 0;
+        HitScopePoe2 none = 0;
+        if (flags is not null)
+        {
+            if (!flags.Contains("spell_damage_modifiers_apply_to_skill_dot")) none |= HitScopePoe2.Spell;
+            if (!flags.Contains("projectile_damage_modifiers_apply_to_skill_dot")) none |= HitScopePoe2.Projectile;
+            if (!flags.Contains("is_area_damage")) none |= HitScopePoe2.Area;
+        }
+        return MoreFor(type, overTime: true, conditions, without: none);
+    }
 
     /// <summary>The supports' "more" for a type of a hit that the calculators make with <see cref="CalculatorStats"/>, without what
     /// depends on the target; 0 for a type they take away. <paramref name="area"/>: whether the stat set that hits has is_area_damage, which
@@ -430,17 +445,17 @@ public sealed class SkillModifiers
     /// <summary>A hit's damage with the supports: conversion, then the gained damage (of the converted values), the
     /// types the supports remove, then each type's "more". <paramref name="conditions"/>: what the hit meets.
     /// <paramref name="calculated"/>: the calculators made the damage with <see cref="CalculatorStats"/>, so what is converted and
-    /// gained is in it, with the increases of its own type.</summary>
-    public DamagePoe2 Apply(DamagePoe2 damage, bool overTime = false, IReadOnlySet<string>? conditions = null, int pierced = 1, bool calculated = false) =>
-        ApplyObserved(damage, overTime, conditions, null, pierced, calculated);
+    /// gained is in it, with the increases of its own type. <paramref name="area"/>: as for <see cref="CalculatorMore"/>.</summary>
+    public DamagePoe2 Apply(DamagePoe2 damage, bool overTime = false, IReadOnlySet<string>? conditions = null, int pierced = 1, bool calculated = false, bool area = true) =>
+        ApplyObserved(damage, overTime, conditions, null, pierced, calculated, area);
 
     internal DamagePoe2 ApplyObserved(DamagePoe2 damage, bool overTime, IReadOnlySet<string>? conditions, Action<string, DamagePoe2>? observe,
-        int pierced = 1, bool calculated = false)
+        int pierced = 1, bool calculated = false, bool area = true)
     {
         var d = DamagePoe2.Types.ToDictionary(t => t, t => damage[t]);
         if (calculated)
         {
-            var made = DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions, pierced));
+            var made = DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions, pierced, area));
             observe?.Invoke("final", made);
             return made;
         }
@@ -463,7 +478,7 @@ public sealed class SkillModifiers
         foreach (var ((from, to), percent) in Gain) gained[GainsAsCold ? DamageType.Cold : to] += (from is { } f ? d[f] : all) * percent / 100;
         foreach (var t in DamagePoe2.Types) d[t] += gained[t];
         observe?.Invoke("gained", DamagePoe2.From(t => d[t]));
-        var result = DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions, pierced));
+        var result = DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions, pierced, area));
         observe?.Invoke("final", result);
         return result;
     }
@@ -753,6 +768,15 @@ public static class SupportsPoe2
     /// <summary>Combustion's buff: its time, and the fire damage its level has (named here; the level carries it as damage, not as stats).</summary>
     internal const string CombustionBuffMs = "support_fiery_demise_base_buff_duration", CombustionLeast = "combustion_minimum_fire", CombustionMost = "combustion_maximum_fire";
 
+    /// <summary>Whether a gem's own more area (its quality's) counts: on unless <c>Game_POE2_QUALITY_AREA=0</c>.</summary>
+    public static bool QualityArea { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_QUALITY_AREA") != "0";
+
+    private const string OwnAreaFinal = "active_skill_area_of_effect_+%_final";
+
+    /// <summary>The more area in percent that a gem's main stat set has, for all of its areas. What a further set has for itself (Boneshatter's
+    /// shockwave, Glacial Cascade's last spike) is in InstanceSessionPoe2's SetRadius; no gem of the data has both.</summary>
+    public static int OwnArea(Poe2Gems.Gem skill) => QualityArea && skill.Effect.Sets is [var main, ..] ? main.Stats.GetValueOrDefault(OwnAreaFinal) : 0;
+
     public static SkillModifiers Modifiers(Poe2Gems.Gem skill, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports)
     {
         var fit = FitOf(skill, supports ?? []);
@@ -766,9 +790,15 @@ public static class SupportsPoe2
         {
             foreach (string speed in OwnSpeeds)
                 if (main.Stats.TryGetValue(speed, out int own)) ApplyStat(m, speed, own);
+            // Twister's, Volcano's, Bone Offering's further quality; Vine Arrow's lies on its second set, for the plant of the first.
+            if (InstanceSessionPoe2.QualityGifts)
+                m.DurationMore *= Math.Max(0, 1 + skill.Effect.Sets.Select(s => s.Stats.GetValueOrDefault("active_skill_quality_duration_+%_final")).FirstOrDefault(v => v != 0) / 100.0);
+            // Its increased area; a minion's is in its reach already (InstanceSessionPoe2.RavenFlock.cs).
+            if (QualityArea && !skill.Effect.Is("CreatesMinion")) m.AreaIncrease += main.Stats.GetValueOrDefault("base_skill_area_of_effect_+%");
             if (skill.Effect.Is("Spell") && main.Stats.TryGetValue("spell_skills_fire_2_additional_projectiles_final_chance_%", out int two))
                 m.Stats[World.Poe2ProjectileCount.TwoMoreChance] = m.Stats.GetValueOrDefault(World.Poe2ProjectileCount.TwoMoreChance) + two;
         }
+        m.AreaMore *= 1 + OwnArea(skill) / 100.0;
         foreach (var (gem, level) in accepted)
         {
             if (gem.SupportData?.At(level) is { } data)
@@ -1017,6 +1047,8 @@ public static class SupportsPoe2
                 MulAilment(m.AilmentDurationMore, a, more); return "AilmentDurationMore";
             case "shock_effect_+%" or "chill_effect_+%" or "ignite_effect_+%":
                 Add(m.AilmentEffectIncrease, AilmentIn(stat)!.Value, value); return "AilmentEffectIncrease";
+            // The coated projectile's alone (InstanceSessionPoe2.ToxicResidue.cs).
+            case "support_toxic_residue_poison_effect_+%_final" when InstanceSessionPoe2.ResidueCoatsOnly: return "Residue";
             case var s when s.StartsWith("support_") && s.EndsWith("_effect_+%_final") && !Conditional(s) && AilmentIn(s) is { } a:
                 MulAilment(m.AilmentEffectMore, a, more); return "AilmentEffectMore";
             // "{0}% more Magnitude of Damaging Ailments" (Bleeding, Ignite and Poison: KeywordPopups DamagingAilments).
@@ -1060,6 +1092,7 @@ public static class SupportsPoe2
             // Heft, "more Maximum Physical Hit Damage": the calculators have it on the maximum alone (0x1426ca5f0).
             case MaximumPhysical: m.MaximumPhysicalMore += value; return "MaximumPhysicalMore";
             // No damage of a type.
+            case SkillModifiers.PinpointBonus or SkillModifiers.OverextendBonus: return "CriticalBonusMore";
             case "base_critical_strike_multiplier_+": return "CriticalBonus";   // read from Stats (WithSupportCriticals)
             case "all_damage_gained_as_cold_instead": m.GainsAsCold = value != 0; return "GainsAsCold";
             case "deal_no_elemental_damage": m.NoDamage |= DamageTypeSet.Elemental; return "NoDamage";

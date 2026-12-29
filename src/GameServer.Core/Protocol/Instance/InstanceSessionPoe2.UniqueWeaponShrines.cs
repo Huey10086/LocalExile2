@@ -19,8 +19,8 @@ public sealed partial class InstanceSessionPoe2
     {
         public static readonly Shrine[] All =
         [
-            new("shrine_acceleration_2", [("skill_speed_+%", Poe2Build.Stat(19624), 60), ("base_movement_velocity_+%", 173, 40)]),
-            new("shrine_massive_2", [("global_armour_evasion_energy_shield_+%", Poe2Build.Stat(1973), 100), ("maximum_life_+%", 119, 50)]),
+            new("shrine_acceleration_2", [("skill_speed_+%", 19626u, 60), ("base_movement_velocity_+%", 173, 40)]),
+            new("shrine_massive_2", [("global_armour_evasion_energy_shield_+%", 1974u, 100), ("maximum_life_+%", 119, 50)]),
             new("shrine_regeneration_2", [("mana_regeneration_rate_per_minute_%", 124, 600), ("life_regeneration_rate_per_minute_%", 441, 600)]),
             new("shrine_resistance_2", [("base_resist_all_elements_%", 137, 50), ("additional_maximum_all_resistances_%", 947, 10)]),
             new("shrine_critical_2", [("always_crit", 339, 1)]),
@@ -36,11 +36,19 @@ public sealed partial class InstanceSessionPoe2
     public IReadOnlyList<string> HammerShrineBuffs(double now) { lock (_lock) return [.. _shrines.Where(s => now < s.Value).Select(s => HammerShrines.All[s.Key].Buff)]; }
 
     // BuffTemplates 473 to 476 (Shrines UniqueGuidingPalm..., UniqueClosedFistChaosShrine), while the staff is worn.
-    private static readonly (string Stat, string Buff, int[] Values)[] WornShrineBuffs =
+    internal static readonly (string Stat, string Buff, int[] Values)[] WornShrineBuffs =
     [
         ("has_unique_fire_shrine_effect", "shrine_fire_2", [1, 0]), ("has_unique_lightning_shrine_effect", "shrine_lightning_2", [1, 0]),
         ("has_unique_cold_shrine_effect", "shrine_cold_2", [1, 0]), ("has_unique_chaos_shrine_effect", "shrine_gloom_2", [0, 100, 1]),
     ];
+
+    private IEnumerable<byte[]> GainRandomShrine(double seconds, double now)
+    {
+        int k = _random.Next(HammerShrines.All.Length);
+        _shrines[k] = now + seconds;
+        var shrine = HammerShrines.All[k];
+        return ApplyBuff(PlayerId, shrine.Buff, seconds, now, values: [.. shrine.Stats.Select(v => v.Value), 1]);
+    }
 
     private IEnumerable<byte[]> ShrineTick(IReadOnlyDictionary<string, int> s, double now)
     {
@@ -57,11 +65,8 @@ public sealed partial class InstanceSessionPoe2
         else if (now >= _nextShrine)
         {
             _nextShrine += HammerEvery;
-            int k = _random.Next(HammerShrines.All.Length);
-            _shrines[k] = now + HammerSeconds;
             changed = true;
-            var shrine = HammerShrines.All[k];
-            foreach (var m in ApplyBuff(PlayerId, shrine.Buff, HammerSeconds, now, values: [.. shrine.Stats.Select(v => v.Value), 1])) yield return m;
+            foreach (var m in GainRandomShrine(HammerSeconds, now)) yield return m;
         }
         if (!changed) yield break;
         ForgetCombatStats();

@@ -65,7 +65,7 @@ public sealed partial class InstanceSessionPoe2
         _idleShown = count;
         return count == 0 ? [.. RemoveBuff(PlayerId, IdleHandsBuff), .. GiveSpiritStats(IdleHandsBuff, now)]
             : [.. ApplyBuff(PlayerId, IdleHandsBuff, double.PositiveInfinity, now, stacks: count, values: [each * count]),
-                .. GiveSpiritStats(IdleHandsBuff, now, ("skill_speed_+%", Poe2Build.Stat(19624), each * count))];
+                .. GiveSpiritStats(IdleHandsBuff, now, ("skill_speed_+%", 19626u, each * count))];
     }
 
     private int? PuppetTarget(double now)

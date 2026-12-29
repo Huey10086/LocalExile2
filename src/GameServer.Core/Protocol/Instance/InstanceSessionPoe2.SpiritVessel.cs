@@ -50,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
         const byte row = Poe2Equipment.BodyArmourRow;
         tier = 0;
         combat = null;
-        if (!Poe2Build.Is101 || !HasGrant(row, VesselEffect) || _playerLife <= 0 ||
+        if (!HasGrant(row, VesselEffect) || _playerLife <= 0 ||
             _gemTable.FindEffect(VesselEffect) is not { } gem || CompanionsFull((byte)(FirstModSkillSlot + row), gem)
             || _activePersistent.ContainsKey((byte)(FirstModSkillSlot + row))) return false;
         tier = EquippedLevel(gem, UsableLevel(gem, GrantedGemLevel(Equipment[row].Items.First().Item.ItemLevel)));

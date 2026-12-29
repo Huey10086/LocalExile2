@@ -38,12 +38,9 @@ public sealed class Poe2GemLevelStats
             Add(tag + Suffix, row.GetProperty("LocalQualityStat"), tag, spell: false);
             Add(tag + "_" + SpellTag + Suffix, row.GetProperty("LocalLevelStat"), tag, spell: true);
         }
-        if (Poe2Build.Is100)
-        {
-            _keys[All] = Poe2Build.Stat(0x376f);
-            _keys[Elemental] = Poe2Build.Stat(0x4f55);
-            foreach (var curse in Poe2UniqueJewels.NamedCurses) _keys[curse.Stat] = Poe2Build.Stat(curse.Key100);
-        }
+        _keys[All] = 0x3770u;
+        _keys[Elemental] = 0x4f57u;
+        foreach (var curse in Poe2UniqueJewels.NamedCurses) _keys[curse.Stat] = curse.Key;
         _clientKeys.UnionWith(_keys.Values);
 
         void Add(string stat, JsonElement statRow, string tag, bool spell)

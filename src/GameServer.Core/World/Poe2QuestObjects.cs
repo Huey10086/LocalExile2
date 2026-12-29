@@ -343,13 +343,11 @@ public static class Poe2QuestObjects
     /// (1_4 / 1_6 SummonAlly: visible = 1 and a per_player_quest_flag_state_visible_0 rule), has no quest-flag rule;
     /// the altars' own StateMachine (current_state 0 inactive, 1 ready, 2 active, 3 finished, 4 finished and bought) is
     /// server_only, and no client file or client string (finn_summon, SummonedFinn) names the link. The boss point is
-    /// shown with the boss altar's cleansing (<see cref="FreythornBossDefeated"/>). The ritual altars themselves are not
-    /// served (their Buffs and Life components): their points are shown from the start (<see cref="ServerDefaults"/>),
-    /// the closest condition this server can meet, where the real server most likely shows them when the altar beside
-    /// them finishes (current_state 3): not proven. The altars (HuntingGroundsRitualAltar.ot, CanopyRitualAltar.ot:
+    /// shown with the boss altar's cleansing (<see cref="FreythornBossDefeated"/>). Freythorn's others are
+    /// shown when the altar beside them is finished (recorded on the official server, 28 Dec, 1.0.1: <see cref="Poe2RitualAltars"/>). The Hunting
+    /// Grounds' altars are not served: their points are shown from the start (<see cref="ServerDefaults"/>). The altars (HuntingGroundsRitualAltar.ot, CanopyRitualAltar.ot:
     /// InanimateObject with Stats and Life, current_state 0 monsters around, 1 ready, 2 the revived monsters' fight, 3
-    /// finished, 4 a reward bought) are the Ritual league's encounter: serving them needs its revive-and-fight and its
-    /// reward shop, not only their components.</para>
+    /// finished, 4 a reward bought) are the Ritual league's encounter.</para>
     /// <para>The "Summon Una" points of the Tree of Souls (1_4 SummonAlly, Preload UnaTreeSummon) and the Grim Tangle
     /// (1_6 SummonAlly, Preload UnaGrimTangleSummon) are the same kind of object: their on_state_activated_1 opens the
     /// portal (PlayAnimationByIndex 3, then 2) and their Una comes out of it in spawned 0. Before, the Tree's Una was
@@ -679,7 +677,7 @@ public static class Poe2QuestObjects
     /// and its Una (UnaGrimTangleSummon.ot serialisation_start_flag). 1.0 changed it from the camp Una's
     /// UnaHoodedOneInjuredGoToGrimTangle to the Hooded One's release.</summary>
     public static readonly string GrimTangleSummonFlag =
-        Protocol.Poe2Build.Is100 ? "TreeOfSoulsMentorReleased" : "UnaHoodedOneInjuredGoToGrimTangle";
+        "TreeOfSoulsMentorReleased";
 
     // ---- The Cradle of the Nine (G5_13) ----
     // QuestStates of The Siege of Oriath, in order: "Witness the Choosing Ceremony" (Act5CradleFoundCeremony), "Reach the
@@ -958,16 +956,28 @@ public static class Poe2QuestObjects
         [HoodedMentorBeast] = "Act6BeastKilledJustNow",
         [PieceMentors[0].Npc] = PieceMentors[0].Summoned, [PieceMentors[1].Npc] = PieceMentors[1].Summoned,
         [PieceMentors[2].Npc] = PieceMentors[2].Summoned, [PieceMentors[3].Npc] = PieceMentors[3].Summoned,
-        // Risu travels with the caravan once he is out of the Mine. Their .ot have no condition: Rudja's death is our choice.
-        ["Metadata/NPC/Four_Act2/RisuCaravan"] = "RudjaFoundryDefeated",
-        ["Metadata/NPC/Four_Act2/RisuCouncil"] = "RudjaFoundryDefeated",
+        // Risu travels with the caravan once he is out of the Mine. Their .ot have no condition. The journal sends the player
+        // back to the caravan "with the Defector" with DefectorTalkedToAtGates (QuestStates 153), and his quest talk there hides him in the Mine: with
+        // Rudja's death alone (before 2026-12-29) whoever went to town first could never free him (see AppearFlagOf).
+        ["Metadata/NPC/Four_Act2/RisuCaravan"] = RisuFreed,
+        ["Metadata/NPC/Four_Act2/RisuCouncil"] = RisuFreed,
         // On the same cell as the altar's other half, which ends with this flag; it shows the heart from the start.
         [HeartDestroy] = HeartPlaced,
     };
 
+    /// <summary>The flag of Risu's talk after his cage was opened.</summary>
+    public const string RisuFreed = "DefectorTalkedToAtGates";
+
+    /// <summary>Whether Risu is in the caravan only once he was freed (env <c>Game_POE2_RISU_FREED_FIRST</c>, on unless "0"); else from Rudja's death on.</summary>
+    public static bool RisuFreedFirst { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RISU_FREED_FIRST") != "0";
+
+    /// <summary>The flag of <see cref="AppearFlags"/> a type waits for, or null.</summary>
+    public static string? AppearFlagOf(string type) =>
+        AppearFlags.GetValueOrDefault(type) is { } flag ? flag == RisuFreed && !RisuFreedFirst ? "RudjaFoundryDefeated" : flag : null;
+
     /// <summary>Whether a click on the type is a quest object's use (not a dialogue).</summary>
     public static bool IsUseObject(string type) =>
-        Uses.ContainsKey(type) || Summons.ContainsKey(type) || string.Equals(type, Obelisk, StringComparison.OrdinalIgnoreCase);
+        Uses.ContainsKey(type) || Summons.ContainsKey(type) || Poe2BloodBasin.IsBasin(type) || string.Equals(type, Obelisk, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a summon point can be used now: shown (visible 1) and not used (activated 0), as its client part
     /// is targetable only then (on_state_visible_1 enables it while activated is 0; on_state_activated_1 disables it),
@@ -986,6 +996,26 @@ public static class Poe2QuestObjects
             // Shown only transitioned (the Plaza's and the Cradle's Cedrus: create_untransitioned hides him).
             : (point.WithState("activated", 1), (ally with { AwaitsSummon = false, TransitionState = s.There == 2 ? (byte)2 : ally.TransitionState })
                 .WithState(s.State, s.There));
+
+    /// <summary>The Hooded One's release after the last stake and the end of Una's blocking there, as recorded on the official server,
+    /// 28 Dec, 1.0.1 (seen once). <c>Game_POE2_TREE_TIMES=0</c>: both at once with the last stake, as until then.</summary>
+    public static bool TreeTimes { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_TREE_TIMES") != "0";
+    public const double ReleaseSeconds = 4.1, WayOpenSeconds = 0.8;
+    public const string TreeWayOpen = "UnaWalkUnblock";
+
+    /// <summary>Renly's tools lie by his toolbox in Ogham Village (<see cref="ToolsPlace"/>, G1_13_2) and the Blacksmith's Chest gives a
+    /// rune and an orb only: recorded on the official server, 28 Dec, 1.0.1 (seen once). <c>Game_POE2_RENLYS_TOOLS=0</c>: the chest gives
+    /// the tools, as until then.</summary>
+    public static bool ToolsApart { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RENLYS_TOOLS") != "0";
+
+    /// <summary>The toolbox of 1_13's blacksmith.arm: a server-made object with no click. The tools are a ground item near it.</summary>
+    public const string ToolsPlace = "Metadata/Terrain/Gallows/Act1/1_13/Objects/RenlysTools";
+
+    /// <summary>The tools at their place, for who has not had them. Shown within the reach of the objects sent before enter area; the
+    /// official server showed them when she came near.</summary>
+    public static IEnumerable<Trigger> ToolsTriggers(IEnumerable<Poe2Areas.PlacedObject> objects) =>
+        !ToolsApart ? [] : objects.Where(o => string.Equals(o.Type, ToolsPlace, StringComparison.OrdinalIgnoreCase)).DistinctBy(o => (o.X, o.Y))
+            .Select(o => new Trigger(o.X, o.Y, Protocol.Instance.InstanceSessionPoe2.EnterAreaReach, [], ["CraftingBenchToolsHeld", BenchToolsUsed], [], BenchTools, Lies: true));
 
     /// <summary>The flags that follow once a use's flags are set: the third stake releases the Hooded One.</summary>
     public static IReadOnlyList<string> AfterUse(IReadOnlySet<string> flags) =>
@@ -1020,6 +1050,7 @@ public static class Poe2QuestObjects
     /// entry and still there until he has spoken: <see cref="GoneFlags"/>).</summary>
     public static ServerObjectPoe2[] Prepare(ServerObjectPoe2[] objects, IReadOnlySet<string> flags, Poe2Quests quests)
     {
+        Poe2BloodBasin.Prepare(objects, flags, quests);
         int done = Runes.Count(r => quests.HadItem(r, flags)), k = 0;
         for (int i = 0; i < objects.Length && k < done; i++)
             if (string.Equals(objects[i].TypePath, Obelisk, StringComparison.OrdinalIgnoreCase)) objects[i] = ObeliskUsed(objects[i], k++);
@@ -1034,7 +1065,7 @@ public static class Poe2QuestObjects
 
     /// <summary>A quest chest: its item, the flags opening it sets, the flags that mean its item was had already, and
     /// whether it gives nothing else (QuestChest.ot drop_slots 0).</summary>
-    public sealed record QuestChest(string Drop, string[] Flags, string[] DoneFlags, bool NoLoot);
+    public sealed record QuestChest(string? Drop, string[] Flags, string[] DoneFlags, bool NoLoot);
 
     public static readonly IReadOnlyDictionary<string, QuestChest> Chests = new Dictionary<string, QuestChest>(StringComparer.OrdinalIgnoreCase)
     {
@@ -1042,7 +1073,7 @@ public static class Poe2QuestObjects
         // Lutebox.ot shows the box open only with UnaLuteQuestDeliveredLute.
         [Lutebox] = new("Metadata/Items/QuestItems/Gallows/Act1/Lute", ["UnaLuteSeenLute"],
             ["UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute"], true),
-        [BlacksmithChest] = new(BenchTools, [], ["CraftingBenchToolsHeld", BenchToolsUsed], false),
+        [BlacksmithChest] = new(null, [], [], false),   // what it gives: Poe2GemRewards
         [DaggerChest] = new("Metadata/Items/QuestItems/Gallows/Act3/AggoratDagger", [], ["AggoratDaggerHeld", "AggoratDaggerUsed", HeartDestroyed], false),
         // The corpse of the Venom Crypts: QuestStates 299 "Search it" and 298 "Pick up the Corpse-snake Venom". That it is seen is set
         // with the opening: no object of the room is a marker for it.
@@ -1080,7 +1111,8 @@ public static class Poe2QuestObjects
     /// <summary>A quest chest of its chests.json type at a named point, opened when the character is past it.</summary>
     public static ChestObjectPoe2 ChestOf(Poe2Chests.ChestType type, int x, int y, float rotation, IReadOnlySet<string> flags, Random random)
     {
-        var q = Chests[type.Id];
+        var q = !ToolsApart && string.Equals(type.Id, BlacksmithChest, StringComparison.OrdinalIgnoreCase)
+            ? new QuestChest(BenchTools, [], ["CraftingBenchToolsHeld", BenchToolsUsed], false) : Chests[type.Id];
         var chest = Poe2Chests.Of(type, x, y, rotation, null, Poe2Chests.RarityOf(type, random)) with
         {
             QuestDrop = q.Drop, QuestFlags = q.Flags, NoLoot = q.NoLoot,
@@ -1091,9 +1123,10 @@ public static class Poe2QuestObjects
 
     /// <summary>A place that sets flags once the player comes within <paramref name="Radius"/> cells holding every
     /// <paramref name="Requires"/> flag and no <paramref name="Excludes"/> one, and drops <paramref name="Drop"/> there
-    /// (an item type, unless the character has had it). <paramref name="Later"/>: a flag it sets that many seconds after.</summary>
+    /// (an item type, unless the character has had it). <paramref name="Later"/>: a flag it sets that many seconds after.
+    /// <paramref name="Lies"/>: the item lies there already and does not fall.</summary>
     public sealed record Trigger(int X, int Y, int Radius, string[] Requires, string[] Excludes, string[] Sets, string? Drop = null,
-        (string Flag, double Seconds)? Later = null);
+        (string Flag, double Seconds)? Later = null, bool Lies = false);
 
     /// <summary>The memorial gate's trigger at each of its blockers.</summary>
     public static IEnumerable<Trigger> GateTriggers(IReadOnlyList<Poe2Areas.PlacedObject> objects) =>

@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
     // The use as the hands take it: the off hand's alone, with the off hand's beside it, or as it is.
     private AttackUse InHand(AttackUse use, double now)
     {
-        if (!Poe2Build.Is100 || use.Typed is null || !MainHandUsable || !OffHandUsable(use.SkillId) || OffHandWeapon is not { Weapon: not null } off) return use;
+        if (use.Typed is null || !MainHandUsable || !OffHandUsable(use.SkillId) || OffHandWeapon is not { Weapon: not null } off) return use;
         bool both = use.FlagsOf(0).Contains(BothWeapons) || use.Gem.Effect.Id == SandblastEffect || Enumerable.Range(1, Math.Max(0, use.Count - 1)).Any(s => use.OwnFlag(s, BothWeapons));
         if (use.Gem.Effect.Id == BladeOfNight) both = use.Ambushing;   // its further sets are the Ambushing strike's
         bool some = use.Own(0, BothWeaponsAt) is > 0, main = Poe2AttackTime.UsesMainHand(Poe2AttackTime.HandTag.None, true, true, use.Sequence);

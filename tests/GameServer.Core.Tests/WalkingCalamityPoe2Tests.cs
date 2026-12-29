@@ -146,6 +146,30 @@ public class WalkingCalamityPoe2Tests
         Assert.True(seen >= 8, $"{seen}");
     }
 
+    // "Ignited Ground duration is 5 seconds" is the large meteor's alone.
+    [Fact]
+    [Trait("Confirms", Meteor)]
+    public void A_large_meteor_leaves_ignited_ground_for_five_seconds()
+    {
+        if (!Ready) return;
+        var s = Fight(Calamity, 20, [Still(210, 200)], CharacterClass.Druid);
+        s.GroundEffectsEnabled = true;
+        s.FillGlory(0.9);
+        Use(s, 1, 2.5, 3);
+        int large = 0;
+        for (double t = 3; t < 12 && large == 0; t += 1 / 30.0)
+        {
+            s.Tick(t);
+            large = s.WalkingCalamity.Large;
+            var ground = s.GroundEffectsNow.Where(g => g.Type == "IgnitedGround").ToList();
+            Assert.Equal(large, ground.Count);
+            if (large == 0) continue;
+            Run(s, t, t + 4.9);
+            Assert.Contains(s.GroundEffectsNow, g => Math.Abs(g.Centre.X - ground[0].Centre.X) < 0.01 && Math.Abs(g.Centre.Y - ground[0].Centre.Y) < 0.01);
+        }
+        Assert.Equal(1, large);
+    }
+
     // Blood's talisman suffix, "Walking Calamity works in all Shapeshifted forms".
     [Theory]
     [InlineData(0, Poe2ShapeShiftForm.Wolf, 0)]

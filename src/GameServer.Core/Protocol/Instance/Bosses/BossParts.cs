@@ -35,6 +35,15 @@ public sealed record BossPartPoe2(string Effect, string? Event = null)
     /// <summary>The art of the blow is the part's own, not the clip's: it is sent with <c>Game_POE2_BOSS_SHOWN_PARTS=1</c> too.</summary>
     public bool Drawn { get; init; }
 
+    /// <summary>It strikes along the way the move itself was aimed, not at where she is when it goes off (a blow behind him, one at the end of a leap past her).</summary>
+    public bool AlongMove { get; init; }
+
+    /// <summary>The event as S→C 0x1fa names it, by which the client places the part's art; null: a plain 0x1f9.</summary>
+    public ClipEventPoe2? Told { get; init; }
+
+    /// <summary>The cell told with <see cref="Told"/> is his own, not the event's place.</summary>
+    public bool ToldAtSelf { get; init; }
+
     /// <summary>A projectile's or shell's area without a shape of its own (cells).</summary>
     public double RadiusCells { get; init; } = 2.5;
 }
@@ -105,11 +114,21 @@ public static class BossPartsPoe2
                 any = true;
                 int occurrence = n;
                 b.Schedule(cast.Start + times![n] / (rate > 0 ? rate : 1), t => goesOn(t)
-                    ? Fire(b, part, skill, occurrence, spots is not null && occurrence < spots.Count ? spots[occurrence] : null, t, made, takes) : []);
+                    ? Fire(b, part, skill, occurrence, spots is not null && occurrence < spots.Count ? spots[occurrence] : null, t, part.AlongMove ? Along(b.Cell(t), cast) : made, takes) : []);
             }
         }
         return any;
     }
+
+    static (int X, int Y) Along((int X, int Y) from, BossMoveCastPoe2 cast)
+    {
+        var to = cast.FacesNow ?? cast.At;
+        double dx = to.X - cast.From.X, dy = to.Y - cast.From.Y, length = Math.Max(1e-6, Math.Sqrt(dx * dx + dy * dy));
+        return ((int)Math.Round(from.X + dx / length * 30), (int)Math.Round(from.Y + dy / length * 30));
+    }
+
+    /// <summary>Whether a part that has its event's name is told with it (S→C 0x1fa; env <c>Game_POE2_PART_EVENT</c>, on unless "0": a plain 0x1f9).</summary>
+    public static bool TellsEvent { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PART_EVENT") != "0";
 
     /// <summary>Whether the server can play the part: a shape it tests, a projectile, a shell, or a trigger of one of these.</summary>
     public static bool Plays(BossContextPoe2 b, Poe2Bosses.Skill skill) => skill.Trigger is { } trigger
@@ -169,6 +188,8 @@ public static class BossPartsPoe2
             }
             else b.HitGeometry(skill, from, at, hit, now, contactAt: Poe2GeometryAttack.AtOwnCell(skill.Id) ? null : place, rule: part.Rule, takes: takes);
         }
+        if (part is { Drawn: true, Told: { } told } && TellsEvent && BossShownPartsPoe2.Enabled)
+            return [b.PartAtEvent(skill.Id, told, part.ToldAtSelf ? from : place is { } there ? OnBoss(b, from, at, there) : at)];
         return Enabled || part.Drawn && BossShownPartsPoe2.Enabled ? [b.TriggeredPart(skill.Id, at, SendsStart && place is { } start && StartsAtEvent(skill) ? OnBoss(b, from, at, start) : null)] : [];
     }
 

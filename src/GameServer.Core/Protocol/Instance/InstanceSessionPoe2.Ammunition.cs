@@ -29,19 +29,19 @@ public sealed partial class InstanceSessionPoe2
     public const int AmmoSwitchMs = 300;
 
     // 1.0 stat keys the client's action, its bar and its manager read from the ammunition's record.
-    private static uint BoltsStat => Poe2Build.Stat(0x48d2);
-    private static uint AmmoSwitchTimeStat => Poe2Build.Stat(0x48f2);
-    private static uint BaseReloadTimeStat => Poe2Build.Stat(0x4bd4);
-    private static uint ReloadTimeStat => Poe2Build.Stat(0x4bd6);
-    private static uint ReloadSpeedStat => Poe2Build.Stat(0x4bd7);
-    private static uint ReloadsAllAtOnceStat => Poe2Build.Stat(0x4da9);
-    private static uint BoltsPerMinuteStat => Poe2Build.Stat(0x4c45);
-    private static uint IsAmmoStat => Poe2Build.Stat(0x3387);
-    private static uint CannotReloadStat => Poe2Build.Stat(0x56db);
-    private static uint IsShotStat => Poe2Build.Stat(0x4521);
+    private static uint BoltsStat => 0x48d3u;
+    private static uint AmmoSwitchTimeStat => 0x48f3u;
+    private static uint BaseReloadTimeStat => 0x4bd5u;
+    private static uint ReloadTimeStat => 0x4bd7u;
+    private static uint ReloadSpeedStat => 0x4bd8u;
+    private static uint ReloadsAllAtOnceStat => 0x4dabu;
+    private static uint BoltsPerMinuteStat => 0x4c47u;
+    private static uint IsAmmoStat => 0x3388u;
+    private static uint CannotReloadStat => 0x56dcu;
+    private static uint IsShotStat => 0x4522u;
 
     // The ammunition of the weapon set in hand, or the character's one (InstanceSessionPoe2.AmmunitionSets.cs).
-    private Dictionary<uint, int> _bolts => Loaded.Bolts;
+    internal Dictionary<uint, int> _bolts => Loaded.Bolts;
     private Dictionary<uint, double> _reloadsAt => Loaded.ReloadsAt;
     private Dictionary<uint, double> _gainsAt => Loaded.GainsAt;
     private uint _activeAmmo { get => Loaded.Active; set => Loaded.Active = value; }
@@ -58,6 +58,12 @@ public sealed partial class InstanceSessionPoe2
     /// other skill id as it is.</summary>
     internal uint NextAmmoUse(uint skillId) =>
         IsAmmunition(skillId) && skillId == _activeAmmo && _bolts.GetValueOrDefault(skillId) > 0 ? skillId | FurtherSkill : skillId;
+
+    /// <summary>The same by the client's lookup of the records (InstanceSessionPoe2.AmmunitionSets.cs): with a hand set that cannot use it, the record of
+    /// the set that can, by its own loaded bolts.</summary>
+    internal uint NextAmmoUseOfSets(uint skillId) =>
+        PerSet && IsAmmunition(skillId) && SetForSkill(skillId) is { } set && set != _weaponSet
+            ? (_loaded[set].Active == skillId && _loaded[set].Bolts.GetValueOrDefault(skillId) > 0 ? skillId | FurtherSkill : skillId) | InSet | set : NextAmmoUse(skillId);
 
     private bool IsAmmunition(uint skillId) =>
         GemOf(skillId) is { } g && g.Gem.Is("CrossbowAmmoSkill") && g.Gem.At(g.Level)?.Combat?.Shot is not null;
@@ -87,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
     };
 
     // A message that names a shot, or the crossbow's own attack while an ammunition is active, with the ammunition's id instead; null
-    // for any other. A use tells whether the ammunition's skill or its shot is meant.
+    // for any other. Not every crossbow has a reload time of its own (WeaponTypes: the Makeshift Crossbow has 0). A use tells whether the ammunition's skill or its shot is meant.
     private byte[]? ShotMessage(ReadOnlySpan<byte> message)
     {
         if (SkillIdAt(message) is not (>= 0 and var at)) return null;
@@ -95,7 +101,7 @@ public sealed partial class InstanceSessionPoe2
         uint sent = BinaryPrimitives.ReadUInt32BigEndian(message[at..]), id = PlainSkill(sent);
         bool use = BinaryPrimitives.ReadUInt16BigEndian(message) == InstanceSkillsPoe2.UseSkillId;
         if (use) _namedSet = SetNamed(sent);
-        uint ammo = id == Poe2StartingSkills.WeaponAttackId && _activeAmmo != 0 && IsAmmunition(_activeAmmo) && MainHand?.Weapon?.ReloadMs > 0
+        uint ammo = id == Poe2StartingSkills.WeaponAttackId && _activeAmmo != 0 && IsAmmunition(_activeAmmo) && MainHand?.ClassName == "Crossbow"
             ? _activeAmmo : AmmoOfShot(id);
         if (use && IsAmmunition(ammo)) _shoots = ammo != id;
         if (ammo == sent) return null;
@@ -168,7 +174,7 @@ public sealed partial class InstanceSessionPoe2
         double start = Math.Max(now, _attackFreeAt), seconds = reload ? AmmoReloadSeconds(skillId) : AmmoSwitchMs / 1000.0;
         // "Chance when you Reload a Crossbow to be immediate", as the client's action rolls it.
         if (reload && Poe2ProjectileCount.Rolled(Math.Clamp(LoadingModifiers(skillId).Stat(Poe2PassiveStats.InstantReload), 0, 100), UpcomingSequence(PlayerId), PlayerId, 0) > 0) seconds = 0;
-        double contact = PlayerContacts(gem.Effect.Id, skillId, seconds) is [var first, ..] ? Math.Min(first, seconds) : seconds;
+        double contact = PlayerContacts(gem.Effect.Id, skillId, seconds, from: start) is [var first, ..] ? Math.Min(first, seconds) : seconds;
         _attackFreeAt = start + seconds;
         _actionTiming = (skillId, start, seconds);
         byte set = _weaponSet;
@@ -221,7 +227,54 @@ public sealed partial class InstanceSessionPoe2
             if (left <= 0) MayKeepBolts(skillId, now);
         }
         _bolts[skillId] = full;
+        TellBolts(skillId);
         NoteReload(skillId, added, now);
+    }
+
+    /// <summary>Whether the client gets its CrossbowManager (env <c>Game_POE2_CROSSBOW_MANAGER</c>, on unless "0").</summary>
+    public static bool CrossbowManager { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CROSSBOW_MANAGER") != "0";
+
+    private bool _crossbowManagerSent;
+    private object? _crossbowSkillsSeen;
+
+    // The manager once the client holds the record of an ammunition (actor_requires_crossbow_manager is has_crossbow_ammo_skill, 0x1400d51c0).
+    private IEnumerable<byte[]> CrossbowManagerTick()
+    {
+        if (_crossbowManagerSent || !CrossbowManager) yield break;
+        if (_ammoRecords.Count == 0)
+        {
+            if (ReferenceEquals(_crossbowSkillsSeen, _player.Skills)) yield break;
+            _crossbowSkillsSeen = _player.Skills;
+            if (PerSet || _player.Skills?.Any(s => s.SkillStats?.Any(v => v.Key == IsAmmoStat && v.Value != 0) == true) != true) yield break;
+        }
+        _crossbowManagerSent = true;
+        yield return InstanceTasksPoe2.AddCrossbow(PlayerId);
+    }
+
+    private readonly HashSet<(byte Set, uint Ammo)> _boltsToTell = [];
+    private readonly HashSet<uint> _boltsToDrop = [];
+    internal double _boltTakenAt = double.NegativeInfinity;     // the contact of the last shot, where the client takes its bolt
+
+    // The client's count of an ammunition differs from now on: it takes the bolts of its shots and knows of nothing else.
+    internal void TellBolts(uint skillId) => _boltsToTell.Add((PerSet ? _weaponSet : (byte)0, skillId));
+
+    // What the client's clips hold, after the records of their shots, and never between a shot's start and its contact: the client would
+    // take that shot's bolt from the new number once more.
+    private IEnumerable<byte[]> BoltsTick(double now)
+    {
+        if (!_crossbowManagerSent) yield break;
+        if (_boltsToDrop.Count > 0)
+        {
+            // Another gem in the slot has the same ids: without this it would begin with the last one's bolts.
+            yield return InstanceTasksPoe2.DropBolts(PlayerId, [.. _boltsToDrop.Order().SelectMany(id =>
+                PerSet ? Enumerable.Range(0, _loaded.Length).Select(set => id | FurtherSkill | InSet | (uint)set) : [id | FurtherSkill])]);
+            _boltsToDrop.Clear();
+        }
+        if (_boltsToTell.Count == 0 || now <= _boltTakenAt) yield break;
+        foreach (var (set, ammo) in _boltsToTell.Order().ToList())
+            if (_loaded[set].Bolts.TryGetValue(ammo, out int bolts))
+                yield return InstanceTasksPoe2.SetBolts(PlayerId, ammo | FurtherSkill | (PerSet ? InSet | set : 0u), bolts);
+        _boltsToTell.Clear();
     }
 
     private void AmmunitionTick(double now)
@@ -238,6 +291,22 @@ public sealed partial class InstanceSessionPoe2
                     // A full clip in a crossbow that is not held stays full: it is not asked again.
                     foreach (uint full in other.Bolts.Keys.Where(id => ReloadsByItself(id) && !other.GainsAt.ContainsKey(id))) other.GainsAt[full] = double.PositiveInfinity;
                 });
+    }
+
+    // A slot's ammunition is unloaded in every weapon set: its bolts are kept by skill id, which is the slot's.
+    private void Unload(byte slot)
+    {
+        uint ammo = InstanceGemsPoe2.GemSkillId(slot);
+        _boltsToTell.RemoveWhere(b => b.Ammo == ammo);
+        if (_crossbowManagerSent) _boltsToDrop.Add(ammo);
+        foreach (var set in _loaded)
+        {
+            set.Bolts.Remove(ammo);
+            set.ReloadsAt.Remove(ammo);
+            set.GainsAt.Remove(ammo);
+            set.Emergency.Remove(ammo);
+            if (set.Active == ammo) set.Active = 0;
+        }
     }
 
     private void LoadedAmmoTick(double now)
@@ -265,6 +334,7 @@ public sealed partial class InstanceSessionPoe2
             for (; next <= now && _bolts[own] < ClipOf(own, now); next += each)
             {
                 _bolts[own]++;
+                TellBolts(own);
                 NoteReload(own, 1, next);
             }
             _gainsAt[own] = next;
@@ -275,7 +345,7 @@ public sealed partial class InstanceSessionPoe2
     // needs. Without crossbow_ammo_switch_time_ms and main_hand_reload_time in it the ammunition cannot be used (0x141c7e850).
     private IEnumerable<GrantedSkillPoe2> AmmunitionRecords(IReadOnlyList<GrantedSkillPoe2>? skills, InstanceGemsPoe2.Hand held)
     {
-        if (!Poe2Build.Is100 || !InstanceGemsPoe2.LocationSkillIds) yield break;
+        if (!InstanceGemsPoe2.LocationSkillIds) yield break;
         foreach (byte slot in _gems.Keys.ToList())
         {
             uint id = InstanceGemsPoe2.GemSkillId(slot);
@@ -293,20 +363,20 @@ public sealed partial class InstanceSessionPoe2
     // (its ActiveSkillType's FlagStat): with it the client finds the bolt's art (0x141d0f980; Hailstorm's and Stormblast's actions read
     // through a null without it) and draws a burst's pellets by the normal distribution (0x141d0b200). The others are the set's own:
     // the aim, the turn, the recoil, the pellets' spread, where a bolt goes.
-    private static uint IsCrossbowSkillStat => Poe2Build.Stat(0x4521);
+    private static uint IsCrossbowSkillStat => 0x4522u;
 
-    private static readonly (string Name, uint Key)[] ShotStatKeys =
+    internal static readonly (string Name, uint Key)[] ShotStatKeys =
     [
-        ("action_do_not_face_target", Poe2Build.Stat(0x3079)), ("action_required_target_facing_angle_tolerance_degrees", Poe2Build.Stat(0x4577)), ("action_requires_aiming_stance", Poe2Build.Stat(0x4578)),
-        ("action_requires_upward_aiming_stance", Poe2Build.Stat(0x4bca)), ("active_skill_facing_angle_turn_duration_ms", Poe2Build.Stat(0x45ac)), ("active_skill_override_turn_duration_ms", Poe2Build.Stat(0x45a8)),
-        ("override_turn_duration_ms", Poe2Build.Stat(0x1e19)), ("active_skill_projectile_speed_+%_variation_final", Poe2Build.Stat(0x19b8)), ("can_perform_skill_while_moving", Poe2Build.Stat(0x4615)),
-        ("cannot_cancel_skill_before_contact_point", Poe2Build.Stat(0x2270)), ("channel_end_duration_as_%_of_use_time", Poe2Build.Stat(0x4e40)), ("crossbow_barrage_debuff_duration_ms", Poe2Build.Stat(0x45af)),
-        ("crossbow_barrage_recoil_per_shot", Poe2Build.Stat(0x45ad)), ("crossbow_barrage_recoil_target_location_override", Poe2Build.Stat(0x45c7)), ("crossbow_barrage_total_recoil_buff_count", Poe2Build.Stat(0x45ae)),
-        ("precise_cursor_targeting_uses_contact_point_height_offset", Poe2Build.Stat(0x5a76)),
-        ("projectile_distance_variance", Poe2Build.Stat(0x1f2a)), ("projectiles_can_shotgun", Poe2Build.Stat(0xa94)), ("projectiles_fire_at_ground", Poe2Build.Stat(0x34b0)),
-        ("projectiles_normal_distribution_height_mean", Poe2Build.Stat(0x4573)), ("projectiles_normal_distribution_height_standard_deviation", Poe2Build.Stat(0x4574)),
-        ("projectiles_normal_distribution_spread_mean", Poe2Build.Stat(0x4575)), ("projectiles_normal_distribution_spread_standard_deviation", Poe2Build.Stat(0x4576)),
-        ("rain_hit_delay_ms", Poe2Build.Stat(0x5023)), ("should_use_additive_aiming_animation", Poe2Build.Stat(0x4670)), ("stormblast_bolts_maximum_active_bolt_count", Poe2Build.Stat(0x4f23)),
+        ("action_do_not_face_target", 0x307au), ("action_required_target_facing_angle_tolerance_degrees", 0x4578u), ("action_requires_aiming_stance", 0x4579u),
+        ("action_requires_upward_aiming_stance", 0x4bcbu), ("active_skill_facing_angle_turn_duration_ms", 0x45adu), ("active_skill_override_turn_duration_ms", 0x45a9u),
+        ("override_turn_duration_ms", 0x1e1au), ("active_skill_projectile_speed_+%_variation_final", 0x19b9u), ("can_perform_skill_while_moving", 0x4616u),
+        ("cannot_cancel_skill_before_contact_point", 0x2271u), ("channel_end_duration_as_%_of_use_time", 0x4e42u), ("crossbow_barrage_debuff_duration_ms", 0x45b0u),
+        ("crossbow_barrage_recoil_per_shot", 0x45aeu), ("crossbow_barrage_recoil_target_location_override", 0x45c8u), ("crossbow_barrage_total_recoil_buff_count", 0x45afu),
+        ("precise_cursor_targeting_uses_contact_point_height_offset", 0x5a77u),
+        ("projectile_distance_variance", 0x1f2bu), ("projectiles_can_shotgun", 0xa95u), ("projectiles_fire_at_ground", 0x34b1u),
+        ("projectiles_normal_distribution_height_mean", 0x4574u), ("projectiles_normal_distribution_height_standard_deviation", 0x4575u),
+        ("projectiles_normal_distribution_spread_mean", 0x4576u), ("projectiles_normal_distribution_spread_standard_deviation", 0x4577u),
+        ("rain_hit_delay_ms", 0x5025u), ("should_use_additive_aiming_animation", 0x4671u), ("stormblast_bolts_maximum_active_bolt_count", 0x4f25u),
     ];
 
     private static IReadOnlyList<(uint Key, int Value)> ShotStats(Poe2Gems.Gem bolt, int level)

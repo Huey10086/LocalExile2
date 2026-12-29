@@ -26,7 +26,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Click-to-move: the opening names the mouse (1; live 2026-12-28), and no 0x62 comes unless the mode changes. Its sprint is the same
     // as WASD's, but goes to the cursor (InstanceSessionPoe2.WasdSprint.cs).
-    private bool ClicksToMove => Poe2Build.Is101 && !_wasdNamed && !_gamepad && (_clicksNamed || _clientDevice == PlayerInputPoe2.Mouse);
+    private bool ClicksToMove => !_wasdNamed && !_gamepad && (_clicksNamed || _clientDevice == PlayerInputPoe2.Mouse);
     private bool _clicksNamed;
 
     // The mode and the cursor's cell still to be answered.
@@ -78,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
         if (_modeToAnswer is not null)
         {
             _modeToAnswer = null;
-            sent.AddRange(StanceChange(PlayerId, _wasd, Poe2Build.Is101 ? PlayerInputPoe2.Mode(_clientDevice) : (byte)0));
+            sent.AddRange(StanceChange(PlayerId, _wasd, PlayerInputPoe2.Mode(_clientDevice)));
         }
         if (_aimToAnswer is { } aim)
         {

@@ -23,26 +23,33 @@ public sealed partial class InstanceSessionPoe2
     private Poe2EssencePrisons.Placed? PrisonOf(ServerObjectPoe2 o) => !Poe2EssencePrisons.IsPrison(o.TypePath) ? null
         : EssencePrisons.FirstOrDefault(p => (p.X, p.Y) == (o.GridX, o.GridY));
 
+    // The prison a small crystal belongs to.
+    private Poe2EssencePrisons.Placed? PrisonOfSmall(ServerObjectPoe2 o) => o.TypePath != Poe2EssencePrisons.SmallPath ? null
+        : EssencePrisons.FirstOrDefault(p => p.Small.Contains((o.GridX, o.GridY)));
+
     // The monsters standing in a crystal, by their cell. For the server each is still kept back.
     private readonly Dictionary<int, (int X, int Y)> _prisoners = [];
 
-    // On entering, before the objects: the rare monster of each whole crystal, and the crystal told of it. The two stats are ours
-    // (the official server's way to keep the mouse off it is not known).
+    // On entering, before the objects: the rare monster of each whole crystal, the others of the small ones, and the crystal told of it. The two stats are ours
+    // (the official server sends them too, with others that keep it from being hurt, moved or stunned: recorded 28 Dec, 1.0.1; ours is no target here anyway).
     private IEnumerable<byte[]> PrisonerMessages()
     {
         _prisoners.Clear();
-        if (!Poe2EssencePrisons.NamesEnabled || !Poe2Build.Is100) yield break;
+        if (!Poe2EssencePrisons.NamesEnabled) yield break;
         for (int i = 0; i < _objects.Length; i++)
         {
-            if (PrisonOf(_objects[i]) is not { } prison || _objects[i] is not { Monolith: { } crystal, TransitionState: < Poe2EssencePrisons.Shattered }
+            bool small = _objects[i].TypePath == Poe2EssencePrisons.SmallPath;
+            if ((small ? PrisonOfSmall(_objects[i]) : PrisonOf(_objects[i])) is not { } prison || _objects[i] is not { Monolith: { } crystal, TransitionState: < Poe2EssencePrisons.Shattered }
                 || !_objects[i].Present(_questFlags)) continue;
             int k = Enumerable.Range(0, _monsters.Count).FirstOrDefault(n => _dormant[n]
-                && _monsters[n] is { VarietyHash: not 0, Rolled.Rarity: MonsterRarity.Rare } m && m.EssencePrison == prison.Number, -1);
+                && _monsters[n] is { VarietyHash: not 0 } m && m.EssencePrison == prison.Number && (small
+                    ? m.Rolled?.Rarity != MonsterRarity.Rare && (m.Object.GridX, m.Object.GridY) == (_objects[i].GridX, _objects[i].GridY)
+                    : m.Rolled?.Rarity == MonsterRarity.Rare), -1);
             if (k < 0) continue;     // no label, as an id without its variety ends the client
-            _prisoners[k] = (prison.X, prison.Y);
+            _prisoners[k] = (_objects[i].GridX, _objects[i].GridY);
             _objects[i] = _objects[i] with { Monolith = crystal with { Variety = _monsters[k].VarietyHash, MonsterId = MonsterId(k) } };
             var o = CurrentObject(k);
-            o = o with { GridX = prison.X, GridY = prison.Y,
+            o = o with { GridX = _objects[i].GridX, GridY = _objects[i].GridY,
                 ExtraStats = [.. o.ExtraStats, (InstanceCombatPoe2.IsHiddenMonster, 1), (InstanceCombatPoe2.MonsterInsideMonolith, 1)] };
             yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), CreationBlob(k, o));
             if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), o.MainHandType, o.OffHandType);
@@ -72,12 +79,22 @@ public sealed partial class InstanceSessionPoe2
         if (before.TransitionState >= Poe2EssencePrisons.Shattered) yield break;
         _objects[i] = before with { TransitionState = (byte)(before.TransitionState + 1) };
         foreach (var m in InPlaceUpdates(i, before, _objects[i])) yield return m;
+        // The small ones with it, on the same tick (recorded).
+        for (int s = 0; s < _objects.Length; s++)
+        {
+            if (PrisonOfSmall(_objects[s]) != prison) continue;
+            var (whole, cracked) = (_objects[s], _objects[s] with { TransitionState = _objects[i].TransitionState });
+            _objects[s] = cracked;
+            foreach (var m in InPlaceUpdates(s, whole, cracked)) yield return m;
+        }
         if (_objects[i].TransitionState < Poe2EssencePrisons.Shattered) yield break;
         for (int k = 0; k < _monsters.Count; k++)
         {
             if (_monsters[k].EssencePrison != prison.Number) continue;
             var cell = _monsters[k].Rolled?.Rarity == MonsterRarity.Rare ? (prison.X, prison.Y) : (_monsters[k].Object.GridX, _monsters[k].Object.GridY);
             foreach (var m in WakeDormant(k, _prisoners.TryGetValue(k, out var stands) ? stands : StandingCell(k, cell, now), now, emerge: false)) yield return m;
+            // An essence's helper comes in the same frame (recorded once).
+            if (_monsters[k].Helpers.Any(h => h.Orbs is not null) && !_modHelpers.ContainsKey(k)) foreach (var m in ModHelpersCome(k, now)) yield return m;
         }
     }
 

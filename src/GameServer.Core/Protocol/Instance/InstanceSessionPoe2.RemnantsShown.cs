@@ -10,11 +10,14 @@ namespace GameServer.Core.Protocol.Instance;
 public enum RemnantKindPoe2 : ushort
 {
     None = 0, Mana = 0xc1a0, Life = 0xba97, Ward = 0x556f, Darkness = 0xfa69, Parts = 0xd187, Infusion = 0x643b, Charge = 0x279f, GrimFeast = 0x2467,
+    /// <summary>Into the Breach's Flames of Chayula (class <c>0x143971670</c>, factory <c>0x141955340</c>): the client draws them only for one
+    /// with <c>can_consume_breach_flames</c> (<c>0x141afbe40</c>), in the models of the SkillArtVariations row into_the_breach.</summary>
+    Flame = 0xd0fe,
 }
 
 /// <summary>How a remnant looks: its kind and what the kind's reader takes besides: an infusion's type, a charge's type, or the
-/// object id of the corpse for Grim Feast's.</summary>
-public readonly record struct RemnantLookPoe2(RemnantKindPoe2 Kind, uint Extra = 0)
+/// object id of the corpse for Grim Feast's, or a flame's place in the art. <paramref name="Reveal"/>: from how near a flame is seen (cells).</summary>
+public readonly record struct RemnantLookPoe2(RemnantKindPoe2 Kind, uint Extra = 0, uint Reveal = 0)
 {
     /// <summary>The place of the type's globe in the row siphon_elements, from 1 (0x141ac9e70).</summary>
     public static RemnantLookPoe2 Of(InfusionPoe2 type) => new(RemnantKindPoe2.Infusion, type switch
@@ -68,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
             if (!_shownRemnants.TryGetValue(r.Look.Kind, out var shown))
             {
                 _shownRemnants[r.Look.Kind] = shown = [];
-                sent.Add(InstanceTasksPoe2.AddRemnants(PlayerId, r.Look.Kind));
+                sent.Add(InstanceTasksPoe2.AddRemnants(PlayerId, r.Look.Kind, r.Look.Reveal));
             }
             sent.Add(InstanceTasksPoe2.AddRemnant(PlayerId, r.Look, r.Cell));
             shown.Add(r.Id);

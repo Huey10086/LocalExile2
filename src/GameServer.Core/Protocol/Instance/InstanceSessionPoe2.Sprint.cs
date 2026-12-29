@@ -16,7 +16,7 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): is_sprinting (row 22341, read by the 0x63
     /// sender and the Actor), base_move_speed_+%_from_sprint (row 173, the buff's stat).</summary>
-    public static uint IsSprintingStat => Poe2Build.Is100 ? Poe2Build.Stat(0x564bu) : 0x5746u;
+    public static uint IsSprintingStat => 0x564eu;
     public const uint MoveSpeedFromSprintStat = 0xae;
 
     /// <summary>The sprint's movement speed increase in percent: Metadata/Characters/Character.ot
@@ -32,12 +32,12 @@ public sealed partial class InstanceSessionPoe2
     /// client's direction walk (0x1421ff900) while the player has <see cref="SprintTurnLimitStat"/>.</summary>
     public const int SprintTurnRate = 150;
 
-    /// <summary>1.0's stat keys of the turn: virtual_has_sprint_like_turn_rate_limit (row 29079), which the client would
+    /// <summary>The stat keys of the turn: virtual_has_sprint_like_turn_rate_limit (row 29084), which the client would
     /// calculate from is_sprinting (0x14263d440) but does not for the player's list from the server, and
     /// dodge_roll_sprint_turn_rate (row 22170). Without the first the client turned at once (live 2026-12-24, two of two),
     /// 20 cells away from the server's arc.</summary>
-    public static uint SprintTurnLimitStat => Poe2Build.Stat(0x7198);
-    public static uint SprintTurnRateStat => Poe2Build.Stat(0x569b);
+    public static uint SprintTurnLimitStat => 0x719du;
+    public static uint SprintTurnRateStat => 0x569eu;
 
     /// <summary>C→S 0x1ad (8 bytes, built by 0x14211f3e0 from the input manager 0x14017f270 when a skill's key is let go):
     /// u8 route, u32 skill id, u8.</summary>
@@ -80,7 +80,8 @@ public sealed partial class InstanceSessionPoe2
         if (RealSprint && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease || ClicksToMove)) sent.AddRange(down ? ShowSprintKey(true) : SprintKeyUp(now));
         // The mouse button of click-to-move is not the roll's key: held, it sends its use again every 80 ms (live 2026-12-28), and neither
         // that nor a click on the ground or its release takes the key back.
-        if (ClicksToMove && (_sprinting || _rollHeldSince is not null) && (IsMoveButton(message) || IsHeldUseReleased(message))) return sent;
+        // The same with WASD for the button of an attack held all along: it waits until the sprint is over; a new press ends the sprint.
+        if ((ClicksToMove || _wasd) && (_sprinting || _rollHeldSince is not null) && (IsMoveButton(message) || IsHeldUseReleased(message))) return sent;
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
             sent.AddRange(EndCoast(now));
@@ -94,7 +95,7 @@ public sealed partial class InstanceSessionPoe2
                 // Whether a gamepad's button sends the 0x2e6 too was not seen: the press itself tells of it, once.
                 if (_gamepad && !PlayerStunBlocks(now)) sent.AddRange(ShowSprintKey(true));
             }
-            else { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
+            else if (SprintHolds(use, now) is null || !QueuePlayerActions) { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
         }
         else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId
                  || ReadRollKey(message) == false)
@@ -121,6 +122,21 @@ public sealed partial class InstanceSessionPoe2
         }
         return sent;
     }
+
+    /// <summary>For how long a sprint lets no attack start: 20 frames from its beginning. An attack pressed then waits, the sprint goes on, and both
+    /// change at the end of them; an older sprint ends at the press. Recorded on the official server, 28 Dec, 1.0.1: 6 of 6 and 14 of 14, with
+    /// one bow and one roll speed; whether other uses wait too was not seen.</summary>
+    public const double SprintHoldsAttackSeconds = 20 * FrameMs / 1000.0;
+
+    /// <summary>Whether a young sprint makes an attack wait (env <c>Game_POE2_SPRINT_HOLDS_ATTACK</c>; on unless "0").</summary>
+    public static bool SprintHoldsAttackDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPRINT_HOLDS_ATTACK") != "0";
+
+    private bool IsAttackUse(UseSkillPoe2 use) => _player.Skills?.FirstOrDefault(s => s.Id == use.SkillId) is { } skill && AttackPoe2.Of(skill) is not null;
+
+    // Until when the sprint in progress makes a use pressed at `now` wait; null when it does not.
+    private double? SprintHolds(UseSkillPoe2 use, double now) =>
+        SprintHoldsAttackDefault && _sprinting && now < _sprintingSince + SprintHoldsAttackSeconds && (use.Flags & InstanceHeldPoe2.PressFlag) != 0 && IsAttackUse(use)
+            ? _sprintingSince + SprintHoldsAttackSeconds : null;
 
     private static bool IsHeldUseReleased(ReadOnlySpan<byte> message) => message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId;
 
@@ -150,9 +166,13 @@ public sealed partial class InstanceSessionPoe2
     private bool _allHitsStunShown;   // whether the client has all_hits_stun_you
 
     private bool SprintStunnable(double now) =>
-        now >= _sprintStunFrom && now < _sprintStunUntil
+        now >= _sprintStunFrom && SprintCanFell(now)
         // A roll begun while sprinting has its dodge window, and its own sprint_start and least sprint.
-        && now >= _rolledAt + SprintStartDelay * RollSeconds() / DodgeRollSeconds + SprintMinimumSeconds
+        && now >= _rolledAt + SprintStartDelay * RollSeconds() / DodgeRollSeconds + SprintMinimumSeconds;
+
+    // Without its least time, under which the client itself does not count the flag (must_sprint).
+    private bool SprintCanFell(double now) =>
+        now < _sprintStunUntil
         && PassiveStatBag().GetValueOrDefault(SprintStunImmuneStat) == 0
         // "Cannot be Heavy Stunned while Sprinting if you've been Hit Recently" (0x142642f40): by a hit before this one.
         && !(BagStat("cannot_be_heavy_stunned_while_sprinting_if_hit_recently") != 0 && _hitsTaken.Before(RecentlySeconds, now));
@@ -160,10 +180,11 @@ public sealed partial class InstanceSessionPoe2
     // The client's flag follows it, and stays while the player lies there: a hit it plays late needs it still.
     private IEnumerable<byte[]> SprintStunFlag(double now)
     {
-        bool shows = SprintStunnable(now) || _allHitsStunShown && _playerPoise.HeavyStunned(now);
+        bool shows = SprintStunnable(now) || _sprinting && _sprintToldWhole && SprintCanFell(now) || _allHitsStunShown && _playerPoise.HeavyStunned(now);
         if (_allHitsStunShown == shows) return [];
         _allHitsStunShown = shows;
-        return InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, _allHitsStunShown ? 1 : 0)]);
+        var buff = !_sprintToldWhole ? [] : shows ? TellBuff(SprintFallBuff, now) : HideBuff(PlayerId, SprintFallBuff, now);
+        return [.. buff, .. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, _allHitsStunShown ? 1 : 0)])];
     }
 
     private IEnumerable<byte[]> SprintTick(double now) => [.. SprintKeyTick(now), .. SprintStep(now), .. SprintStunFlag(now), .. AgilityTick(now)];
@@ -201,33 +222,38 @@ public sealed partial class InstanceSessionPoe2
         if (_sprinting && (_rollHeldSince is not null || _sprintHeldOn)) RollIntoSprint(now);   // a roll while sprinting
         if (_sprinting) return WasdSprintStep(now);
         if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (RealSprint ? WasdSprintLead : 0) || !(Walk.Walking || ClicksToMove && RollKeepsMove(now)) || PlayerStunBlocks(now)) return [];
-        if (World.Poe2PassiveStats.RefusesDodgeAndSprint(PassiveStatBag()) || PassiveStatBag().GetValueOrDefault("cannot_sprint") != 0) return [];   // "Cannot ... Sprint", before 1.0
+        if (PassiveStatBag().GetValueOrDefault("cannot_sprint") != 0) return [];
         double rollSeconds = RollSeconds();
         (_sprinting, _sprintingSince) = (true, now);
-        if (ClicksToMove && _queuedUse?.Use.SkillId == ClickMoveSkill) _queuedUse = null;   // sent again when the sprint is over
+        if (ClicksToMove && _queuedUse?.Use.SkillId == ClickMoveSkill || (ClicksToMove || _wasd) && _queuedUse is { Pressed: false }) _queuedUse = null;   // a held button's: sent again when the sprint is over
+        if (ClicksToMove || _wasd) _held = null;   // nor does the server go on with the attack by itself; the button's next use after the sprint begins it anew
         _sprintMinions = ActiveMinions(now).Count(m => m.Persistent);
         List<byte[]> wolf = [.. WolfSprintChanged(now)];
         (_sprintStunFrom, _sprintStunUntil) = (now + SprintMinimumSeconds, double.PositiveInfinity);
+        List<byte[]> buffs = [.. TellSprintBuffs(now)];
         BeginWasdSprint(since, rollSeconds);
         RollIntoSprint(now);   // the roll goes on to its end (InstanceSessionPoe2.Dodge.cs)
         Walk.SetSpeed(SprintSpeed(), now);
-        Walk.LimitTurn(SprintTurnRate, now);
+        Walk.LimitTurn(SprintTurn, now);
         // The sprint tutorial is done once the player sprints: the client never sent its 0x23d 0x63 (live 2026-11-30), so
         // without its flag the hint came back on every load and after each sprint.
         // What slows him counts with the sprint's own stats from its start ("slows have no potency while sprinting").
-        return [.. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(true)), .. CureRandomAilment("remove_random_ailment_when_you_start_sprinting", now),
+        return [.. wolf, .. PlayerDebuffsChanged(now), .. buffs, .. SheetUpdate(SprintStats(true)), .. CureRandomAilment("remove_random_ailment_when_you_start_sprinting", now),
             .. _questFlags.Contains(SprintTutorialFlag) ? [] : SetQuestFlags([SprintTutorialFlag])];
     }
 
-    private IEnumerable<byte[]> EndSprint(double now, bool keyDown = false)
+    // Told whole, a hit fells no longer once the sprint is over: the flag and its buff go with it (46 of 46), and stay SprintStunLingerSeconds
+    // more only when the sprint bumps into something (11 of 11; the client's clip SprintEndBonk). Recorded on the official server, 28 Dec, 1.0.1.
+    private IEnumerable<byte[]> EndSprint(double now, bool keyDown = false, bool lingers = false)
     {
         if (!_sprinting) return [];
         _sprinting = _sprintHeldOn = _sprintLetGo = false;
         List<byte[]> wolf = [.. WolfSprintChanged(now)];
-        _sprintStunUntil = now >= _sprintStunFrom ? now + SprintStunLingerSeconds : double.NegativeInfinity;   // not out of its first moments
+        _sprintStunUntil = now >= _sprintStunFrom ? now + (lingers || !_sprintToldWhole ? SprintStunLingerSeconds : 0) : double.NegativeInfinity;   // not out of its first moments
         Walk.SetSpeed(_walkSpeed, now);
         Walk.LimitTurn(null, now);
-        return [.. keyDown ? [] : ShowSprintKey(false), .. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now)];
+        List<byte[]> buffs = _sprintToldWhole ? [.. HideBuff(PlayerId, SprintBuff, now), .. EndMustSprint(now)] : [];
+        return [.. keyDown ? [] : ShowSprintKey(false), .. wolf, .. PlayerDebuffsChanged(now), .. buffs, .. _sprintToldWhole ? SprintStunFlag(now) : [], .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now), .. SwarmAfterSprint(now)];
     }
 
     // The final movement_velocity_+permyriad the player has without the sprint (its stat list's, as last sent).
@@ -279,7 +305,8 @@ public sealed partial class InstanceSessionPoe2
     {
         int permyriad = on && _sprintFast || _agilityLeft > 0 ? SprintPermyriad() : MovementPermyriad;
         uint[] keys = [IsSprintingStat, MoveSpeedFromSprintStat, Poe2CharacterStats.MovementVelocityPermyriad,
-            .. Poe2Build.Is100 ? [SprintTurnRateStat, SprintTurnLimitStat, SprintBenefitsStat, MoveSpeedFromAgilityStat] : Array.Empty<uint>()];
+            SprintTurnRateStat, SprintTurnLimitStat, SprintBenefitsStat, MoveSpeedFromAgilityStat,
+            .. _sprintToldWhole ? [.. SprintFlags, EffectiveSprintSpeedStat, StunPoe2.MustSprintKey, StunPoe2.AllHitsStunYouKey] : Array.Empty<uint>()];
         return
         [
             .. (_player.Stats ?? []).Where(s => !keys.Contains(s.Key)),
@@ -288,7 +315,12 @@ public sealed partial class InstanceSessionPoe2
             (Poe2CharacterStats.MovementVelocityPermyriad, permyriad),
             .. _agilityLeft > 0 ? [(SprintBenefitsStat, 1), (MoveSpeedFromAgilityStat, SprintMovementPercent)] : _agilityShown ? [(SprintBenefitsStat, 0), (MoveSpeedFromAgilityStat, 0)] : Array.Empty<(uint, int)>(),
             // The client's getter (0x142b74a70) takes the player's own value over Character.ot's: 150, not 300.
-            .. Poe2Build.Is100 ? [(SprintTurnRateStat, RealSprint ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
+            (SprintTurnRateStat, SprintTurn * (RealSprint ? WasdSprintTurnRateSent / SprintTurnRate : 1)), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0),
+            .. !_sprintToldWhole ? Array.Empty<(uint, int)>() :
+            [
+                .. SprintFlags.Select(k => (k, on ? 1 : 0)), (EffectiveSprintSpeedStat, on && _sprintFast ? SprintMovementPercent : 0),
+                (StunPoe2.MustSprintKey, _mustSprint ? 1 : 0), (StunPoe2.AllHitsStunYouKey, _allHitsStunShown ? 1 : 0),
+            ],
         ];
     }
 }

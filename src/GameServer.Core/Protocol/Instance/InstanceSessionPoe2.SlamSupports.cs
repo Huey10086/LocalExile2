@@ -49,9 +49,7 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
-    internal const string KaomsBlessing = "passive_notable_kaomsblessing_fire_spells_ancestral_boosted_when_you_warcry";
-    private bool _kaomFireReady;
-    private double _channelBoost;
+    private bool _channelBoosted;
 
     // Ancestral Inferno: "Supported Fire Spells are Ancestrally Boosted, no more than once every {0} seconds": the use that finds the
     // time up has it (spell_has_ancestral_damage_boost, 0x141d82323), a held spell all its repeats.
@@ -60,22 +58,17 @@ public sealed partial class InstanceSessionPoe2
         if (c.Cast.Triggered) return c;
         var m = ModifiersOf(c.Cast);
         int ms = m.Stat("support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms"), charges = m.Stat("spells_consume_x_endurance_charges_to_become_ancestrally_boosted");
-        bool again = IsChannel(c.Def) && c.Cast.Repeat;
-        bool kaom = _kaomFireReady && !c.Cast.Repeat && !c.Cast.ByTotem && c.Cast.Caster is null && IsFireSpell(c);
-        if (kaom)
-        {
-            _kaomFireReady = false;
-            kaom = !alreadyBoosted && BagStat(KaomsBlessing) > 0;
-        }
-        bool boosted = !again && ms > 0 && c.Cast.Start >= _ancestralSlamReady.GetValueOrDefault(c.Cast.SkillId, double.NegativeInfinity);
+        bool again = IsChannel(c.Def) && c.Cast.Repeat, blessed = !again && TakeKaomsBlessing(c) && !alreadyBoosted;
+        if (IsChannel(c.Def) && !again) _channelBoosted = false;
+        if (ms <= 0 && charges <= 0 && !blessed && !(again && _channelBoosted) || c.Cast.Triggered) return c;
+        bool boosted = again ? _channelBoosted : ms > 0 && c.Cast.Start >= _ancestralSlamReady.GetValueOrDefault(c.Cast.SkillId, double.NegativeInfinity);
         // Ngamahu's Fire: "Supported Fire Spells consume an Endurance Charge to become Ancestrally Boosted": the charge this use took
         // (ConsumeSupportCharges).
         if (!again && !boosted && charges > 0 && SupportCharges(c.Cast.SkillId, ChargeTypePoe2.Endurance) > 0) boosted = true;
-        else if (boosted) _ancestralSlamReady[c.Cast.SkillId] = c.Cast.Start + ms / 1000.0;
-        // Two sources of Ancestral Boost on the same use do not multiply Kaom's bonus again.
-        double effect = again ? _channelBoost : kaom ? AncestralBoostEffect() : boosted ? 1 : 0;
-        if (IsChannel(c.Def)) _channelBoost = effect;
-        return effect > 0 ? c with { More = c.More * (1 + AncestralBoostDamage * effect), Area = c.Area * AreaWith(m, AncestralBoostArea * effect) } : c;
+        else if (boosted && !again) _ancestralSlamReady[c.Cast.SkillId] = c.Cast.Start + ms / 1000.0;
+        boosted |= blessed;
+        if (IsChannel(c.Def)) _channelBoosted = boosted;
+        return boosted ? c with { Empowered = true, More = c.More * (1 + AncestralBoostDamage), Area = c.Area * AreaWith(m, AncestralBoostArea) } : c;
     }
 
     // How much of an Ancestral Boost this use has: Fist of War, "no more than once every {0} seconds", doubled by its third
@@ -132,7 +125,7 @@ public sealed partial class InstanceSessionPoe2
         if (use.Stages > 0) delay = use.Value(1, "aftershock_delay_ms") / 1000.0;
         int chance = use.TimedSlamChance ?? (m.Stat("slam_aftershock_chance_%") + use.Value(0, "slam_aftershock_chance_%"));
         for (int n = Aftershocks(chance + EmpoweredAftershock(use), use.Sequence, PlayerId) + use.Aftershocks.Count + (use.Stages ?? 0) + SprintAftershocks(use, now); n > 0; n--)
-            ScheduleAftershock(use, use.Stages > 0 ? hit with { Radius = ChargedAftershock(use, n - 1) + AreaSlack } : hit, hit.Centre, now + n * delay);
+            ScheduleAftershock(use, use.Stages > 0 ? hit with { Radius = ChargedAftershock(use, n - 1) + AreaSlack, Set = use.Count > 1 ? 1 : hit.Set } : hit, hit.Centre, now + n * delay, AgainOf(hit, n));
         // Jagged Ground: "Supported Skills create Jagged Ground lasting {1} seconds when consuming an Endurance Charge", where the
         // slam lands and as wide as it (inferred, as the aftershocks' is).
         if (WithCharge(use.SkillId, ChargeTypePoe2.Endurance, "support_create_jagged_ground_if_consumed_endurance_charge") != 0)
@@ -140,7 +133,7 @@ public sealed partial class InstanceSessionPoe2
 
         // "{0}% chance for Slam Skills to create Jagged Ground" (0x1427b4aa9), of the default four seconds, as wide as the slam.
         if (Poe2PassiveStats.Enabled && !use.Gem.Effect.Is("CannotCreateJaggedGround") && Chance(S(PassiveStatBag(), "slams_create_jagged_ground_chance_%")))
-            Schedule(now, t => LayJagged(use, hit.Centre, radius, JaggedGroundSeconds * m.DurationMultiplier, t));
+            Schedule(now, t => LayJagged(use, hit.Centre, radius, JaggedGroundSeconds * GroundDuration(m), t));
         GrowBrambles(use, hit.Centre, radius, now);
 
         int pairs = m.Stat("number_of_dual_cascade_aftershocks") + use.CascadePairs;
@@ -155,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 var at = (X: hit.Centre.X + (int)Math.Round(Math.Cos(facing + side * angle) * width * (k + 1)),
                     Y: hit.Centre.Y + (int)Math.Round(Math.Sin(facing + side * angle) * width * (k + 1)));
-                ScheduleAftershock(use, hit, at, now + (k + 1) * cascadeDelay);
+                ScheduleAftershock(use, hit, at, now + (k + 1) * cascadeDelay, AgainOf(hit, -side * (k + 1)));
             }
     }
 
@@ -164,9 +157,23 @@ public sealed partial class InstanceSessionPoe2
     private double AftershockRadius(SkillModifiers m, double radius) =>
         radius * Math.Sqrt(Math.Max(0, 1 + (BagStat("your_aftershock_area_of_effect_+%") + BagStat("aftershock_area_of_effect_+%")) / 100.0)) * Math.Sqrt(Math.Max(0, 1 + m.Stat("aftershock_area_of_effect_+%_final_from_support_dual_cascade_aftershocks") / 100.0));
 
+    /// <summary>Whether the pieces of a wave's aftershock hit an enemy once together: on unless <c>Game_POE2_WAVE_AFTERSHOCK_ONCE=0</c>.</summary>
+    public static bool WaveAftershockOnce { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WAVE_AFTERSHOCK_ONCE") != "0";
+
+    // The slams that run as a wave hit an enemy once, whichever of their pieces reach it (SkillHit.Once), and an aftershock is "the same
+    // damage as the initial impact, in the same area": the pieces of the n-th one share a set of their own.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<HashSet<int>, Dictionary<int, HashSet<int>>> _waveAgain = [];
+
+    private HashSet<int>? AgainOf(SkillHit hit, int n)
+    {
+        if (!WaveAftershockOnce || hit.Once is not { } first) return null;
+        var each = _waveAgain.GetOrCreateValue(first);
+        return each.TryGetValue(n, out var struck) ? struck : each[n] = [];
+    }
+
     // "The Aftershock will deal the same damage as the initial impact, in the same area" (KeywordPopups Aftershock), times what
     // the skill and Tectonic Slams take off.
-    private void ScheduleAftershock(AttackUse use, SkillHit hit, (int X, int Y) centre, double at)
+    private void ScheduleAftershock(AttackUse use, SkillHit hit, (int X, int Y) centre, double at, HashSet<int>? once = null)
     {
         var m = use.Modifiers;
         double more = Math.Max(0, 1 + m.Stat("aftershock_damage_+%_final_from_support_dual_cascade_aftershocks") / 100.0)
@@ -179,7 +186,7 @@ public sealed partial class InstanceSessionPoe2
             var sent = new List<byte[]>();
             if (_playerLife <= 0) return sent;
             for (int i = 0; i < _monsters.Count; i++)
-                if (_monsterLife[i] > 0 && InArea(i, centre, radius + AreaSlack, t))
+                if (_monsterLife[i] > 0 && InArea(i, centre, radius + AreaSlack, t) && once?.Add(i) != false)
                     sent.AddRange(HitMonster(i, Share(hit.Minimum), Share(hit.Maximum), hit.Stun, centre, melee: false, t, weaker, hit.Set));
             if (m.Stat("aftershocks_create_jagged_ground") != 0 || AftershockLeavesJagged(use))
                 sent.AddRange(LayJagged(use, centre, radius, (m.Stat("support_jagged_ground_base_duration_ms") is > 0 and var ms ? ms : JaggedGroundMs) / 1000.0 * GroundDuration(m), t));

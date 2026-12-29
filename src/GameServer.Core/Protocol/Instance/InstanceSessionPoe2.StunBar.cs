@@ -36,10 +36,10 @@ public sealed partial class InstanceSessionPoe2
     public Poe2HitTypes HitTypes { get; set; } = Poe2HitTypes.Shared;
 
     /// <summary>Animation.datc64 row ElectrocuteForward (1.0.0, build 27347227).</summary>
-    public static ushort ElectrocuteAnimation => Poe2Build.Is100 ? Poe2Build.Animation(284) : (ushort)262;
+    public static ushort ElectrocuteAnimation => 285;
 
     /// <summary>Client stat key is_electrocuted (Stats row 18052 + 1).</summary>
-    public static uint IsElectrocutedKey => Poe2Build.Is100 ? Poe2Build.Stat(0x4553u) : 0x4685u;
+    public static uint IsElectrocutedKey => 0x4554u;
 
     /// <summary>One build-up bar (freeze, electrocute) that decays as the client's: from <see
     /// cref="StunPoe2.DecayDelaySeconds"/> after the last hit, <see cref="StunPoe2.DecaySharePerSecond"/> of the threshold a
@@ -71,8 +71,8 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private readonly Dictionary<int, Bar> _freezeBars = [], _electrocuteBars = [];
-    private readonly Dictionary<int, double> _electrocutedUntil = [];
+    internal readonly Dictionary<int, Bar> _freezeBars = [], _electrocuteBars = [];
+    internal readonly Dictionary<int, double> _electrocutedUntil = [];
     // The action hit sent for a monster this frame: its build-up bytes are filled in once the damage is known.
     private readonly Dictionary<int, (byte[] Hit, double At)> _trackedHits = [];
 
@@ -87,18 +87,30 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether the i-th monster is electrocuted at <paramref name="now"/>.</summary>
     public bool MonsterElectrocuted(int i, double now) { lock (_lock) return _electrocutedUntil.TryGetValue(i, out var u) && now < u; }
 
+    // How full the i-th monster's four bars are, in shares of what fills them (null: all empty). The bytes of a hit
+    // (HitBuildupPoe2) leave out the bar's own scale and are cut at 1.9375.
+    private object? BarsOf(int i)
+    {
+        double stun = MonsterStunShare(i), full = MonsterBarThreshold(i);
+        double Of(Dictionary<int, Bar> bars) => bars.TryGetValue(i, out var b) && full > 0 ? Math.Round(b.Value / full, 6) : 0;
+        var (freeze, electrocute, pin) = (Of(_freezeBars), Of(_electrocuteBars), Of(_pinBars));
+        return stun > 0 || freeze > 0 || electrocute > 0 || pin > 0 ? new { stun = Math.Round(stun, 6), freeze, electrocute, pin } : null;
+    }
+
     // The poise threshold the client gives the monster (1423c65e0: DefaultMonsterStats PoiseThreshold at its level,
     // the variety's relative %), or its maximum life without the data; times its rarity's. 1.0: the Actor sets the maximum of
     // all four bars to poise_threshold (0x14222cb25), and a gain is the hit's byte × the scale × intermediary_poise_threshold
     // (0x14221b000), both with the rarity in them (0x142643be0): so the byte is a share of the threshold with the rarity.
-    private double MonsterBarThreshold(int i)
+    internal double MonsterBarThreshold(int i)
     {
         var m = _monsters[i];
         int level = HitTypes.PoiseThreshold(m.Level);
         double rarity = Poe2MonsterModEffects.RarityPoise(s => MonsterModStat(i, s));
         if (level <= 0) return Math.Max(1, (int)m.Object.Life) * rarity;
         int percent = HitTypes.Of(m.VarietyId)?.PoisePercent ?? 100;
-        return Math.Max(1, level * percent / 100.0) * rarity;
+        // Both products are cut to whole points (recorded, 28 Dec, 1.0.1: right for all of eleven bosses, up to 6 less than without).
+        double own = level * percent / 100.0;
+        return RecordedBossesPoe2.StunStats ? Math.Max(1, Math.Floor(Math.Max(1, Math.Floor(own)) * rarity)) : Math.Max(1, own) * rarity;
     }
 
     // Keeps the action hit on the i-th monster so this frame's build-up can be written into it.
@@ -173,9 +185,13 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
+    // The further quality of Hailstorm Rounds and Lunar Assault: the skill's own freezes last longer, multiplied.
+    private double OwnFreezeMore(uint skillId) =>
+        QualityGifts && skillId != 0 ? Math.Max(0, 1 + SkillStatBag(skillId).GetValueOrDefault("active_skill_freeze_duration_+%_final") / 100.0) : 1;
+
     // How long a freeze of the player's skill lasts: the base with virtual_freeze_duration_+% and the supports' on it.
-    private double FreezeLasts(uint skillId, int? i, double now) => Poe2AilmentConstants.FreezeSeconds * (_hitBy is not null ? 1 : GemModifiers(skillId).AilmentDurationOf(AilmentPoe2.Freeze,
-        HitStats ? Poe2HitStats.DurationIncrease(AilmentPoe2.Freeze, id => S(CombatStatsLocked(now), id) + (i is int on ? AddedAgainst(on, id, now) : 0), bow: MainHand?.Wieldable == 6) : 0));
+    private double FreezeLasts(uint skillId, int? i, double now) => Poe2AilmentConstants.FreezeSeconds * (_hitBy is not null ? 1 : OwnFreezeMore(skillId) * GemModifiers(skillId).AilmentDurationOf(AilmentPoe2.Freeze,
+        HitStats ? Poe2HitStats.DurationIncrease(AilmentPoe2.Freeze, id => S(CombatStatsLocked(now), id) + (i is int on ? AddedAgainst(on, id, now) : 0), bow: MainHand?.Wieldable == 6) + OwnAilmentDuration(skillId, AilmentPoe2.Freeze) : 0));
 
     // A spell hit's cold and lightning on the i-th monster (with the bar): freeze and electrocute build-up, their bytes,
     // and a full bar's freeze or electrocution.
@@ -183,11 +199,12 @@ public sealed partial class InstanceSessionPoe2
         double electrocuteMore, uint skillId, double now)
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0 || BossTakesNone(i, now)) yield break;
-        double threshold = MonsterBarThreshold(i) * OverwhelmingFactor(i, "ailment", now);
+        // The client knows this one of the monster's modifiers (TellThresholds) and divides by it itself, so the byte is without it.
+        double overwhelmed = OverwhelmingFactor(i, "ailment", now), threshold = MonsterBarThreshold(i) * overwhelmed;
         if (cold > 0 && now >= SpellAilmentOf(i).FrozenUntil && !ConsumedLately(i, "frozen", now))
         {
             double freezeAt = threshold * FreezeThresholdFactor(i, now), share = cold * Math.Max(0, freezeMore) / freezeAt;
-            StampBuildup(i, HitBuildupPoe2.Freeze, share, now);
+            StampBuildup(i, HitBuildupPoe2.Freeze, share * overwhelmed, now);
             var bar = _freezeBars.TryGetValue(i, out var f) ? f : _freezeBars[i] = new Bar();
             if (bar.Add(share * freezeAt * Poe2AilmentConstants.FreezeDamageScale / ThresholdModifiersOf(i).Factor(now), freezeAt * ImmobilisesAt, now, MarkedFrom(i, now)))
             {
@@ -203,7 +220,7 @@ public sealed partial class InstanceSessionPoe2
         if (lightning > 0 && (canElectrocute || ArrowRodOn(i, now) || HasBuff(MonsterId(i), ElectrocutedByAll, now)) && !MonsterElectrocuted(i, now) && !ConsumedLately(i, "electrocuted", now))
         {
             double share = lightning * Math.Max(0, electrocuteMore) * ElectrocuteBuildup(i, now) / threshold;
-            StampBuildup(i, HitBuildupPoe2.Electrocute, share, now);
+            StampBuildup(i, HitBuildupPoe2.Electrocute, share * overwhelmed, now);
             var bar = _electrocuteBars.TryGetValue(i, out var e) ? e : _electrocuteBars[i] = new Bar();
             if (bar.Add(share * threshold * Poe2AilmentConstants.ElectrocuteDamageScale / ThresholdModifiersOf(i).Factor(now), threshold * ImmobilisesAt, now, MarkedFrom(i, now)))
             {
@@ -214,12 +231,13 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Electrocuted: held as by a heavy stun (the swing lost, the walk stopped) for ElectrocuteDuration; is_electrocuted on.
-    private IEnumerable<byte[]> Electrocute(int i, double now, uint skillId = 0)
+    internal IEnumerable<byte[]> Electrocute(int i, double now, uint skillId = 0)
     {
         foreach (var m in OnElectrocuted(i, now)) yield return m;
         double seconds = Poe2AilmentConstants.ElectrocuteSeconds * Longer("electrocute_duration_+%") * Math.Max(0, 1 + GemModifiers(skillId).Stat("active_skill_electrocute_duration_+%_final") / 100.0), until = now + seconds;   // 0x142785210
         NoteJolts(i, skillId, seconds, now);
         _voltaicDeath.Remove(i);
+        NoteElectrocution(i);
         bool shown = _electrocutedUntil.ContainsKey(i);
         _electrocutedUntil[i] = until;
         if (i < _monsterStates.Length)

@@ -101,7 +101,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<GlorySkill> GlorySkills()
     {
-        if (!GloryEnabled || !Poe2Build.Is100) yield break;
+        if (!GloryEnabled) yield break;
         foreach (var (slot, g) in _gems)
             if (g.Gem.Kind == Poe2Gems.SkillKind && GlorySkillOf(slot, g.Gem, g.Level) is { } skill) yield return skill;
     }
@@ -120,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
 
     private GlorySkill? GlorySkillOf(uint skillId)
     {
-        if (!GloryEnabled || !Poe2Build.Is100 || _gems.Count == 0) return null;
+        if (!GloryEnabled || _gems.Count == 0) return null;
         foreach (var skill in GlorySkills()) if (skill.Id == skillId) return skill;
         return null;
     }
@@ -166,7 +166,8 @@ public sealed partial class InstanceSessionPoe2
         if (_gloryPaid is not { } paid || _playerAction is not { } action || action.SkillId != paid.Skill) return;
         _gloryPaid = null;
         if (now >= action.Start + PlayerContact(PlayerEffectId(paid.Skill), paid.Skill, action.Seconds, ContactPoint)) return;
-        if (_glory.TryGetValue(paid.Effect, out var held)) (held.Amount, held.At) = (held.Amount + paid.Amount, now);
+        if (_glory.TryGetValue(paid.Effect, out var held)) 
+            (held.Amount, held.At, held.Owed) = (held.Amount + paid.Amount, now, Math.Max(0, held.Owed - paid.Amount));
     }
 
     // "Skills have a {0}% chance to not consume Glory"; what is consumed can be kept in part (GloryKept).
@@ -175,7 +176,10 @@ public sealed partial class InstanceSessionPoe2
         _glorySkills.Add(now);
         if (Roll(S(PassiveStatBag(), "chance_to_not_consume_glory_%"))) return;
         _gloryConsumed.Add(now, (int)Math.Min(held.Amount, required));
+        ValourOfGlory((int)Math.Min(held.Amount, required), now);
+        double had = held.Amount;
         held.Amount = Math.Max(0, held.Amount - required) + GloryKept(required, own);
+        (held.Owed, held.OwedLeft) = (held.Owed + had - held.Amount, false);
     }
 
     // Glory for every skill that holds it, times the player's generation: the gems' own and the banners that are on.

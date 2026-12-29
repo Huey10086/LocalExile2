@@ -330,7 +330,6 @@ public sealed partial class InstanceSessionPoe2
     // The levels these stats add to a gem, for each gem once as long as the stats are the same list (each weapon set has its own).
     private int LevelsAddedTo(Poe2Gems.Gem gem, List<KeyValuePair<string, int>> stats)
     {
-        if (!Poe2Build.Is100) return 0;
         var known = _levelsAdded.GetValue(stats, _ => new(ReferenceEqualityComparer.Instance));
         if (!known.TryGetValue(gem, out int added)) known[gem] = added = Worked();
         else if (KeptCheck.Now) KeptCheck.Same("levels added", added, Worked());
@@ -372,22 +371,24 @@ public sealed partial class InstanceSessionPoe2
             && weapons.All(w => w is 3 or 8)
         ? gem.At(level + _handsWorn.SwordLevels)?.GemLevel ?? level : level;
 
-    // "+{0}% to Quality of all Skills": the skill of a slot (and those socketed in a meta gem) as good as its item and that.
-    private void SetGemQuality(byte slot)
+    // A gem as good as its item and what the player adds.
+    private Poe2Gems.Gem AtQuality(Poe2Gems.Gem gem, Item? item)
     {
         _gemLevelStats ??= GemLevelStats();
         int added = _gemLevelStats.FirstOrDefault(s => s.Key == "all_skill_gem_quality_+").Value;
         bool further = _gemLevelStats.Any(s => s.Key == Thaumaturgy);
-        Poe2Gems.Gem With(Poe2Gems.Gem gem, Item? item)
-        {
-            int quality = Math.Clamp((item?.Quality ?? 0) + added, 0, Poe2Gems.MaximumQuality);
-            if (gem.Quality == quality && (gem.FurtherQuality == further || quality == 0) || _gemTable.FindRow(gem.Row) is not { Quality: 0 } plain) return gem;
-            return item is null ? plain.WithQuality(quality, further) : plain.As(item, added, further);
-        }
-        if (_gems.TryGetValue(slot, out var g) && With(g.Gem, _gemItems.GetValueOrDefault(slot)) is var better && !ReferenceEquals(better, g.Gem)) _gems[slot] = (better, g.Level);
+        int quality = Math.Clamp((item?.Quality ?? 0) + added, 0, Poe2Gems.MaximumQuality);
+        if (gem.Quality == quality && (gem.FurtherQuality == further || quality == 0) || _gemTable.FindRow(gem.Row) is not { Quality: 0 } plain) return gem;
+        return item is null ? plain.WithQuality(quality, further) : plain.As(item, added, further);
+    }
+
+    // "+{0}% to Quality of all Skills": the skill of a slot (and those socketed in a meta gem) as good as its item and that.
+    private void SetGemQuality(byte slot)
+    {
+        if (_gems.TryGetValue(slot, out var g) && AtQuality(g.Gem, _gemItems.GetValueOrDefault(slot)) is var better && !ReferenceEquals(better, g.Gem)) _gems[slot] = (better, g.Level);
         if (_supports.TryGetValue(slot, out var sockets))
             foreach (var (socket, s) in sockets.Where(s => s.Value.Gem.Kind != Poe2Gems.SupportKind).ToList())
-                sockets[socket] = (With(s.Gem, _gemItems.GetValueOrDefault(slot)?.Sockets.ElementAtOrDefault(socket)?.Gem), s.Level);
+                sockets[socket] = (AtQuality(s.Gem, _gemItems.GetValueOrDefault(slot)?.Sockets.ElementAtOrDefault(socket)?.Gem), s.Level);
     }
 
     // The Actor skill of the gem behind a skill id (InstanceGemsPoe2.GemSkillId(slot)) with its supports, for a hand.
@@ -402,12 +403,13 @@ public sealed partial class InstanceSessionPoe2
         if (!_gems.TryGetValue((byte)slot, out var g)) return null;
         if (MainHand is null) hand = UnarmedHand(g.Gem, WithoutUnarmed(hand));
         return WithFuse(InstanceGemsPoe2.Skill(WithSupportQuality(g.Gem, (byte)slot), EquippedLevel(g.Gem, g.Level, (byte)slot), (int)slot, hand, SupportsOf((byte)slot), playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats()))
-            is { } skill ? WithSquire(skill) : null;
+            is { } skill ? WithMoreTraps(WithShiftingSpeed(WithPerfectWindow(WithSerpent(WithSquire(skill), g.Gem), g.Gem)), g.Gem) : null;
     }
 
     internal IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> SupportsOf(byte slot) =>
         slot == byte.MaxValue && MainHandInventory.Items.FirstOrDefault()?.Item is { InherentSkill: { } innate } held && (Poe2Uniques.IsReflectionWeapon(held) || Poe2GrantedSkillItems.Current?.For(held)?.TypeHash == innate.TypeHash)
             ? [.. InherentSupports(innate)] :
+        slot == byte.MaxValue - 1 && BlockingItem is { InherentSkill: { } blocks } && blocks.TypeHash == BlockingGem?.Hash ? [.. InherentSupports(blocks)] :
         slot is >= FirstModSkillSlot and < 128 ? ModSkillOf((byte)(slot - FirstModSkillSlot)) is { } own ? [.. InherentSupports(own.Nested)] : [] :
         !_supports.TryGetValue(slot, out var sockets) ? [] : GrantedSockets(slot) is { } open ? [.. sockets.Where(s => s.Key < open).Select(s => s.Value)] : [.. sockets.Values];
 
@@ -450,6 +452,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         OwnKept(slot);
         _gems[slot] = (gem, level);
+        EnterSlot(slot);
         _nextPersistentCheck = 0;
         _supports.Remove(slot);
         _gemItems.Remove(slot);
@@ -503,7 +506,7 @@ public sealed partial class InstanceSessionPoe2
     // checked first: nothing is spent without it; the cell of a last uncut gem of the main inventory is room).
     private IReadOnlyList<byte[]> CutSupport(Poe2Inventory from, Poe2Inventory.Entry uncut, Poe2Gems.Gem gem)
     {
-        if (_mainInventory.FreeCell(1, 1) is null && (from != _mainInventory || uncut.Item.StackSize > 1)) return [];
+        if (_mainInventory.FreeCell(1, 1) is null && (!IsBag(from.InventoryId) || uncut.Item.StackSize > 1)) return [];
         var messages = new List<byte[]>();
         if (from.Take(uncut.Id, 1) is not { } taken) return [];
         messages.Add(taken);

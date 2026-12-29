@@ -73,7 +73,7 @@ internal sealed class Poe2Relics
     private const string Base = "Metadata/Items/Relics/SanctumRelic";
     private static int Size(Poe2Items.ItemType type)
     {
-        if (!Poe2Build.Is100 || type.ClassName != "Relic" || !type.Components.Contains("Mods") ||
+        if (type.ClassName != "Relic" || !type.Components.Contains("Mods") ||
             type.Id != $"{Base}{type.Width}x{type.Height}") return 0;
         int cells = type.Width * type.Height;
         return cells is 2 or 3 or 4 ? cells : 0;

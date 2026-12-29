@@ -89,10 +89,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // level, mercenary_companion_level_equals_player_level_minus_1 and life_unreserved.
-    internal const uint LevelKey = 1;
-    internal static uint LevelBelowThePlayersKey => Poe2Build.Stat(LevelBelow100);
-    internal static uint LifeUnreservedKey => Poe2Build.Stat(LifeUnreserved100);
-    private const uint LevelBelow100 = 0x6b5a, LifeUnreserved100 = 0x2620;
+    internal const uint LevelKey = 1, LevelBelowThePlayersKey = 0x6b5e, LifeUnreservedKey = 0x2621;
 
     private Squire? _squire;
     private double _nextSquire;

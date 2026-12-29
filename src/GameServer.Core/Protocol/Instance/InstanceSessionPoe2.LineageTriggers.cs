@@ -8,7 +8,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Eonyr's Thunder: "Enemies Electrocuted by Supported Skills Trigger Voltaic Fulmination on death";</item>
 /// <item>Xibaqua's Rending: "Trigger Fiery Reclamation on landing";</item>
 /// <item>Sevira's Devotion: "Trigger Blood Nova on Attack Hit", from the struck enemy;</item>
-/// <item>Darktongue's Reproach: "Trigger Bone Spire on hitting Pinned enemies";</item>
+/// <item>Darktongue's Reproach: "Trigger Bone Spire on hitting Pinned enemies", "Consuming their Pin" (GemEffects SupportText);</item>
 /// <item>Mórrigan's Insight: "trigger Nature's Exchange when Consuming Freeze".</item>
 /// </list>
 /// Greatwolf's Bane arms the next attack: InstanceSessionPoe2.SupportCharges.cs.
@@ -70,6 +70,7 @@ public sealed partial class InstanceSessionPoe2
         if (was.Pinned && m.Stat("support_bone_spire_trigger_on_hit") != 0
             && Ready(skillId, _gemTable.Triggered("TriggeredBoneSpirePlayer"), at, now) is { } spire)
         {
+            foreach (var msg in ConsumePin(i)) yield return msg;
             foreach (var msg in ShowTriggered(skillId, spire.Gem, at)) yield return msg;
             foreach (var msg in TriggeredArea(spire, at, now)) yield return msg;
         }
@@ -92,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(AddGround(new("Blood", use.Value(1, "ground_blood_art_variation"), at,
             AreaCells(use.Value(1, "active_skill_base_area_of_effect_radius"), use.Modifiers.RadiusMultiplier),
             use.Value(1, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false,
-            Dot: [(Poe2DamageType.Physical, perSecond)], Key: $"blood nova:{skillId}"), now));
+            Dot: [(Poe2DamageType.Physical, perSecond)], Key: $"blood nova:{skillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0) }, now));
         return sent;
     }
 
@@ -110,6 +111,6 @@ public sealed partial class InstanceSessionPoe2
         Schedule(until, t => t >= _exchangeUntil - 1e-6 ? GiveSpiritStats(ExchangeThorns, t) : []);
         return [.. ShowTriggered(skillId, gem, Walk.Cell(now)), .. GainGuard(set.Stats.GetValueOrDefault("morrigan_ward_gain_X_guard"), seconds, now),
             .. ApplyBuff(PlayerId, ExchangeThorns, seconds, now, skillId),
-            .. GiveSpiritStats(ExchangeThorns, now, ("thorns_minimum_base_cold_damage", Poe2Build.Stat(0x4d28), least), ("thorns_maximum_base_cold_damage", Poe2Build.Stat(0x4d29), most))];
+            .. GiveSpiritStats(ExchangeThorns, now, ("thorns_minimum_base_cold_damage", 0x4d2au, least), ("thorns_maximum_base_cold_damage", 0x4d2bu, most))];
     }
 }

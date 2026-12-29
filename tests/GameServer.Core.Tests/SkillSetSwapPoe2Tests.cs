@@ -165,9 +165,40 @@ public class SkillSetSwapPoe2Tests
                 if (Starts(sent)) starts.Add(t);
             }
             double swapped = Assert.Single(swaps);
-            Assert.InRange(swapped, shot.Start + shot.Seconds + InstanceSessionPoe2.SwapAfterAction, shot.Start + shot.Seconds + InstanceSessionPoe2.SwapAfterAction + 0.02);
+            Assert.InRange(swapped, shot.Start + shot.Seconds + 0.01 - 1e-6, shot.Start + shot.Seconds + 0.02);      // the tick behind the one that covers its end
             Assert.Equal(swapped, starts[0]);
             Assert.Equal(held, starts.Count > 1);
+        });
+    }
+
+    // As the Gateway runs it: the client's frame that brings the swap begins when its own action is over, and no later than it has to.
+    [Fact]
+    public void The_swap_goes_into_the_clients_frame_behind_the_actions_end()
+    {
+        if (!Ready) return;
+        With(true, () =>
+        {
+            var s = World(["LightningArrowPlayer", "LightningRodPlayer"], 20, TwoBows);
+            Boxes(s, Skill, 1);
+            Boxes(s, Second, 2);
+            var clock = new Poe2FrameClock(1);
+            s.FramesReach = () => clock.WorldEnd;
+            clock.Flush(1, s.Handle(PresetWorldPoe2.UseAt(Skill, 10, 0), 1));
+            clock.Flush(1.02, s.Handle(Release, 1.02));
+            var shot = s.LastPlayerAction!.Value;
+            clock.Flush(1.0205, s.Handle(PresetWorldPoe2.UseAt(Second, 10, 0), 1.0205));
+            double beat = 1.033, ran = 0, end = shot.Start + shot.Seconds;
+            double? begins = null;
+            for (double t = 1.021; t < end + 0.5 && begins is null;)
+            {
+                double next = s.PlayerDueAt(t) is { } due && due > ran && due < beat ? Math.Max(due, t) : beat;
+                var sent = next == beat ? s.Tick(next) : s.DueTick(next);
+                if (Has(sent.ToList(), InstanceEquipmentPoe2.ActiveWeaponSet(s.PlayerId, 1))) begins = next == beat ? clock.WorldEnd : Math.Max(clock.WorldEnd, next - 0.002);
+                if (next == beat) { clock.End(next); beat += 0.033; } else clock.Flush(next, sent);
+                ran = t = next;
+                t += 1e-5;
+            }
+            Assert.InRange(begins!.Value - end, -1e-6, 0.004);
         });
     }
 

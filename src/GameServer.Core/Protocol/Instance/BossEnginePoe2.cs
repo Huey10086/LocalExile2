@@ -42,6 +42,10 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>What its Use deals (null: nothing), for the daemons that strike in its place (InstanceSessionPoe2.DaemonPaths.cs).</summary>
     public Func<BossContextPoe2, (int Min, int Max)?>? SpellHit { get; init; }
     public int Weight { get; init; } = 1;
+    /// <summary>Its weight with her so many cells away, in place of <see cref="Weight"/> (recorded: a boss's choice is first of all by distance).</summary>
+    public Func<double, int>? WeightAt { get; init; }
+    /// <summary>Its weight right after itself, in place of both.</summary>
+    public int? RepeatWeight { get; init; }
     public double CooldownSeconds { get; init; }
     /// <summary>The cooldown group it shares with other moves; 0: its skill's (<see cref="Poe2Bosses.Skill"/>), if it has one.</summary>
     public int CooldownGroup { get; init; }
@@ -54,7 +58,16 @@ public sealed record BossMovePoe2(string Name)
     public double FirstAfterSeconds { get; init; }
     /// <summary>The range to the target (cells) for the move to be picked; <see cref="MaxCells"/> infinity: any.</summary>
     public double MinCells { get; init; }
+
+    /// <summary>The action starts where he stands, whatever her distance (S>C 0x1c8 with <see cref="InstanceSkillsPoe2.InPlaceFlag"/>; the client then
+    /// neither walks him to her nor takes the clip's step). Recorded on the official server, 28 Dec 2026, 1.0.1: 48 actions of monsters carry the flag, every
+    /// one of Draven's three sweeps (from 35 to 59 cells) and Asinia's two swaps (47, 48) among them; of the Executioner's 105 only his leap (from 61) and his reverse slam.</summary>
+    public bool StartsHere { get; init; }
     public double MaxCells { get; init; } = double.PositiveInfinity;
+
+    /// <summary>A boss that walks to his moves (<see cref="BossScriptPoe2.WalksToMoves"/>) and is farther off than this chooses it all the same and walks to here first, whatever it
+    /// is aimed at. Null: by the client's own rule for the move at the player, and not at all for one aimed at himself.</summary>
+    public double? WalksWithin { get; init; }
     public BossShape Shape { get; init; } = BossShape.Melee;
     public BossAim Aim { get; init; } = BossAim.Target;
     public double RadiusCells { get; init; } = 10;
@@ -83,6 +96,9 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>Summon: the variety woken (pre-placed dormant by the Gateway from <see cref="BossScriptPoe2.Adds"/>) and how many.</summary>
     public string? Variety { get; init; }
     public int Count { get; init; } = 1;
+    /// <summary>A summon whose monsters are of several varieties: asked once a use, it gives the variety of each monster in turn (null, or one with none kept
+    /// back: <see cref="Variety"/>).</summary>
+    public Func<BossContextPoe2, Func<string?>>? Kinds { get; init; }
     /// <summary>A summon of all its <see cref="Count"/> monsters or none: picked only while so many of its variety are kept back
     /// or lie dead from the fight's earlier calls, which are called again (the skill has no limit per fight).</summary>
     public bool WholeGroup { get; init; }
@@ -142,6 +158,17 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>A body move that ends at a place of the arena, not at her: that place for a boss who stands at the cell given (asked once, when the
     /// move begins), or null for a move at her as ever.</summary>
     public Func<BossContextPoe2, (int X, int Y), (int X, int Y)?>? Goes { get; init; }
+
+    /// <summary>The cell the move is aimed at, from where he stands and she is; the action names her as ever. For a skill that does not turn him to
+    /// her (action_do_not_face_target); null: <see cref="Aim"/>.</summary>
+    public Func<BossContextPoe2, (int X, int Y), (int X, int Y), (int X, int Y)>? AimAt { get; init; }
+
+    /// <summary>The stance the script has told him (S→C 0x1da) by the time he uses it, when the ACT has its clip in that one only; without the message
+    /// (<see cref="InstanceSessionPoe2.StanceMessages"/>) the move falls out as one without a clip.</summary>
+    public string? InStance { get; init; }
+
+    /// <summary>What goes out right after the action (a stance the action itself has not to see).</summary>
+    public Func<BossContextPoe2, double, IEnumerable<byte[]>>? After { get; init; }
 
     /// <summary>Asked when he picks: false, and the move is no choice now.</summary>
     public Func<BossContextPoe2, double, bool>? When { get; init; }
@@ -217,6 +244,10 @@ public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, i
     /// <summary>Where it aims now: at <see cref="At"/>, until its clip turns the boss after the player (<see cref="AimFollows"/>).</summary>
     public (int X, int Y) AimNow { get; set; } = At;
 
+    /// <summary>A cell he faces now, when his clip turns him (by a target update or a face event) and does not move him; null: he keeps the direction
+    /// from <see cref="From"/> to <see cref="At"/>.</summary>
+    public (int X, int Y)? FacesNow { get; set; }
+
     /// <summary>Whether its clip takes the aim along (<see cref="World.Poe2AnimationClips.Clip.Aims"/>).</summary>
     public bool AimFollows { get; set; }
 
@@ -262,6 +293,13 @@ public sealed class BossBodyMoveState
 /// first phase: 1.0).</summary>
 public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
 {
+    /// <summary>The order his moves come in (their effects), as a recording has it: of those he may use now, the next in this order, after the last one
+    /// from its beginning again. Empty: by their weights.</summary>
+    public IReadOnlyList<string> Order { get; init; } = [];
+
+    /// <summary>What happens the moment his life comes to the threshold, while the action he is in still runs on.</summary>
+    public Func<BossContextPoe2, double, IEnumerable<byte[]>>? OnReached { get; init; }
+
     public IReadOnlyList<BossMovePoe2> Moves { get; init; } = [];
     /// <summary>Shared states set on entering (the type's StateMachine; ignored when it has no such state).</summary>
     public IReadOnlyList<(string State, int Value)> States { get; init; } = [];
@@ -325,6 +363,13 @@ public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
 public sealed record BossIntroPoe2
 {
     public double TriggerCells { get; init; }
+
+    /// <summary>How long after the player has come so near the fight starts.</summary>
+    public double WaitSeconds { get; init; }
+
+    /// <summary>The object of the level that starts the fight: its shared state <c>activated</c> goes to 1 when the player is so near, and its clip runs for
+    /// <see cref="WaitSeconds"/> (the medallions of the Mausoleum and the Tomb).</summary>
+    public string? Medallion { get; init; }
     public string? Effect { get; init; }
     public double Seconds { get; init; } = 1;
     public IReadOnlyList<(string State, int Value)> StartStates { get; init; } = [];
@@ -365,6 +410,9 @@ public sealed record BossScriptPoe2
     /// <summary>His own rest after an attack (seconds, drawn anew each time) in place of the random part of every boss's pause; null: that.</summary>
     public Func<Random, double>? Rest { get; init; }
 
+    /// <summary>No voice line of his holds an attack back (<see cref="RecordedBossesPoe2"/>).</summary>
+    public bool NeverWaits { get; init; }
+
     /// <summary>Its .ot's <c>set_cannot_die</c>: a hit that would kill it leaves it 1 life and ends the fight (the kill's
     /// flags, experience and drops), and <see cref="BeatenStates"/> take it out of the arena.</summary>
     public bool CannotDie { get; init; }
@@ -397,6 +445,9 @@ public sealed record BossScriptPoe2
     /// <summary>The move (its Effect) the fight begins with, once the player is in its range: what the guides tell of it (web).</summary>
     public string? Opens { get; init; }
 
+    /// <summary>The moves that follow <see cref="Opens"/> in this order before he chooses for himself (recorded: Lachlann's first five).</summary>
+    public IReadOnlyList<string> OpensThen { get; init; } = [];
+
     /// <summary>Its skills with the client's <c>action_do_not_face_target</c> strike along its own heading, which only its walks, its
     /// other actions and its turns (<see cref="BossMovePoe2.TurnsDegrees"/>) change; without this every move faces the player.</summary>
     public bool KeepsHeading { get; init; }
@@ -405,6 +456,21 @@ public sealed record BossScriptPoe2
     /// has a melee too, and in 58 s never walked for it.</summary>
     public bool WalksToMoves { get; init; }
 
+    /// <summary>He walks to his attacks by their own orders (InstanceSessionPoe2.BossOrders.cs), as recorded; else by direction moves.</summary>
+    public bool ByOrder { get; init; }
+
+    /// <summary>On the way to where a move starts he chooses anew every <see cref="InstanceSessionPoe2.RepickSeconds"/>, as the official server's bosses do:
+    /// what he may start from where he is comes sooner than by one choice held to the end.</summary>
+    public bool Repicks { get; init; }
+
+    /// <summary>The bar and <c>first_aggro</c> come so many seconds after the fight's start (the end of his entrance); 0: with it.</summary>
+    public double BarAfterSeconds { get; init; }
+
+    /// <summary>Shares of his life (falling) at each of which <see cref="OnLifeStep"/> runs once in a fight, with the step's number; a hit that passes
+    /// several runs each. They hold nobody and change no move.</summary>
+    public IReadOnlyList<double> LifeSteps { get; init; } = [];
+    public Func<BossContextPoe2, int, double, IEnumerable<byte[]>>? OnLifeStep { get; init; }
+
     /// <summary>The next variety joins this one instead of following it: both must die, in any order (the Heart of the Blight).</summary>
     public bool FightsBesideNext { get; init; }
 
@@ -412,6 +478,9 @@ public sealed record BossScriptPoe2
     /// bar (also requires the checkbox in MonsterVarieties to be checked)").</summary>
     public bool ShowBar { get; init; } = true;
     public Func<BossContextPoe2, double, IEnumerable<byte[]>>? OnAggro { get; init; }
+
+    /// <summary>How long after the start of his fight he chooses his first move, once nothing keeps him busy; null: at his next ordinary decision.</summary>
+    public double? FirstMoveAfter { get; init; }
     public Func<BossContextPoe2, double, IEnumerable<byte[]>>? OnDeath { get; init; }
     /// <summary>Quest flags its death sets besides the variety's own (MonsterVarieties Questflag).</summary>
     public IReadOnlyList<string> KillFlags { get; init; } = [];
@@ -475,7 +544,7 @@ public sealed class BossRegistryPoe2
     {
         // The daemons of its moves are kept back with its adds unless they are switched off.
         if (InstanceSessionPoe2.LaserSpotsAsked) script = DaemonPathPoe2.WithDaemons(script);
-        script = BossAttackStepsPoe2.Apply(varietyId, script)!;
+        script = RecordedBossesPoe2.Apply(varietyId, BossAttackStepsPoe2.Apply(varietyId, script)!);
         if (!_scripts.TryAdd(varietyId, script)) throw new InvalidOperationException($"boss script '{varietyId}' registered twice");
         return this;
     }

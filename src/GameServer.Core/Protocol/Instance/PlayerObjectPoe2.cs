@@ -46,10 +46,10 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         ? [.. Stats ?? [], .. own[set].Where(s => s.Value != 0)] : Stats;
 
     /// <summary>The blob's length with an empty name, no skills and nothing worn; each name character adds two bytes.</summary>
-    public static int BlobLength => Poe2Build.Is100 ? 269 : 246;
+    public static int BlobLength => 269;
 
     /// <summary>Where the Player component starts in the blob.</summary>
-    public static int PlayerOffset => Poe2Build.Is100 ? 178 : 164;
+    public static int PlayerOffset => 178;
 
     public byte[] Blob()
     {
@@ -92,14 +92,13 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         w.WStr32(Name).U8(ClassRow).U32(Experience);
         w.Zeros(12);
         // 1.0.0 (reader 0x1420dd180): a u64 (+0x1d0) before the flag sets, and six raw bytes (+0x280) instead of five.
-        if (Poe2Build.Is100) w.Zeros(8);
+        w.Zeros(8);
         InstanceQuestsPoe2.WriteFlagSet(w, QuestFlags ?? []);   // the quest flags (wave 27)
         // The second set: the league quest flags (PoE1's order; wave 106, only with Game_POE2_BENCHES), else empty.
         if (LeagueQuestFlags is { Count: > 0 } league) InstanceQuestsPoe2.WriteFlagSet(w, league);
         else w.U16(0);
         // 1.0.1 (reader 0x1420f49b0): the six bytes, two u16 keys, u8 flags and u8 +0x20d, then the input device (+0x44f, 0x1420f4f19).
-        if (Poe2Build.Is101) w.Zeros(11).U8(InputDevice).Zeros(3);
-        else w.Zeros(Poe2Build.Is100 ? 15 : 14);
+        w.Zeros(11).U8(InputDevice).Zeros(3);
         // Inventories (vtable 0x1434c8c38, read 0x141d82bc0): u8 count of (u8 visual slot, the character screen's
         // record 0x1426c41a0), then a u8 count of a second list (none).
         w.U8((byte)(Visible?.Count ?? 0));

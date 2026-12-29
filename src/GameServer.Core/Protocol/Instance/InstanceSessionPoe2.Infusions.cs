@@ -19,7 +19,7 @@ public static class InfusionsPoe2
 
     /// <summary>The stat key of base_current_{type}_infusion_stacks, which the server sends: the client works out from it
     /// whether a skill consumes one (active_skill_consumes_{type}_infusion, 0x14278d7f0) and plays the infused form.</summary>
-    public static uint CurrentStat(InfusionPoe2 type) => type == InfusionPoe2.Verisium ? Poe2Build.Stat(0x65c9) : Poe2Build.Stat(0x50d7) + (uint)type;
+    public static uint CurrentStat(InfusionPoe2 type) => type == InfusionPoe2.Verisium ? 0x65cdu : 0x50d9u + (uint)type;
 
     /// <summary>The most of a type (virtual_maximum_fire_infusion_stacks 0x14278cff0). A Verisium one has the largest of the
     /// elements' (KeywordPopups VerisiumInfusion).</summary>
@@ -54,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
         int Id = 0, RemnantLookPoe2 Look = default, uint By = 0, Func<bool>? Wanted = null);   // By: the gem of the Demon Magus whose spell left it
 
     internal readonly List<Remnant> _remnants = [];
-    private readonly int[] _infusions = new int[5];
+    internal readonly int[] _infusions = new int[5];
     private readonly double[] _infusionEnds = new double[5];
     private double _remnantAt = double.NegativeInfinity;     // the last one collected
     private double _infusionConsumedAt = double.NegativeInfinity;
@@ -308,7 +308,7 @@ public sealed partial class InstanceSessionPoe2
         // "up to a maximum of 100%"
         int given = Math.Min(100, _bloodRemnants.Sum(b => b.Percent));
         return [.. ApplyBuff(PlayerId, BloodRemnantBuff, _bloodRemnants.Max(b => b.Ends) - now, now, stacks: _bloodRemnants.Count, real: true),
-            .. GiveSpiritStats(BloodRemnantBuff, now, ("life_regeneration_rate_+%", Poe2Build.Stat(0x918), given))];
+            .. GiveSpiritStats(BloodRemnantBuff, now, ("life_regeneration_rate_+%", 0x919u, given))];
     }
 
     // ---- what the skills do with one ----
@@ -374,8 +374,8 @@ public sealed partial class InstanceSessionPoe2
             double radius = SpellRadius(ground.Stat("active_skill_base_tertiary_area_of_effect_radius"), c);
             for (double t = ms / 1000.0; t <= ends; t += ms / 1000.0)
             {
-                var spec = new GroundSpecPoe2("IgnitedGround", 0, At(t), radius, ground.DurationMs / 1000.0, Hostile: false, Dot: [], Key: $"spell:{c.SkillId}", Limit: int.MaxValue)
-                    { Stand = IgnitedGroundOf(c, ground) };
+                var spec = new GroundSpecPoe2("IgnitedGround", 0, At(t), radius, ground.DurationMs / 1000.0 * GroundLonger(ModifiersOf(c.Cast)), Hostile: false, Dot: [], Key: $"spell:{c.SkillId}", Limit: int.MaxValue)
+                    { Stand = IgnitedGroundOf(c, ground), Grows = GroundGrowth(ModifiersOf(c.Cast), 0, 0) };
                 Schedule(now + t, at => ball.Destroyed ? [] : AddGround(spec, at));
             }
         }
@@ -406,7 +406,7 @@ public sealed partial class InstanceSessionPoe2
         Schedule(now, at =>
         {
             var from = MonsterCell(monster, at);
-            return SpellNearest(from, DefaultChainCells, [monster], at, line: true) is int first ? SpellChain(c, beam, from, first, Math.Max(0, beam.Chains - 1), at) : [];
+            return SpellNearest(from, DefaultChainCells, [monster], at, line: true) is int first ? SpellChain(c, beam, from, first, Math.Max(0, SpellChains(c, beam.Chains) - 1), at) : [];
         });
     }
 
@@ -592,7 +592,7 @@ public sealed partial class InstanceSessionPoe2
         if (c.Cast.Caster is null && _playerLife > 0 && _playerWalkable?.Invoke(cell.X, cell.Y) != false)
         {
             _approach = null;
-            Walk.Place(cell.X, cell.Y, now);
+            SetDown(cell, now);
             sent.Add(InstanceMovementPoe2.Teleport(PlayerId, cell.X, cell.Y));
         }
         return sent;

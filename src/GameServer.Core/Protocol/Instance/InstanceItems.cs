@@ -114,6 +114,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public IReadOnlyList<Item> SentSkills => InherentSkills.Count > 0 ? InherentSkills : World.Poe2GrantedSkillItems.Current?.For(this) is { } based ? [based]
         : World.Poe2Shields.RaiseShieldGem(this) is { } raise ? [raise] : [];
 
+    /// <summary>What an unidentified item shows of them: the skill its base grants, as seven of seven on the official server did (28 Dec, 1.0.1); one a hidden
+    /// modifier gives stays hidden. Env <c>Game_POE2_UNIDENTIFIED_SKILLS=0</c>: none.</summary>
+    public IReadOnlyList<Item> UnidentifiedSkills => ShowUnidentifiedSkills && World.Poe2GrantedSkillItems.Current?.For(this) is { } based
+        ? [InherentSkills.FirstOrDefault(s => s.TypeHash == based.TypeHash) ?? based] : [];
+    public static bool ShowUnidentifiedSkills { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_UNIDENTIFIED_SKILLS") != "0";
+
     /// <summary>The first of <see cref="InherentSkills"/>; setting it makes it the only one.</summary>
     public Item? InherentSkill
     {
@@ -325,7 +331,6 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // 0x20 sets +0x2a and uses minimum bases instead of a percentile). Neither 1.0 client has a roll: the reader is
                 // empty (vtable 0x143b53408 on 27491293, 0x143b6e7f0 on 1.0.1), and one more byte ends an item on the ground in "Buffer Underflow".
                 case "Armour":
-                    if (!Poe2Build.Is100) w.U8(DefenceBaseRoll);
                     break;
                 case "Mods": Poe2Mods(w); break;
                 case "Quality": w.U8(Quality); break;                 // 0x1424aec50
@@ -341,7 +346,6 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type. The 1.0
                 // readers are empty (vtable 0x143b52508 on 27491293, 0x143b6d7e8 on 1.0.1).
                 case "Map":
-                    if (!Poe2Build.Is100) w.U8(0).U8(0).U8(0);
                     break;
                 // MapKey 0x1424ae7c0 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
@@ -397,8 +401,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
             .U8((byte)((Mirrored ? 0x1 : 0) | (Siphon is not null ? 0x20 : 0) | (Sanctified ? 0x40 : 0) | (Foresight != 0 ? 0x80 : 0)));
         if (Siphon is { } siphon) w.U16(siphon.Incubator).U16(siphon.Kills).U8(siphon.Level);
-        w.U8((byte)(Identified ? SentSkills.Count : 0));
-        if (Identified) foreach (var skill in SentSkills) w.Bytes(skill.Payload());
+        var skills = Identified ? SentSkills : UnidentifiedSkills;
+        w.U8((byte)skills.Count);
+        foreach (var skill in skills) w.Bytes(skill.Payload());
         w.U8(0);
         MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount, quality: SentKindQuality > 0 && QualityType is { Tag.Length: > 0 } kind ? (kind.Row, SentKindQuality) : null);
         if (!Identified) w.U8(UnidentifiedTier);

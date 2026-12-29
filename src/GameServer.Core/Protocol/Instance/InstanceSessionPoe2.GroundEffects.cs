@@ -30,6 +30,12 @@ public sealed record GroundSpecPoe2(string Type, int Variation, (double X, doubl
 
     /// <summary>What it covers when that is no circle (a flame wall's piece); its radius then only says how big it is.</summary>
     public Func<(double X, double Y), bool>? Covers { get; init; }
+
+    /// <summary>The object whose ground it is, which its buffs on the player name; 0: not said.</summary>
+    public uint Source { get; init; }
+
+    /// <summary>A buff the player gets with the kind's own, before it.</summary>
+    public string? Beside { get; init; }
 }
 
 /// <summary>
@@ -64,8 +70,13 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How often the grounds act (seconds; ours, as the damage over time's tick).</summary>
     public const double GroundTickSeconds = DotTickSeconds;
 
-    /// <summary>How long after its end a ground's object is removed: the art's "fadeout" end effect plays meanwhile (ours).</summary>
-    public const double GroundFadeSeconds = 1;
+    /// <summary>A ground's object goes with its end, as recorded, and not a second later (env <c>Game_POE2_GROUND_ENDS</c>, on unless "0").</summary>
+    public static bool GroundEndsAtOnce { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GROUND_ENDS") != "0";
+
+    /// <summary>How long after its end a ground's object is removed. Recorded on the official server (28 Dec 2026, 1.0.1): 122 grounds were there for 5.02 to 5.07 s,
+    /// others for 1.08 to 1.12, 2.07 to 2.13, 4.07 to 4.10 and 5.98 to 6.05. Not explained: 16 that stood 6.42 to 6.55 s, among them an incendiary bolt's, whose data
+    /// says 6; whether they were given that time or fade longer was not read.</summary>
+    public static double GroundFadeSeconds => GroundEndsAtOnce ? 0.05 : 1;
 
     /// <summary>Chilled ground's slow and shocked ground's more damage taken (PoE2's base chill and shock; ours for the
     /// grounds, which the tables give no magnitude for), kept while in it and <see cref="GroundLingerSeconds"/> after.</summary>
@@ -78,7 +89,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>A boss ground skill's radius and duration without its stats (ours).</summary>
     public const int BossGroundRadiusUnits = 20, BossGroundMs = 6000;
 
-    private sealed class Ground
+    internal sealed class Ground
     {
         public required int Serial;
         public required GroundSpecPoe2 Spec;
@@ -92,7 +103,7 @@ public sealed partial class InstanceSessionPoe2
         public uint? ObjectId;
     }
 
-    private readonly List<Ground> _grounds = [];
+    internal readonly List<Ground> _grounds = [];
     private int _groundSerial;
     private bool _groundTicking;
     private double _groundLastTick, _groundPlayerDue, _groundPlayerChaosDue;
@@ -124,6 +135,7 @@ public sealed partial class InstanceSessionPoe2
     internal IEnumerable<byte[]> AddGround(GroundSpecPoe2 spec, double now)
     {
         if (!GroundEffectsEnabled || spec.RadiusCells <= 0 || spec.Seconds <= 0) return [];
+        spec = WiderGround(spec);
         var sent = new List<byte[]>();
         var same = _grounds.Where(g => g.Spec.Key == spec.Key).ToList();
         while (same.Count >= Math.Max(1, spec.Limit))
@@ -232,15 +244,18 @@ public sealed partial class InstanceSessionPoe2
         (double X, double Y) p = (cell.X, cell.Y);
         var inside = _playerLife > 0 ? _grounds.Where(g => g.Spec.Hostile && Covers(g, p, now)).ToList() : [];
         var buffs = inside.Select(g => (g.Spec.Type == "Consecration" && GroundEffectTable.Type(g.Spec.Type)?.Buff2 is int enemys ? Buffs.FindRow(enemys) : GroundBuff(g.Spec.Type))?.Id ?? $"ground:{g.Spec.Type}").ToHashSet();
+        var beside = inside.Where(g => g.Spec.Beside is not null).Select(g => g.Spec.Beside!).Distinct().ToList();
+        buffs.UnionWith(beside);
         foreach (var gone in _groundPlayerBuffs.Where(b => !buffs.Contains(b)).ToList())
         {
             _groundPlayerBuffs.Remove(gone);
             sent.AddRange(RemoveBuff(PlayerId, gone));
         }
-        foreach (var added in buffs.Where(b => !_groundPlayerBuffs.Contains(b)).ToList())
+        foreach (var added in beside.Concat(buffs.Except(beside)).Where(b => !_groundPlayerBuffs.Contains(b)).ToList())
         {
             _groundPlayerBuffs.Add(added);
-            sent.AddRange(ApplyBuff(PlayerId, added, double.PositiveInfinity, now));
+            uint source = inside.LastOrDefault(g => g.Spec.Beside == added || GroundBuff(g.Spec.Type)?.Id == added)?.Spec.Source ?? 0;
+            sent.AddRange(ApplyBuff(PlayerId, added, double.PositiveInfinity, now, sourceId: source));
         }
         var strongest = inside.SelectMany(g => g.Dot.Select(d => (Key: (g.Spec.Type, d.Type), d.PerSecond)))
             .GroupBy(x => x.Key).Select(k => (Type: k.Key.Item2, PerSecond: k.Max(x => x.PerSecond))).ToList();
@@ -266,7 +281,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Damage over time on the player: the energy shield first (unless it passes it by), then life (0x1cf), the death screen
     // at 0; no hit. `chaos`: how much of it is chaos damage; `elemental`: the share of it that is elemental.
-    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, bool pastShield = false, int chaos = 0, double elemental = 0, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
+    internal IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, bool pastShield = false, int chaos = 0, double elemental = 0, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         if (_playerLife <= 0 || damage <= 0 || InScene(now) || CannotBeDamaged) yield break;   // a Divine Shrine and a scene: no damage over time
         if (TrialRoutesOn && TrialChallengesOn && (SekhemasChoosing || SekhemasImmune(now))) yield break;
@@ -332,21 +347,28 @@ public sealed partial class InstanceSessionPoe2
         if (g.Spec.Type == "IgnitedGround") sent.AddRange(LightOiled(i, now));
         foreach (var (type, perSecond) in g.Dot)
             sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", perSecond, now + GroundTickSeconds, now));
+        if (!g.Spec.OwnAilment) sent.AddRange(GroundAilmentOn(i, g.Ailment, GroundTickSeconds + GroundLingerSeconds, now));
+        return sent;
+    }
+
+    // The chill or shock of a ground for so long, the longer of it and what is there.
+    private List<byte[]> GroundAilmentOn(int i, GroundAilment ailment, double seconds, double now)
+    {
+        var sent = new List<byte[]>();
         var a = SpellAilmentOf(i);
         uint id = MonsterId(i);
-        if (g.Spec.OwnAilment) return sent;
-        switch (g.Ailment)
+        switch (ailment)
         {
             case GroundAilment.Chill:
                 bool chilled = now < a.ChillUntil;
                 if (!chilled || GroundChillSlow > a.Slow) a.Slow = Math.Max(chilled ? a.Slow : 0, GroundChillSlow);
-                a.ChillUntil = Math.Max(a.ChillUntil, now + GroundTickSeconds + GroundLingerSeconds);
-                if (!chilled) sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, values: [-(int)Math.Round(a.Slow * 100)]));
+                a.ChillUntil = Math.Max(a.ChillUntil, now + seconds);
+                if (!chilled || seconds > 1 && !HasBuff(id, "chilled", now + seconds - 1)) sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, values: [-(int)Math.Round(a.Slow * 100)]));
                 break;
             case GroundAilment.Shock:
                 double had = ShockOf(a, now);
-                LayShock(i, GroundShockMore, GroundTickSeconds + GroundLingerSeconds, now);
-                if (ShockOf(a, now) > had) sent.AddRange(ShowShock(i, now));
+                LayShock(i, GroundShockMore, seconds, now);
+                if (ShockOf(a, now) > had || seconds > 1 && !HasBuff(id, "shocked", now + seconds - 1)) sent.AddRange(ShowShock(i, now));
                 break;
         }
         return sent;
@@ -407,7 +429,7 @@ public sealed partial class InstanceSessionPoe2
         // A held channel (Incinerate) releases every cast: a new ground only where none of its own lies yet. Any other cast leaves its own.
         string key = $"spell:{c.SkillId}";
         if (IsChannel(c.Def) && _grounds.Any(g => g.Spec.Key == key && Dist(g.Spec.Centre, centre) < g.Spec.RadiusCells / 2)) return;
-        var spec = new GroundSpecPoe2(hook.Type, 0, centre, radius, ms / 1000.0 * GroundDuration(supports), Hostile: false, Dot: dot ?? [], Key: key, Limit: hook.Limit)
+        var spec = new GroundSpecPoe2(hook.Type, 0, centre, radius, ms / 1000.0 * GroundLonger(supports), Hostile: false, Dot: dot ?? [], Key: key, Limit: hook.Limit)
             { Grows = GroundGrowth(supports, 0, 0), Stand = hook.Type == "IgnitedGround" ? IgnitedGroundOf(c, part) : null };
         Schedule(now, t => AddGround(spec, t));
     }

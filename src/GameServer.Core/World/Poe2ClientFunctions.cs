@@ -11,7 +11,7 @@ namespace GameServer.Core.World;
 /// <c>boss_entry.arm</c> (47, 145)), whose zone radius a server script sets (GEAL <c>SetControlZoneRadius</c>); his
 /// <c>listen_to_countess</c> "is called by the final miner that dies" (his .ot), the boss room's
 /// <c>BaronMinerPleb_</c> / <c>BaronMinerPlebThrower1/2</c>, which are not served; nothing places the Countess; Delwyn's
-/// lines belong to his hunt (the Delwyn* quest flags), which is not served. So nothing calls them on its own yet but the
+/// lines belong to his hunt (InstanceSessionPoe2.TormentedSpirits.cs), which does not call them yet. So nothing calls them on its own yet but the
 /// NPCs' interaction starts (<see cref="InteractionStart"/>, called when their dialogue opens): the <c>/geal</c> chat
 /// command calls one on the nearest object that has it (InstanceSessionPoe2.Geal.cs).</para>
 /// </summary>
@@ -73,7 +73,6 @@ public static class Poe2ClientFunctions
 
     public static readonly IReadOnlyList<Function> All =
     [
-        .. Protocol.Poe2Build.Is100 ? (Function[])[] : [new(Lachlann, "bitterguy_interaction_start", Argument.None, [])],
         new(LachlannGate, "bitterguy_interaction_start", Argument.None, []),
         new(Shambrin, "shambrin_interaction_start", Argument.None, []),
         // The server sends what these do itself (InstanceSessionPoe2.WoundedMan.cs); here for /geal.

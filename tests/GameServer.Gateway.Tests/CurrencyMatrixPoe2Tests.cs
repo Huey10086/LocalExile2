@@ -23,18 +23,17 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
     public CurrencyMatrixPoe2Tests(ITestOutputHelper output)
     {
         this.output = output;
-        if (Poe2Build.Is100 && File.Exists(Poe2Uniques.DefaultPath)) Poe2Uniques.Current = LazyUniques.Value;
+        if (File.Exists(Poe2Uniques.DefaultPath)) Poe2Uniques.Current = LazyUniques.Value;
     }
 
     public void Dispose() => Poe2Uniques.Current = before;
 
     // The server's own tables (data/poe2, TestEnvironment's directory); it starts no campaign, so it needs no LE2_STAGE.
-    sealed class RealDataFactAttribute : FactAttribute
-    {
-        public RealDataFactAttribute() => Skip = !Poe2Build.Is100 ? "The data is for the PoE2 1.0 profile."
-            : new[] { Poe2Items.DefaultPath, Poe2CraftingData.DefaultPath, Poe2ModTable.DefaultPath, Poe2Uniques.DefaultPath, Poe2Gems.DefaultPath }.FirstOrDefault(p => !File.Exists(p)) is { } missing
+    sealed class RealDataFactAttribute : FactAttribute { public RealDataFactAttribute() => Skip = NoData; }
+    sealed class RealDataTheoryAttribute : TheoryAttribute { public RealDataTheoryAttribute() => Skip = NoData; }
+
+    static string? NoData => new[] { Poe2Items.DefaultPath, Poe2CraftingData.DefaultPath, Poe2ModTable.DefaultPath, Poe2Uniques.DefaultPath, Poe2Gems.DefaultPath }.FirstOrDefault(p => !File.Exists(p)) is { } missing
                 ? $"Requires the extracted {missing}." : null;
-    }
 
     const uint Main = 1;
     const string C = "Metadata/Items/Currency/";
@@ -56,14 +55,24 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
     sealed record Target(Poe2Items.ItemType Type, ItemRarity Rarity, int Affixes = 0, int Level = 82, bool Corrupted = false, bool Mirrored = false,
         bool Sanctified = false, bool Unidentified = false, bool Worn = false, int Fractured = 0, byte Quality = 0, IReadOnlyList<ItemMod>? Mods = null, IReadOnlyList<ItemMod>? Enchants = null);
 
-    static SavedItem Saved(Target t, uint inventory, Random random)
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Type, ItemRarity Rarity, int Affixes, int Level, int Seed), Item> Rolled = new();
+
+    static Item Roll(Target t, int seed)
     {
+        var random = new Random(seed);
         var item = Poe2Items.Create(t.Type, 1, random) with { ItemLevel = (byte)t.Level, Rarity = t.Rarity };
         foreach (var mod in t.Mods ?? []) item = item with { Mods = [.. item.Mods, mod] };
         // The kinds in turn, so that a rare one with four has two of each.
         for (int n = t.Mods?.Count ?? 0; n < t.Affixes; n++)
             if (CurrencyMatrixPoe2Tests.Mods.RollAffix(item, t.Type, random, rarity: t.Rarity, kind: n % 2 == 0 ? Poe2ModTable.Prefix : Poe2ModTable.Suffix) is { } mod)
                 item = item with { Mods = [.. item.Mods, mod] };
+        return item;
+    }
+
+    static SavedItem Saved(Target t, uint inventory, int seed)
+    {
+        // An item without modifiers of the test's own follows from these alone: it is rolled once for all states and currencies it is tried in.
+        var item = t.Mods is null ? Rolled.GetOrAdd((t.Type.Hash, t.Rarity, t.Affixes, t.Level, seed), _ => Roll(t, seed)) : Roll(t, seed);
         IReadOnlyList<SavedMod> Of(ModSection s) => [.. item.Mods.Where(m => m.Section == s).Select(m => new SavedMod(m.Hash, [.. m.Values], m.Flags))];
         return new(inventory, 0, 0, t.Type.Hash, 1, ItemLevel: (byte)t.Level, Rarity: (byte)t.Rarity, Mods: Of(ModSection.Explicit), Implicits: Of(ModSection.Implicit),
             Unidentified: t.Unidentified, Craft: new(t.Quality, t.Corrupted, (byte)t.Fractured, t.Mirrored,
@@ -94,12 +103,11 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
     // One use of the currency on the target, two of it in the stack, with what else must hold for every use.
     static Result Use(string currency, Target target, int seed = 1, params string[] omens)
     {
-        var random = new Random(seed);
         uint inventory = target.Worn ? Wears(target.Type) : Main;
         var saves = new List<IReadOnlyList<SavedItem>>();
         var log = new List<string>();
         var orb = Types[currency];
-        var session = Enter([Saved(target, inventory, random), new(Main, 11, 4, orb.Hash, 2),
+        var session = Enter([Saved(target, inventory, seed), new(Main, 11, 4, orb.Hash, 2),
             .. omens.Select((o, i) => new SavedItem(Main, (byte)(6 + i), 4, Types[C + o].Hash, 1))], seed, saves, log);
         // An omen is not active in a save: its right-click makes it so.
         foreach (var omen in omens)
@@ -226,12 +234,12 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
         return pool.ToDictionary(c => c.Mod.Hash, c => c.Weight / total);
     }
 
-    [RealDataFact]
-    public void Random_modifiers_come_by_their_weights()
+    [RealDataTheory]
+    [InParts(3)]
+    public void Random_modifiers_come_by_their_weights(int part, int parts)
     {
         const int Rolls = 20000;
-        foreach (string klass in new[] { "Body Armour", "Bow", "Ring", "Wand", "Belt", "Jewel", "LifeFlask" })
-            foreach (string tier in new[] { "", "2", "3" })
+        foreach (var (klass, tier) in InPartsAttribute.Of(new[] { "Body Armour", "Bow", "Ring", "Wand", "Belt", "Jewel", "LifeFlask" }.SelectMany(k => new[] { "", "2", "3" }.Select(t => (Class: k, Tier: t))), part, parts))
             {
                 var type = Base(klass);
                 string orb = Poe2Currency.OrbOfTransmutation + tier;
@@ -440,13 +448,14 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
 
     static List<ItemMod> Added(Result r) => [.. r.After!.Mods.Where(m => m.Section == ModSection.Explicit && !r.Before!.Mods.Any(b => b.Section == m.Section && b.Hash == m.Hash))];
 
-    [RealDataFact]
-    public void Every_essence_gives_its_modifier_on_each_of_its_classes()
+    [RealDataTheory]
+    [InParts(18)]
+    public void Every_essence_gives_its_modifier_on_each_of_its_classes(int part, int parts)
     {
         var failures = new List<string>();
         var works = new HashSet<string>();
         int cases = 0;
-        foreach (var essence in Data.Essences.Where(e => Types.ContainsKey(e.Id)))
+        foreach (var essence in InPartsAttribute.Of(Data.Essences.Where(e => Types.ContainsKey(e.Id)), part, parts))
             foreach (var row in essence.Mods)
                 foreach (string klass in row.Classes.Where(k => Types.Values.Any(t => t.ClassName == k && Item.CanSerialize(t.Components) && !Poe2Items.IsBejewelled(t) && t.Components.Contains("Mods"))))
                 {
@@ -471,6 +480,7 @@ public sealed class CurrencyMatrixPoe2Tests : IDisposable
                 }
         output.WriteLine($"{works.Count} of {Data.Essences.Count(e => Types.ContainsKey(e.Id))} essences and alloys work, {cases} classes");
         foreach (string f in failures) output.WriteLine(f);
+        Assert.True(cases > 0);
         // A special effect without a modifier: the Essence of Delirium's notable (Agents/docs/poe2-currency.md, open).
         Assert.DoesNotContain(failures, f => !f.Contains("Allocates a random Notable"));
     }

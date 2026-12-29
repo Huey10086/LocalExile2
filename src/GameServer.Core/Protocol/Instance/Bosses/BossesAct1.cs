@@ -34,7 +34,9 @@ public static partial class Act1BossScripts
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
         // No arena: in the real game he chased a player across the bridge without his fight starting again (seen 2026-12-28).
         // GTSwollenMillerZombieSummon raises ten a use (GeometryTrigger 492: ten waves of one point).
-        Adds = [(MillerDrowned, 10)],
+        // Two calls of ten (recorded: ten each, four of four); with ten the first took all in open ground and the second never came. Of the other kinds as many as
+        // a recorded first and second call can take together; the unarmed ones stand in for a kind the data has not.
+        Adds = [(MillerDrowned, 20), .. MillerDrownedReserve],
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1.0)
@@ -367,7 +369,7 @@ public static partial class Act1BossScripts
                 {
                     if (!b.MonsterAlive(k)) continue;
                     var c = b.MonsterCell(k, t);
-                    if (Dist(c, player) <= bandCells + InstanceSessionPoe2.AreaSlack) return b.HitCircle(c, bandCells, damage, t);
+                    if (Dist(c, player) <= bandCells + InstanceSessionPoe2.AreaToPlayer) return b.HitCircle(c, bandCells, damage, t);
                 }
                 return [];
             });
@@ -453,9 +455,14 @@ public static partial class Act1BossScripts
     /// <summary>Beira's ice spikes in their three stages: the sign on the ground, the spike, its withering (env <c>Game_POE2_SPIKE_STAGES=0</c>: the spike at once,
     /// and no sign). The type (IceSpike.ot) shows the sign from the start of offering_start_01 to its contact and has a timer "thrust". Recorded on the official
     /// server (23 spikes): each is there for 5.1 s; the film has it come out of the ground 2.2 to 2.4 s after its sign and shrink in the last second. So the timer
-    /// holds the clip for 2 s (ours, from those two), then come its 2 s and offering_end_01's 1 s. How the official server tells the client to go on is
-    /// not known: ours makes the object anew for each stage.</summary>
+    /// holds the clip for 2 s (ours, from those two), then come its 2 s and offering_end_01's 1 s. How the official server tells the client to go on was
+    /// not recorded: <see cref="SpikeOneObject"/>.</summary>
     public static bool SpikeStages { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPIKE_STAGES") != "0";
+
+    /// <summary>A spike is one object from its sign to its end (env <c>Game_POE2_SPIKE_ONE_OBJECT=0</c>: a new one for each stage). Recorded: 23 were there as one object for
+    /// 5.0 to 5.3 s (27 Dec), and 18 were made with offering_start_01 standing still (row 3, speed 0) and got no message in their first 0.6 to 1.4 s, when her death took
+    /// them (28 Dec). Inferred: the clip then gets its speed, for its own contact, 0.2 s in, takes the sign away (IceSpike.ot); and it is told offering_end_01.</summary>
+    public static bool SpikeOneObject { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPIKE_ONE_OBJECT") != "0";
     public const double SpikeSignSeconds = 2.0, SpikeEndSeconds = 1.0;
     const int SpikeStartClip = 3, SpikeEndClip = 1;   // rig.ast: impale_01, offering_end_01, offering_idle_01, offering_start_01
 
@@ -481,6 +488,14 @@ public static partial class Act1BossScripts
             SharedTimers = o.SharedTimers,
         };
         if (o.Type != IceSpikeType || !SpikeStages) return [b.CreateObject(o.Type, obj.Blob(), now, length)];
+        if (SpikeOneObject)
+        {
+            var made = b.CreateOwnObject(o.Type, (obj with { Clip = (SpikeStartClip, 0, 0) }).Blob(), now, SpikeSignSeconds + length + SpikeEndSeconds);
+            uint id = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(made.AsSpan(2));
+            b.Schedule(now + SpikeSignSeconds, _ => b.MonsterAlive(b.Index) ? [ChestObjectPoe2.ClipSpeed(id, 1)] : []);
+            b.Schedule(now + SpikeSignSeconds + length, _ => b.MonsterAlive(b.Index) ? [ChestObjectPoe2.PlayClip(id, SpikeEndClip)] : []);
+            return [made];
+        }
         b.Schedule(now + SpikeSignSeconds, t => b.MonsterAlive(b.Index) ? [b.CreateOwnObject(o.Type, obj.Blob(), t, length)] : []);
         b.Schedule(now + SpikeSignSeconds + length, t => b.MonsterAlive(b.Index) ? [b.CreateOwnObject(o.Type, (obj with { Clip = (SpikeEndClip, 0, 1) }).Blob(), t, SpikeEndSeconds)] : []);
         return [b.CreateOwnObject(o.Type, (obj with { Clip = (SpikeStartClip, 0, 0) }).Blob(), now, SpikeSignSeconds)];
@@ -529,7 +544,7 @@ public static partial class Act1BossScripts
     /// </summary>
     public static IEnumerable<byte[]>? TriggeredParts(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
         (int Min, int Max)? damage, string? variety = null,
-        Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? onSummoned = null, string? explosion = null, bool again = false)
+        Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? onSummoned = null, string? explosion = null, bool again = false, Func<string?>? kinds = null)
     {
         if (b.SkillData(effect)?.Trigger is not { Supported: true, HasPart: true } trigger
             || b.SkillData(trigger.Effect) is not { } part)
@@ -543,7 +558,7 @@ public static partial class Act1BossScripts
         else if (part.Active.StartsWith("summon", StringComparison.Ordinal))
         {
             if (variety is null) return null;
-            use = (point, t) => b.Summon(RustKingSoldierOf(b, variety), 1, NearestWalkable(b, point), 0, t,
+            use = (point, t) => b.Summon(kinds?.Invoke() is { } kind && b.DormantCount(kind) > 0 ? kind : RustKingSoldierOf(b, variety), 1, NearestWalkable(b, point), 0, t,
                 onSummoned is null ? null : (k, wt) => onSummoned(b, cast, k, wt), again, part);
         }
         else
@@ -657,7 +672,7 @@ public static partial class Act1BossScripts
             bool summon = m.Shape == BossShape.Summon;
             (int Min, int Max)? damage = spell is { } e ? SpellDamage(b, e) : deals?.Invoke(b);
             (int Min, int Max)? hit = summon ? null : damage ?? cast.Damage;
-            if (TriggeredParts(b, cast, effect, radiusCells, hit, m.Variety, m.OnSummoned, explosion, again: m.WholeGroup) is { } sent) return sent;
+            if (TriggeredParts(b, cast, effect, radiusCells, hit, m.Variety, m.OnSummoned, explosion, again: m.WholeGroup, kinds: cast.Move.Kinds?.Invoke(b)) is { } sent) return sent;
             if (summon && m.Variety is { } v)
                 return b.Summon(v, m.Count, cast.At, 8, cast.Start, m.OnSummoned is { } woken ? (k, t) => woken(b, cast, k, t) : null, m.WholeGroup, b.SkillData(effect));
             return m.Use is { } own ? own(b, cast) : SpellHits(b, cast, m, damage ?? cast.Damage);
@@ -879,7 +894,7 @@ public static partial class Act1BossScripts
     public const string RottenDruid = "Metadata/Monsters/BeehiveBehemoth/FungusBehemoth";
     public const string RottenVine = "Metadata/Monsters/BeehiveBehemoth/FungusBehemothVine";
 
-    public static BossScriptPoe2 RottenDruidScript => new()
+    internal static BossScriptPoe2 RottenDruidByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
@@ -909,7 +924,7 @@ public static partial class Act1BossScripts
     public const string LachlannWife = "Metadata/Monsters/BitterGuy/BitterGuyWifeChasingDaemon";
     public const string LachlannSurge = "Metadata/Monsters/BitterGuy/BitterGuyWifeSurge";
 
-    public static BossScriptPoe2 LachlannScript => new()
+    internal static BossScriptPoe2 LachlannByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
@@ -942,7 +957,7 @@ public static partial class Act1BossScripts
     public const string DravenApparition = "Metadata/Monsters/HusbandMonster/HusbandMonsterApparition";
     public const string AsiniaApparition = "Metadata/Monsters/WifeMonster/WifeMonsterApparition_";
 
-    public static BossScriptPoe2 DravenScript => new()
+    internal static BossScriptPoe2 DravenByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
@@ -982,7 +997,7 @@ public static partial class Act1BossScripts
     public const string Asinia = "Metadata/Monsters/WifeMonster/WifeMonster";
     public const string BoneWall = "Metadata/Monsters/WifeMonster/WifeMonsterBoneWall";
 
-    public static BossScriptPoe2 AsiniaScript => new()
+    internal static BossScriptPoe2 AsiniaByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
@@ -1005,11 +1020,13 @@ public static partial class Act1BossScripts
     public const double CageSeconds = 10;
 
     /// <summary>A piece of a bone cage: it blocks the way in the client (its .ot: Positioned blocking), can be broken, and does nothing itself.</summary>
-    internal static IEnumerable<byte[]> StandWall(BossContextPoe2 b, BossMoveCastPoe2 cast, int k, double now)
+    internal static IEnumerable<byte[]> StandWall(BossContextPoe2 b, BossMoveCastPoe2 cast, int k, double now) => StandWall(b, cast, k, now, CageSeconds);
+
+    static IEnumerable<byte[]> StandWall(BossContextPoe2 b, BossMoveCastPoe2 cast, int k, double now, double stands)
     {
         double rise = b.KeySeconds(k, "Emerge") ?? InstanceSessionPoe2.BasicActionSeconds;
-        b.MonsterBusy(k, now + CageSeconds + 1);
-        b.Schedule(now + CageSeconds, t => b.KeepBack(k, t));
+        b.MonsterBusy(k, now + stands + 1);
+        b.Schedule(now + stands, t => b.KeepBack(k, t));
         return b.BasicAction(k, "Emerge", now, rise);
     }
 
@@ -1120,6 +1137,62 @@ public static partial class Act1BossScripts
         ],
         KillFlags = ["EinharCrowbellSlain"],
     };
+
+    /// <summary>The Crowbell where the level has his three arenas (InstanceSessionPoe2.CrowbellCourse.cs changes his phases, not these thresholds). Each
+    /// weight is how often he used the attack in the 49 of two fights recorded on the official server (28 Dec, 1.0.1), each distance the farthest it began
+    /// from; the parts and their times are his clips' events, which part is which event is recorded. He never leapt or charged there, though she
+    /// stood up to 60 cells off, and brought SlamWave only in his rage. The cooldowns are the data's; no use in the recording came sooner.</summary>
+    public static BossScriptPoe2 CrowbellArenaScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = InstanceSessionPoe2.CrowbellRisesCells, StartStates = [("hiddenz", 1)] },
+        WalksToMoves = true, ByOrder = true,
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("CrowbellMeleeSlash", weight: 6),
+                    BossMovePoe2.Melee("CrowbellMeleeSwipe", weight: 4),
+                    BossMovePoe2.Melee("CrowbellMeleeCombo", weight: 2),
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAA", radiusCells: 25, delaySeconds: 0.803, weight: 4, cooldown: 7.5, maxCells: 26)
+                        .Striking(false, Part("CrowbellDoubleSlamTriggerGA1", "geotrigger1"), Part("CrowbellDoubleSlamTriggerGA2", "geotrigger2")),
+                ],
+            },
+            new BossPhasePoe2("rage", EnterBelow: 0.85)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("CrowbellMeleeSwipeEnraged", weight: 7),
+                    BossMovePoe2.Melee("CrowbellMeleeComboEnraged", weight: 4),
+                    BossMovePoe2.Melee("CrowbellMeleeSlashEnraged", weight: 3),
+                    BossMovePoe2.Circle("CrowbellSlamWaveEAA", radiusCells: 25, delaySeconds: 1.009, weight: 3, cooldown: 7.5, maxCells: 32)
+                        .Striking(false, Part("CrowbellLeapSlamTriggerGA", "geotrigger")),
+                    // Five blows, each with both parts.
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 15, delaySeconds: 1.734, weight: 2, cooldown: 15, maxCells: 39)
+                        .Striking(false,
+                            Part("CrowbellDoubleSlamTriggerGA2", "geotrigger1"), Part("CrowbellSlamWave", "geotrigger1"),
+                            Part("CrowbellDoubleSlamTriggerGA2", "geotrigger2"), Part("CrowbellSlamWave", "geotrigger2")),
+                ],
+            },
+            new BossPhasePoe2("bell", EnterBelow: 0.45)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("CrowbellMeleeBellSwipe", weight: 3),
+                    BossMovePoe2.Melee("CrowbellMeleeBellCombo", weight: 4)
+                        .Striking(true, Part("CrowbellBellSlamTriggerGA1", "geotrigger"), Part("CrowbellBellSlamTriggerGA2", "geotrigger")),
+                    // The bell's one blow, 23.5 cells before him.
+                    BossMovePoe2.Circle("CrowbellBellSlamEAA", radiusCells: 19, delaySeconds: 0.9, weight: 5, maxCells: 29)
+                        .Striking(false, Part("CrowbellBellSlamTriggerGA1", "geotrigger"), Part("CrowbellBellSlamTriggerGA2", "geotrigger")),
+                    BossMovePoe2.Circle("CrowbellBellWhirlEAA", radiusCells: 16, delaySeconds: 1.602, weight: 2, cooldown: 14, at: BossAim.Self).Tune(hits: 2, every: 0.999),
+                ],
+            },
+        ],
+        KillFlags = ["EinharCrowbellSlain"],
+    };
+
+    private static BossPartPoe2 Part(string effect, string at) => new(effect, at) { Drawn = true };
 
     // ---- The King in the Mists (G1_12 Freythorn, level 11): phase 2 at 25 % (maxroll) as the treant. ----
     public const string KingInTheMists = "Metadata/Monsters/VoodooKing/VoodooKingBoss2";
@@ -1236,7 +1309,12 @@ public static partial class Act1BossScripts
     public const string ExecutionerMinionAxe = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryAxeShieldExecutionerMinion";
     public const string ExecutionerMinionCrossbow = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryCrossbowExecutionerMinion";
 
-    public static BossScriptPoe2 ExecutionerScript => new()
+    public const string ExecutionerMinionAxes = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryAxeAxeExecutionerMinion";
+
+    /// <summary>As recorded on the official server (BossesAct1.Executioner.cs), or the script from the guides.</summary>
+    public static BossScriptPoe2 ExecutionerScript => ExecutionerRecordedPoe2.Enabled ? ExecutionerRecorded : ExecutionerByGuides;
+
+    internal static BossScriptPoe2 ExecutionerByGuides => new()
     {
         // BossBase.ot, Life on_death: with these at 1 the client deletes the arena's hide_teleports sector, and the gate to the Manor
         // shows. Sent unset (0) it did not, on two kills; set, the gate had its name and was clicked (live 2026-12-29).
@@ -1521,10 +1599,10 @@ public static partial class Act1BossScripts
 
     // ---- Monster spell damage (B3's formula, bosses/B3-late.md) -------------------------------------------------------
 
-    /// <summary>The level base of a monster spell per point of its float stats: (3.885209 + 0.3885 (L − 1)) × 1.0175^(L − 1),
-    /// for the skills whose DamageIncrementalEffectiveness is 0.0175 (every Act 1 boss spell here). B3 matched poe2db
+    /// <summary>The level base of a monster spell per point of its float stats: 3.885209 × (1 + 0.1 (L − 1)) × 1.0175^(L − 1),
+    /// for the skills whose DamageIncrementalEffectiveness is 0.0175 and IncrementalEffectiveness 0.1 (every Act 1 boss spell here). B3 matched poe2db
     /// within 0.6 % (Yama L47, the Arbiter of Ash L68 / L74). No DamageMultiplier.</summary>
-    public static double SpellBase(int level) => (3.885209 + 0.3885 * (level - 1)) * Math.Pow(1.0175, level - 1);
+    public static double SpellBase(int level) => Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", 1, 0.0175), level);
 
     /// <summary>A spell's hit at the boss's level: the float stats (0.8 / 1.2 of the summed types for all of these) ×
     /// BaseEffectiveness × <see cref="SpellBase"/> × <paramref name="more"/> (an active_skill_damage_+%_final), then the
@@ -1631,6 +1709,7 @@ public static partial class Act1BossScripts
         [Executioner] = ["ChangeToStance1", "ChangeToStance2", "ChangeToStance3"],
         // InfectedMercenary.ot (1, 2) and InfectedMercenaryOneHandExecutionerMinion.ot.
         [ExecutionerMinionAxe] = ["ChangeToStance1", "ChangeToStance2", "ChangeToStance3", "ChangeToStance4", "ChangeToStance5", "Emerge", "Emerge2"],
+        [ExecutionerMinionAxes] = ["ChangeToStance1", "ChangeToStance2", "ChangeToStance3", "ChangeToStance4", "ChangeToStance5", "Emerge", "Emerge2"],
         [Candlemass] = ["ChangeToStance3"],
         [PutridWolf] = ["Emerge"],
     };
@@ -1650,8 +1729,8 @@ public static partial class Act1BossScripts
         ([Draven, "Metadata/Monsters/HusbandMonster/HusbandMonsterCampaignSTANDALONE"], DravenScript),
         ([Asinia, "Metadata/Monsters/WifeMonster/WifeMonsterCampaignSTANDALONE"], AsiniaScript),
         ([Crowbell], CrowbellScript),
-        ([KingInTheMists], KingInTheMistsScript),
-        ([KingInTheMistsTreant], KingInTheMistsTreantScript),
+        ([KingInTheMists], KingRecordedPoe2.Enabled ? KingRecorded : KingInTheMistsScript),
+        ([KingInTheMistsTreant], KingRecordedPoe2.Enabled ? KingTreantRecorded : KingInTheMistsTreantScript),
         ([Executioner, "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutionerCampaignSTANDALONE"], ExecutionerScript),
         ([Candlemass], CandlemassScript),
         ([Geonor], GeonorScript),

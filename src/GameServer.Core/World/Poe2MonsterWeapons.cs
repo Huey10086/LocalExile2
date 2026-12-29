@@ -114,23 +114,11 @@ public sealed class Poe2MonsterWeapons
     {
         byte main = e.MainClass is int m ? (byte)(m + 1) : InstanceSkillsPoe2.UnarmedType;
         byte off = e.OffClass is int o ? (byte)(o + 1) : InstanceSkillsPoe2.NoWeaponType;
-        if (!Poe2Build.Is100 && (main == CrossbowType || off is BowType or CrossbowType)) return null;
         ushort? first = e.Weapon1 is { Length: > 0 } w1 ? w1[(int)((uint)pick1 % (uint)w1.Length)] : null;
         ushort? second = e.Weapon2 is { Length: > 0 } w2 ? w2[(int)((uint)pick2 % (uint)w2.Length)] : null;
         var items = new List<HeldItem>();
-        if (main == BowType && !Poe2Build.Is100)
-        {
-            if (first is ushort arrow && second is ushort bow)
-            {
-                items.Add(new(MainSlot, BowType, arrow, NoStance, bow));
-                items.Add(new(OffSlot, off, bow, NoStance, 0));
-            }
-        }
-        else
-        {
-            if (first is ushort held) items.Add(new(MainSlot, main, held, StanceOf(main), 0));
-            if (second is ushort other) items.Add(new(OffSlot, off, other, StanceOf(off), 0));
-        }
+        if (first is ushort held) items.Add(new(MainSlot, main, held, StanceOf(main), 0));
+        if (second is ushort other) items.Add(new(OffSlot, off, other, StanceOf(off), 0));
         if (e.Back is ushort back) items.Add(new(BackSlot, InstanceSkillsPoe2.NoWeaponType, back, StanceOf(InstanceSkillsPoe2.NoWeaponType), 0));
         if (e.Helmet is ushort helmet) items.Add(new(HelmetSlot, InstanceSkillsPoe2.NoWeaponType, helmet, StanceOf(InstanceSkillsPoe2.NoWeaponType), 0));
         return new MonsterHeld(items, e.MainWieldable);

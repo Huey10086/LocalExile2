@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
 
     private const string SoleraisSunObject = "Metadata/Monsters/Anomalies/SoleraisSpiteOrb";
 
-    private sealed class SolarSun(string burns, double perSecond, double seconds, double radius, double until, MonsterWalk walk)
+    internal sealed class SolarSun(string burns, double perSecond, double seconds, double radius, double until, MonsterWalk walk)
     {
         public string Burns => burns;
         public double PerSecond => perSecond;
@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
         public HashSet<int> Had { get; } = [];
     }
 
-    private readonly List<SolarSun> _suns = [];
+    internal readonly List<SolarSun> _suns = [];
 
     /// <summary>Where Solerai's Suns are now.</summary>
     public IReadOnlyList<(int X, int Y)> SoleraisSuns { get { lock (_lock) return [.. _suns.Select(s => s.Walk.Cell(observationTime))]; } }
@@ -86,9 +86,9 @@ public sealed partial class InstanceSessionPoe2
     // ---- Trickster's Shard ----
 
     // `Lands`: the spell's work, from the mimic to the place it was aimed at.
-    private sealed record Mimic(uint Skill, double Until, Func<double, IEnumerable<byte[]>> Lands);
+    internal sealed record Mimic(uint Skill, double Until, Func<double, IEnumerable<byte[]>> Lands);
 
-    private readonly List<Mimic> _fractured = [];
+    internal readonly List<Mimic> _fractured = [];
 
     /// <summary>The Fractured Mimics that stand.</summary>
     public int FracturedMimics(double now) { lock (_lock) return _fractured.Count(x => now < x.Until); }

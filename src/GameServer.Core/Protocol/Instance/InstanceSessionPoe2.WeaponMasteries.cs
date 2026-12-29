@@ -161,8 +161,8 @@ public sealed partial class InstanceSessionPoe2
 
     // Blood of the Arena (Pit Fighter): what the skill grants are the player's own stats while it is on.
     private IEnumerable<byte[]> BloodOfTheArenaTick(double now) => StatsWhileOn(ArenaEffect) is { } stats
-        ? GiveSpiritStats(ArenaEffect, now, (HitBloodLoss, Poe2Build.Stat(0x64d2), stats.GetValueOrDefault("skill_grants_" + HitBloodLoss)),
-            (ConsumedBloodLeech, Poe2Build.Stat(0x7314), stats.GetValueOrDefault("skill_grants_" + ConsumedBloodLeech)), (KilledBloodLeech, Poe2Build.Stat(0x7315), stats.GetValueOrDefault("skill_grants_" + KilledBloodLeech)))
+        ? GiveSpiritStats(ArenaEffect, now, (HitBloodLoss, 0x64d6u, stats.GetValueOrDefault("skill_grants_" + HitBloodLoss)),
+            (ConsumedBloodLeech, 0x7319u, stats.GetValueOrDefault("skill_grants_" + ConsumedBloodLeech)), (KilledBloodLeech, 0x731au, stats.GetValueOrDefault("skill_grants_" + KilledBloodLeech)))
         : GiveSpiritStats(ArenaEffect, now);
 
     /// <summary>A skill of the player's consumes so much (percent) of a target's Blood Loss: what it took, with "Leech Life equal to {0}% of

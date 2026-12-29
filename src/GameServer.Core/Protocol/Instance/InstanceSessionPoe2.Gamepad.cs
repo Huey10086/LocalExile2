@@ -42,10 +42,10 @@ public sealed partial class InstanceSessionPoe2
         byte before = PlayerInputPoe2.Mode(_clientDevice), mode = PlayerInputPoe2.Mode(device);
         _clientDevice = device;
         if (_wasdNamed && mode != before) _modeToAnswer = true;   // the stance goes and comes with it (InstanceSessionPoe2.WasdAim.cs)
-        return InWorld && mode != before && Poe2Build.Is101 ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
+        return InWorld && mode != before ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
     }
 
-    private bool _gamepad => Poe2Build.Is101 && PlayerInputPoe2.Mode(_clientDevice) != 0;
+    private bool _gamepad => PlayerInputPoe2.Mode(_clientDevice) != 0;
 
     // Whether the player rolls and sprints by a direction held, the keys' or the stick's: the client turns the roll to it and has a
     // sprint of its own (InstanceSessionPoe2.Dodge.cs, .WasdSprint.cs).
@@ -73,7 +73,7 @@ public sealed partial class InstanceSessionPoe2
     // there 2026-12-28). It goes the same way, only farther: a strike hits by its direction. A slam or a gem's area lands at its place.
     private (int X, int Y) GamepadSwingAim(uint skillId, AttackPoe2 attack, (int X, int Y) aim)
     {
-        if (!_gamepadUse || !Poe2Build.Is101 || attack.Projectile) return aim;
+        if (!_gamepadUse || attack.Projectile) return aim;
         if (GemAttackOf(skillId) is { } g ? AttacksPoe2.ShapeOf(g.Gem, g.Combat) != AttackShapePoe2.Strike : GemCombat(skillId) is not null) return aim;
         (double X, double Y) way = aim != (0, 0) ? aim : _walkedSince ?? _actionFacing;
         double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
@@ -81,10 +81,10 @@ public sealed partial class InstanceSessionPoe2
         return ((int)Math.Round(way.X / length * GamepadSwingCells), (int)Math.Round(way.Y / length * GamepadSwingCells));
     }
 
-    private static ushort StandsFlag => Poe2Build.Is101 ? InstanceSkillsPoe2.StandFlag : InstanceSkillsPoe2.InPlaceFlag;
+    private static ushort StandsFlag => InstanceSkillsPoe2.StandFlag;
 
     // Whether the player attacks from where it stands, as with WASD: nothing walks it into reach.
-    private bool AttacksWhereItStands => _wasd || _gamepadUse && Poe2Build.Is101;
+    private bool AttacksWhereItStands => _wasd || _gamepadUse;
 
     /// <summary>C→S 0x5d (wire 0x68, built at 0x140338ce4): u8 route, u8 the button to interact with (0-23). The client
     /// waits for the answer <see cref="SetInteractButtonId"/>.</summary>
@@ -122,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
     // A keyboard edit on an older profile must preserve any controller bindings in the save.
     private static readonly uint[] SavedPadActionIds =
         [.. Enumerable.Range(2, (int)PadAction.Last - 1).Where(a => a != (int)PadAction.Interact).Select(a => PadActionId((PadAction)a))];
-    private static readonly uint[] PadActionIds = Poe2Build.Is101 ? SavedPadActionIds : [];
+    private static readonly uint[] PadActionIds = SavedPadActionIds;
 
     // Saved like the other slots (slot << 24 | 24 bits): an action under a code of its own, the interact button in a slot
     // the bar does not have.
@@ -130,6 +130,8 @@ public sealed partial class InstanceSessionPoe2
     private const byte SavedInteractSlot = 0x3f;
     // The targeting options likewise.
     private const byte SavedTargetingSlot = 0x3e;
+    // The forms of the weapon sets' talismans likewise: two bits for each set (.Forms.cs).
+    private const byte SavedTalismanForms = 0x3d;
     // Bit n of a skill's own flags, under 0x40 + n: the skill.
     private const byte SavedSkillFlag = 0x40;
 
@@ -158,6 +160,7 @@ public sealed partial class InstanceSessionPoe2
     private void SaveSkillBar() => _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | SavedSkill(s.Value)))
         .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : [])
         .Concat(_gamepadTargeting != 0 ? [SavedTargetingSlot << 24 | _gamepadTargeting] : [])
+        .Concat(!_talismanForms.SequenceEqual(FirstTalismanForms) ? [SavedTalismanForms << 24 | _talismanForms[0] | _talismanForms[1] << 2 | _talismanForms[2] << 4] : [])
         .Concat(_skillFlags.SelectMany(s => Enumerable.Range(0, 8).Where(bit => (s.Value >> bit & 1) != 0)
             .Select(bit => (int)((uint)(SavedSkillFlag + bit) << 24 | SavedSkill(s.Key))))).Order()]);
 
@@ -166,7 +169,7 @@ public sealed partial class InstanceSessionPoe2
     // Ours: a character without a saved bar gets its attack, first gem skill, dodge roll and flasks on buttons.
     private void DefaultSkillBar()
     {
-        if (!Poe2Build.Is101 || _interactButton is not null) return;
+        if (_interactButton is not null) return;
         _interactButton = (byte)PadButton.A;
         if (_slots.Keys.Any(slot => slot >= FirstPadSlot)) return;
         var skills = (_player.Skills ?? []).Select(s => s.Id).ToHashSet();
@@ -195,8 +198,8 @@ public sealed partial class InstanceSessionPoe2
     {
         DefaultSkillBar();
         yield return FullSkillList(SkillIds);
-        if (Poe2Build.Is101 && _interactButton is { } button) yield return SetInteractButton(button);
-        if (Poe2Build.Is101 && _gamepadTargeting != 0) yield return GamepadTargeting(_gamepadTargeting);
+        if (_interactButton is { } button) yield return SetInteractButton(button);
+        if (_gamepadTargeting != 0) yield return GamepadTargeting(_gamepadTargeting);
     }
 
     public static byte[] SetInteractButton(byte button) =>

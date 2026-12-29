@@ -50,6 +50,20 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <see cref="BlockageMessage"/>: the type's own key does not switch it on. The server's walk map has to close the same cells.</summary>
     public bool Blocking { get; init; }
 
+    /// <summary>S→C 0x1d2 (wire 0x1e5; 1.0.1: reader <c>0x142481f30</c>, handler <c>0x1421e0f03</c>), the Animated component of an object the client has: after the
+    /// object header a u8. 0 plays a clip at once and 1 puts it in the queue behind the running one (u32 its place in the rig.ast, f32 speed); 2 sets the running
+    /// clip's progress and 3 its speed (f32 alone). Recorded on the official server (28 Dec): 0 and 1, on flower pods and server effects.</summary>
+    public const ushort ClipId = 0x1d2;
+
+    public static byte[] PlayClip(uint objectId, int row, float speed = 1, bool queued = false) =>
+        new LoginWriter().U16(ClipId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(queued ? 1 : 0)).U32((uint)row).U32(BitConverter.SingleToUInt32Bits(speed)).ToArray();
+
+    public static byte[] ClipProgress(uint objectId, float progress) =>
+        new LoginWriter().U16(ClipId).U32(objectId).U32(0).U8(0).U16(0).U8(2).U32(BitConverter.SingleToUInt32Bits(progress)).ToArray();
+
+    public static byte[] ClipSpeed(uint objectId, float speed) =>
+        new LoginWriter().U16(ClipId).U32(objectId).U32(0).U8(0).U16(0).U8(3).U32(BitConverter.SingleToUInt32Bits(speed)).ToArray();
+
     /// <summary>S→C 0x1f1 (wire 0x206; build 27491293: reader <c>0x1424706e0</c>, handler <c>0x14251f7d8</c>): the TriggerableBlockage of an
     /// object the client has goes on or off. After the object header a u8; when it is on, a u8 count and as many u8: the sections of
     /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). The same in build 27643583 (reader

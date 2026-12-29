@@ -72,7 +72,7 @@ public static class Poe2SkillObjects100
             ["Positioned", "Animated", "Pathfinding", "Stats", "Buffs", "Life", "BaseEvents", "Actor"], [], 0),
         ["Metadata/MiscellaneousObjects/FrostWall/OrbOfIce"] = new(["FrozenLocusPlayer"],
             ["Positioned", "Animated", "Pathfinding", "Stats", "Buffs", "Life", "BaseEvents", "Actor"], [], 0),
-        ["Metadata/MiscellaneousObjects/FrostWall/ShieldBarricade"] = new(["ShieldWallPlayer"],
+        ["Metadata/MiscellaneousObjects/FrostWall/ShieldBarricade"] = new(["ShieldWallPlayer", "ShieldWallSquire"],
             ["Positioned", "Animated", "Pathfinding", "Stats", "Buffs", "Life", "BaseEvents", "Actor", "StateMachine"], [("triggered", 0)], 0),
         ["Metadata/MiscellaneousObjects/LightningRod"] = new(["LightningRodPlayer", "ShockchainArrowPlayer"],
             ["Positioned", "Animated", "Pathfinding", "Stats", "Buffs", "Life", "Actor", "LimitedLifespan"], [], 0),
@@ -104,6 +104,8 @@ public static class Poe2SkillObjects100
             ["Positioned", "Stats", "Buffs", "Life", "Animated", "BaseEvents", "StateMachine"], [("stage", 0)], 0),
         ["Metadata/Monsters/Anomalies/SoleraisSpiteOrb"] = new(["SoleraisSpiteOrbPlayer"],
             ["Positioned", "Stats", "Buffs", "Life", "Animated", "Pathfinding", "Actor"], [], 0),
+        ["Metadata/Monsters/CurseZones/CurseZoneBase"] = new(["CurseOfRepulsionPlayer", "DespairPlayer", "DominatePlayer", "ElementalWeaknessPlayer", "EnfeeblePlayer", "InevitableAgonyPlayer", "TemporalChainsPlayer", "VulnerabilityPlayer"],
+            ["Positioned", "Animated", "BaseEvents", "Stats", "Buffs", "Life", "LimitedLifespan"], [], 0),
     };
 
     /// <summary>Types with no_serialise or client_only: the client makes them, they must not be sent.</summary>
@@ -132,5 +134,19 @@ public static class Poe2SkillObjects100
         "Metadata/MiscellaneousObjects/spearstorm/Spearstorm",
         "Metadata/Monsters/Anomalies/SolarOrb",
         "Metadata/Skills/throw_trap/BaseTrap",
+    };
+
+    /// <summary>The model of each curse's area (by GrantedEffects Id) and the radius in world units it is drawn for
+    /// (SkillArtVariations' ..._curse_zone, MiscAnimated).</summary>
+    public static readonly IReadOnlyDictionary<string, (string Model, int Radius)> CurseZones = new Dictionary<string, (string, int)>
+    {
+        ["CurseOfRepulsionPlayer"] = ("Metadata/Effects/Spells/supports/RunicSupports/MarkofRepulsion/AOE_Doom.ao", 300),
+        ["DespairPlayer"] = ("Metadata/Effects/Spells/curses_02/area/despair_aoe_doom.ao", 300),
+        ["DominatePlayer"] = ("Metadata/Effects/Spells/ascendancy_classes/bloodmage/dominate/Dominate_aoe_doom.ao", 300),
+        ["ElementalWeaknessPlayer"] = ("Metadata/Effects/Spells/curses_02/area/elemental_weakness_aoe_doom.ao", 300),
+        ["EnfeeblePlayer"] = ("Metadata/Effects/Spells/curses_02/area/enfeeble_aoe_doom.ao", 300),
+        ["InevitableAgonyPlayer"] = ("Metadata/Effects/Spells/ascendancy_classes/chronomancer/time_curse/time_curse_aoe.ao", 300),
+        ["TemporalChainsPlayer"] = ("Metadata/Effects/Spells/curses_02/area/temporal_chains_aoe_doom.ao", 300),
+        ["VulnerabilityPlayer"] = ("Metadata/Effects/Spells/curses_02/area/vulnerability_aoe_doom.ao", 300),
     };
 }

@@ -35,7 +35,6 @@ public class PlayerInputPoe2Tests
         byte[] mouse = player.Blob(), pad = (player with { InputDevice = Gamepad }).Blob();
         Assert.Equal(mouse.Length, pad.Length);
         var changed = Enumerable.Range(0, pad.Length).Where(i => pad[i] != mouse[i]).ToArray();
-        if (!Poe2Build.Is101) { Assert.Empty(changed); return; }
         // name 4, class 1, experience 4, 12, 8, two empty flag sets 4, then 11 bytes before it.
         Assert.Equal(PlayerObjectPoe2.PlayerOffset + 44, Assert.Single(changed));
         Assert.Equal((0, Gamepad), (mouse[changed[0]], pad[changed[0]]));
@@ -47,8 +46,7 @@ public class PlayerInputPoe2Tests
         static byte[] Create(byte device) => Created(Session(device).EnterWorld());
         Assert.Equal(Create(Mouse), Create(0));
         Assert.Equal(Create(Mouse), Create(Wasd));
-        if (Poe2Build.Is101) Assert.NotEqual(Create(Mouse), Create(Gamepad));
-        else Assert.Equal(Create(Mouse), Create(Gamepad));
+        Assert.NotEqual(Create(Mouse), Create(Gamepad));
     }
 
     [Fact]
@@ -56,7 +54,6 @@ public class PlayerInputPoe2Tests
     {
         var session = InWorld(Mouse);
         byte[][] Sent(byte device, double now) => [.. session.Handle(Device(device), now)];
-        if (!Poe2Build.Is101) { Assert.Empty(Sent(Gamepad, 1)); return; }
         Assert.Equal([Update(2)], Sent(Gamepad, 1));
         Assert.Empty(Sent(Gamepad, 2));
         Assert.Equal([Update(0)], Sent(Mouse, 3));
@@ -88,7 +85,7 @@ public class PlayerInputPoe2Tests
         var started = Assert.Single(session.Handle(use, 1), m => m[0] == 0x01 && m[1] == 0xc8);
         int flags = started[13] << 8 | started[14];
         // Bit 6 on 1.0.1: bit 0 would take the step out of the swing.
-        Assert.Equal(button == 0xff ? 0x0400 : Poe2Build.Is101 ? 0x0440 : 0x0401, flags);
+        Assert.Equal(button == 0xff ? 0x8400 : 0x8440, flags);
         if (button == 0xff) return;
         for (double t = 1; t < 5; t += 0.1) { session.Tick(t); Assert.Equal((200, 200), session.PlayerCellAt(t)); }
     }

@@ -7,38 +7,34 @@ namespace GameServer.Core.Tests;
 
 public class LoginBuildPoe2Tests
 {
-    const LoginDialect Current = LoginDialect.Poe2V100;
     const LoginDirection Up = LoginDirection.ClientToServer, Down = LoginDirection.ServerToClient;
 
     [Theory]
-    [InlineData(null, "1.0.1")]
-    [InlineData("", "1.0.1")]
-    [InlineData("1.0", "1.0")]
-    [InlineData("1.0.0", "1.0")]
-    [InlineData(" 1.0.1 ", "1.0.1")]
-    [InlineData("0.5.5", "0.5.5")]
-    public void The_frozen_client_build_is_the_default_and_older_ones_are_explicit(string? setting, string expected) =>
-        Assert.Equal(expected, Poe2Build.SelectProfile(setting));
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("1.0.1")]
+    [InlineData(" 1.0.1 ")]
+    public void The_one_supported_build_may_be_named_or_left_out(string? setting) => Assert.Null(Poe2Build.Refusal(setting));
 
-    [Fact]
-    public void Profile_name_matches_the_active_layout() =>
-        Assert.Equal(Poe2Build.Is101 ? "1.0.1" : Poe2Build.Is100 ? "1.0" : "0.5.5", Poe2Build.Profile);
-
-    [Fact]
-    public void Mistyped_build_settings_fail_instead_of_silently_using_a_different_layout() =>
-        Assert.Throws<ArgumentException>(() => Poe2Build.SelectProfile("1.1"));
+    [Theory]
+    [InlineData("1.0")]
+    [InlineData("1.0.0")]
+    [InlineData("0.5.5")]
+    [InlineData("1.1")]
+    public void Every_other_build_is_refused_with_what_to_do(string setting) => Assert.Equal(
+        $"Game_POE2_BUILD={setting}: only client 1.0.1 (Steam build 27643583) is supported. Set it to 1.0.1 or leave it unset.", Poe2Build.Refusal(setting));
 
     // Each prefix must wait for the rest. The adjacent keepalive must remain a separate message.
-    static T Check<T>(LoginDirection direction, T message, byte[] expected, LoginDialect dialect = Current)
+    static T Check<T>(LoginDirection direction, T message, byte[] expected)
         where T : class, ILoginMessage
     {
-        Assert.Equal(expected, LoginMessage.Encode(message, dialect));
+        Assert.Equal(expected, LoginMessage.Encode(message));
         for (int n = 0; n < expected.Length; n++)
         {
-            Assert.False(LoginCodec.TryDecode(direction, expected.AsSpan(0, n), out _, out int used, dialect));
+            Assert.False(LoginCodec.TryDecode(direction, expected.AsSpan(0, n), out _, out int used));
             Assert.Equal(0, used);
         }
-        var stream = new LoginMessageStream(direction, dialect);
+        var stream = new LoginMessageStream(direction);
         Assert.Empty(stream.Push(expected.AsSpan(0, expected.Length - 1)));
         var pair = stream.Push([expected[^1], 0, 1]);
         Assert.False(stream.Desynced);
@@ -47,30 +43,18 @@ public class LoginBuildPoe2Tests
         Assert.Equal(new EmptyMessage(1), pair[1]);
         var decoded = Assert.IsType<T>(pair[0]);
         Assert.Equal(message.MessageId, decoded.MessageId);
-        Assert.Equal(expected, LoginMessage.Encode(decoded, dialect));
+        Assert.Equal(expected, LoginMessage.Encode(decoded));
         return decoded;
-    }
-
-    [Fact]
-    public void Runtime_selection_does_not_change_the_other_connections()
-    {
-        Assert.Equal(Poe2Build.Is100 ? Current : LoginDialect.Poe2, Poe2Build.Login);
-        var request = new U32Message(0x18, 7);
-        Check(Up, request, Convert.FromHexString("001A00000007"));
-        Check(Up, request, Convert.FromHexString("001800000007"), LoginDialect.Poe2);
-        Assert.Equal(LoginMessage.Encode(request, LoginDialect.Poe2), LoginMessage.Encode(request));
     }
 
     [Fact]
     public void One_point_zero_reads_the_result_trailer_and_writes_the_detail_request_trailer()
     {
         var login = new LoginResultPoe2(7, 0, "a", new byte[32], 0x20, 1, [1, 2], 0x82);
-        byte[] old = Convert.FromHexString("0004000000070000000161" + new string('0', 64) + "200100020102");
-        Assert.Equal(0x82, Check(Down, login, [.. old, 0x82]).Extra);
-        Assert.Equal(0, Check(Down, login, old, LoginDialect.Poe2).Extra);
+        byte[] body = Convert.FromHexString("0004000000070000000161" + new string('0', 64) + "200100020102");
+        Assert.Equal(0x82, Check(Down, login, [.. body, 0x82]).Extra);
         var detail = new CharacterDetailRequestPoe2(7, 2, 0x3c);
         Assert.Equal(detail, Check(Up, detail, Convert.FromHexString("001200000007023C")));
-        Assert.Equal(0, Check(Up, detail, Convert.FromHexString("00100000000702"), LoginDialect.Poe2).Extra);
     }
 
     [Fact]
@@ -92,23 +76,19 @@ public class LoginBuildPoe2Tests
     {
         foreach (ushort id in new ushort[] { 6, 7 })
         {
-            Assert.True(LoginCodec.IsKnown(Up, id, LoginDialect.Poe2));
-            Assert.False(LoginCodec.IsKnown(Up, id, Current));
-            var stream = new LoginMessageStream(Up, Current);
+            Assert.False(LoginCodec.IsKnown(Up, id));
+            var stream = new LoginMessageStream(Up);
             Assert.Empty(stream.Push(new LoginWriter().U16(id).ToArray()));
             Assert.True(stream.Desynced);
         }
-        Assert.True(LoginCodec.IsKnown(Up, 0x1a, Current));
-        Assert.False(LoginCodec.IsKnown(Up, 0x1a, LoginDialect.Poe2));
+        Assert.True(LoginCodec.IsKnown(Up, 0x1a));
     }
 
-    [Theory]
-    [InlineData(LoginDialect.Poe2, "000C", "000D", "000F")]
-    [InlineData(Current, "000E", "000F", "0011")]
-    public void Delete_and_play_results_carry_the_record_id(LoginDialect dialect, string delete, string result, string playResult)
+    [Fact]
+    public void Delete_and_play_results_carry_the_record_id()
     {
         var request = new DeleteCharacterPoe2("Bob", 0, 7);
-        var decoded = Check(Up, request, Convert.FromHexString(delete + "0003426F620000000007"), dialect);
+        var decoded = Check(Up, request, Convert.FromHexString("000E" + "0003426F620000000007"));
         var session = new LoginServerSession(new AccountService(new JsonAccountStore())) { SteamAccount = "steam", SteamCharacter = "Bob" };
         session.Handle(new TokenLoginPoe2(0, new byte[32], new byte[32], 0, []));
         session.Handle(new U32Message(0x18, 7));
@@ -117,8 +97,8 @@ public class LoginBuildPoe2Tests
         Assert.Empty(list.Entries);
         Assert.Equal(7u, list.U32_70);
         var answer = Assert.IsType<ResultPoe2>(replies[1]);
-        Assert.Equal(answer, Check(Down, answer, Convert.FromHexString(result + "000000000007"), dialect));
+        Assert.Equal(answer, Check(Down, answer, Convert.FromHexString("000F" + "000000000007")));
         Assert.Equal(new ResultPoe2(0x0d, LoginServerSession.ResultCharacterDoesNotExist, 7), Assert.Single(session.Handle(decoded)));
-        Check(Down, new ResultPoe2(0x0f, 17, 7), Convert.FromHexString(playResult + "001100000007"), dialect);
+        Check(Down, new ResultPoe2(0x0f, 17, 7), Convert.FromHexString("0011" + "001100000007"));
     }
 }

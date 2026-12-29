@@ -14,26 +14,24 @@ public class LoginServerSessionPoe2Tests
     static readonly TokenLoginPoe2 SteamLogin = new(0, new byte[32], new byte[32], 0, new byte[159]);
 
     // Through the PoE2 codec both ways, as GameServer.Auth does it (minus encryption).
-    static List<ILoginMessage> RoundTrip(LoginServerSession session, ILoginMessage request, LoginDialect dialect = LoginDialect.Poe2)
+    static List<ILoginMessage> RoundTrip(LoginServerSession session, ILoginMessage request)
     {
-        var up = new LoginMessageStream(LoginDirection.ClientToServer, dialect).Push(LoginMessage.Encode(request, dialect));
+        var up = new LoginMessageStream(LoginDirection.ClientToServer).Push(LoginMessage.Encode(request));
         var replies = session.Handle(Assert.Single(up));
-        var down = new LoginMessageStream(LoginDirection.ServerToClient, dialect).Push([.. replies.SelectMany(m => LoginMessage.Encode(m, dialect))]);
+        var down = new LoginMessageStream(LoginDirection.ServerToClient).Push([.. replies.SelectMany(m => LoginMessage.Encode(m))]);
         Assert.Equal(replies.Count, down.Count);
         return down;
     }
 
-    [Theory]
-    [InlineData(LoginDialect.Poe2)]
-    [InlineData(LoginDialect.Poe2V100)]
-    public void Account_login_uses_the_selected_poe2_result_and_league_layout(LoginDialect dialect)
+    [Fact]
+    public void Account_login_answers_with_the_poe2_result_and_leagues()
     {
         var accounts = new AccountService(new JsonAccountStore());
         var account = accounts.Register("fixture", "sample123").Value!;
         var request = new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("sample123"),
             new byte[32], false, false, 0x40, 0);
         var session = new LoginServerSession(accounts);
-        var replies = RoundTrip(session, request, dialect);
+        var replies = RoundTrip(session, request);
         var result = Assert.IsType<LoginResultPoe2>(replies[0]);
         Assert.Equal(LoginServerSession.ResultOk, result.Result);
         Assert.Equal(LoginServerSession.Poe2LoginRecordId, result.U32_10);
@@ -41,7 +39,7 @@ public class LoginServerSessionPoe2Tests
         Assert.Equal(account.Id, session.Account!.Id);
 
         var other = new LoginServerSession(accounts);
-        var refusal = Assert.Single(RoundTrip(other, request with { PasswordDigest = new byte[32] }, dialect));
+        var refusal = Assert.Single(RoundTrip(other, request with { PasswordDigest = new byte[32] }));
         Assert.Equal(LoginServerSession.ResultInvalidPassword, Assert.IsType<LoginResultPoe2>(refusal).Result);
         Assert.True(other.Failed);
         Assert.Null(other.Account);
@@ -110,10 +108,10 @@ public class LoginServerSessionPoe2Tests
         {
             SteamAccount = "steam", Assign = s => directory.AssignStart(s, link!)
         };
-        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
-        RoundTrip(session, SteamLogin, LoginDialect.Poe2V100);
+        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
+        RoundTrip(session, SteamLogin);
         var login = Assert.IsType<InstanceInfoPoe2>(Assert.Single(
-            RoundTrip(session, new PlayPoe2(0, [new(0, 0)]), LoginDialect.Poe2V100)));
+            RoundTrip(session, new PlayPoe2(0, [new(0, 0)]))));
 
         const ushort camp = 0x3f70;
         var shared = registry.Enter(camp, "Other");
@@ -150,9 +148,9 @@ public class LoginServerSessionPoe2Tests
         var directory = new InstanceDirectory(registry, accounts);
         InstanceDirectory.LoginLink? link = null;
         var session = new LoginServerSession(accounts) { SteamAccount = "steam", Assign = s => directory.AssignStart(s, link!) };
-        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
-        RoundTrip(session, SteamLogin, LoginDialect.Poe2V100);
-        uint login = Assert.IsType<InstanceInfoPoe2>(Assert.Single(RoundTrip(session, new PlayPoe2(0, [new(0, 0)]), LoginDialect.Poe2V100))).U32_38;
+        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
+        RoundTrip(session, SteamLogin);
+        uint login = Assert.IsType<InstanceInfoPoe2>(Assert.Single(RoundTrip(session, new PlayPoe2(0, [new(0, 0)])))).U32_38;
 
         const ushort clearfell = 0x9875;
         uint ticket = directory.Handle(new() { Op = "transfer", Ticket = login, Area = clearfell }).Ticket;

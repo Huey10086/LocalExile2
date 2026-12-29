@@ -119,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (m.Stat("support_uhtreds_chalice_buff_on_skill_use_duration_ms_per_1000_ms_cooldown") is not (> 0 and var each) || cooldown.Rate <= 0) return;
         _stormMessages.AddRange(GrantSupportBuff(skillId, ChaliceBuff, each / 1000.0 * cooldown.BaseSeconds / cooldown.Rate, now,
-            ("generate_x_charges_for_life_and_mana_flasks_per_minute", Poe2Build.Stat(0x5f87), ChaliceChargesPerMinute), ("flask_life_and_mana_to_recover_+%", Poe2Build.Stat(0x2902), ChaliceRecovery)));
+            ("generate_x_charges_for_life_and_mana_flasks_per_minute", 0x5f8au, ChaliceChargesPerMinute), ("flask_life_and_mana_to_recover_+%", 0x2903u, ChaliceRecovery)));
     }
 
     internal const string ManaFlaskUsed8 = "number_of_mana_flasks_used_in_past_8_seconds", EfficiencyOfManaFlask = "base_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds";
@@ -141,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (m.Stat("supported_skill_grants_shatter_fang_to_you_and_allies_in_presence_for_base_X_ms_on_freeze") is not (> 0 and var ms) || _rage / 2 is not (> 0 and var gain)) return [];
         double seconds = ms / 1000.0 * m.DurationMultiplier;
-        List<byte[]> sent = [.. GrantSupportBuff(skillId, FangBuff, seconds, now, (ColdGain, Poe2Build.Stat(0x442a), gain))];
+        List<byte[]> sent = [.. GrantSupportBuff(skillId, FangBuff, seconds, now, (ColdGain, 0x442bu, gain))];
         foreach (var ally in _minions.Where(a => a.Life > 0 && a.TotemRadius <= 0 && InPresence(a, now)))
         {
             (ally.ColdGain, ally.ColdGainUntil) = (gain, now + seconds);
@@ -187,12 +187,12 @@ public sealed partial class InstanceSessionPoe2
     private const string LegacyBuff = "support_knights_legacy_blocked_recently", LegacyMore = "knights_legacy_non_active_blocking_melee_skill_damage_+%_final";
 
     // The skill whose action the player is in (0: none).
-    private uint SkillInAction(double now) => Refuting(now) ? _refutation!.Value.SkillId : now < _attackFreeAt ? _attackSkillInFlight : 0;
+    private uint SkillInAction(double now) => Refuting(now) ? _refutation!.Value.SkillId : _block is { } held && now >= held.Start ? held.SkillId : now < _attackFreeAt ? _attackSkillInFlight : 0;
 
     // "if you've Blocked a Hit with Supported Skills Recently": one blocked during their action (inferred).
     private IEnumerable<byte[]> BlockedInAction(double now) => SkillInAction(now) is not 0 and var skill
         && GemModifiers(skill).Stat("knights_legacy_non_active_blocking_melee_skill_damage_+%_final_to_grant_if_active_blocked_with_supported_skills_recently") is > 0 and var more
-        ? GrantSupportBuff(skill, LegacyBuff, RecentlySeconds, now, (LegacyMore, Poe2Build.Stat(0x6571), more)) : [];
+        ? GrantSupportBuff(skill, LegacyBuff, RecentlySeconds, now, (LegacyMore, 0x6575u, more)) : [];
 
     private double LegacyFactor(AttackUse use, double now) => !IsMelee(use.Gem) || use.Gem.Effect.Is("ActiveBlock") ? 1 : 1 + S(CombatStatsLocked(now), LegacyMore) / 100.0;
 
@@ -208,6 +208,7 @@ public sealed partial class InstanceSessionPoe2
         if (bolts <= 0 || !IsAmmunition(skillId)) return;
         int most = ClipOf(skillId, now);
         _bolts[skillId] = Math.Max(_bolts.GetValueOrDefault(skillId), Math.Min(most, _bolts.GetValueOrDefault(skillId) + bolts));
+        TellBolts(skillId);
     }
 
     private IEnumerable<uint> GemSkills => (_player.Skills ?? []).Select(s => s.Id).Where(InstanceGemsPoe2.IsGemSkill).ToList();

@@ -24,12 +24,13 @@ public sealed partial class InstanceSessionPoe2
     private const string SigilEffect = "SigilOfPowerPlayer", SigilObject = "Metadata/Monsters/Anomalies/CircleOfPower", SigilBuff = "circle_of_power_buff",
         SigilDamage = "circle_of_power_spell_damage_+%_final", WitherEffect = "WitherPlayer";
 
-    /// <summary>1.0 stat key of <c>circle_of_power_spell_damage_+%_final</c> (Stats row 11345, counted from 1).</summary>
-    public static uint SigilDamageKey => Poe2Build.Stat(11346);
+    /// <summary>Stat key of <c>circle_of_power_spell_damage_+%_final</c> (Stats row 11346, + 1).</summary>
+    public static uint SigilDamageKey => 11347u;
 
     static void RegisterWeaponSpells(SkillRegistryPoe2 registry)
     {
         registry.Add(SigilEffect, OnContact((s, cast, t) => s.PlaceSigil(cast, t)) with { WhileMoving = true });
+        registry.Add(EchoingStrikesEffect, new SkillBehaviourPoe2((s, cast) => s.ReadyEchoes(cast)) { Held = false, WhileMoving = true });
         registry.Add(UnleashEffect, new SkillBehaviourPoe2((s, cast) => s.ReadySpell(cast)) { Held = false, WhileMoving = true });
         registry.Add(WitherEffect, new SkillBehaviourPoe2((s, cast) => s.WitherUse(cast)) { Echo = false, WhileMoving = true, Release = (s, _) => { s._witherArea = null; return []; } });
     }

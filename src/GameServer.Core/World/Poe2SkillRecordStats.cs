@@ -236,7 +236,9 @@ public static class Poe2SkillRecordStats
         int bonus = SendsDistanceBonus ? Value(stats, flags, DistanceBonus) : 0;
         int dodge = DodgeDirections && active == "monster_dodge" ? Value(stats, flags, "monster_dodge_direction") : 0;
         int walk = Enabled && active == "walk_emerge" ? Value(stats, flags, WalkEmergeDistance) : 0;
-        if (!(shells || geometry || variations || commanded || bonus != 0 || dodge != 0 || walk != 0)) return [];
+        // The client asks no clear line to the target of a skill whose record carries this (0x141c2ce90): the Crowbell's blow at the shut gate.
+        bool noLine = NoLineStat && flags?.Contains(Poe2StartLine.NoLineFlag) == true;
+        if (!(shells || geometry || variations || commanded || noLine || bonus != 0 || dodge != 0 || walk != 0)) return [];
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
         var seen = new HashSet<uint>();
@@ -272,10 +274,15 @@ public static class Poe2SkillRecordStats
         }
         if (bonus != 0) Add(DistanceBonus, bonus);
         if (dodge != 0) Add("monster_dodge_direction", dodge);
+        if (noLine) Add(Poe2StartLine.NoLineFlag, 1);
         if (walk != 0) Add(WalkEmergeDistance, walk);
         // One list, each key once, in key order (the record's stats are binary-searched, 0x1426bf120).
         return [.. list.OrderBy(s => s.Key)];
     }
+
+    /// <summary>Whether a monster's skill that needs no clear line says so in its record (env <c>Game_POE2_NO_LINE_STAT=0</c>: not). Seen in our client on 29 Dec 2026: the
+    /// Crowbell strikes at his shut gate with it (2 of 2) and stands idle without it (1 of 1, and 6 fights and trials before).</summary>
+    public static bool NoLineStat { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_NO_LINE_STAT") != "0";
 
     /// <summary>Whether a record also carries <c>unscaled_number_of_additional_projectiles</c> (and the player's
     /// projectile gems their count, <see cref="PlayerProjectileStats"/>): env <c>Game_POE2_PROJECTILE_COUNT</c>, on unless
@@ -329,12 +336,12 @@ public static class Poe2SkillRecordStats
     /// <summary>
     /// The stats of a player's skill the client walks by during the action, each when its main stat set has it. The client
     /// reads them from the record only (1.0, build 27491293: 0x141c10820, 0x141c21c50, 0x141c21d20 and 0x142214974 through
-    /// 0x141c175b0): without them its share of the walking speed is 1. Empty on 0.5.5, whose code was not read for it.
+    /// 0x141c175b0): without them its share of the walking speed is 1.
     /// </summary>
     /// <param name="stat">The player's and the supports' stats, for <see cref="PacePenalty"/>; null for the skill alone.</param>
     public static IReadOnlyList<(uint Key, int Value)> PlayerPaceStats(Poe2Gems.Effect? effect, Func<string, int>? stat = null)
     {
-        if (!Protocol.Poe2Build.Is100 || effect?.Sets is not [var set, ..]) return [];
+        if (effect?.Sets is not [var set, ..]) return [];
         var keys = Poe2SkillStatKeys.ByName;
         return [.. new[] { WalksWhileActing, PaceChange, PaceAcceleration, PaceLocked }
             // Not the locked duration on a raised shield: the client would give the speed back once half of the animation has played (0x142222aff
@@ -375,7 +382,7 @@ public static class Poe2SkillRecordStats
     /// </summary>
     public static IReadOnlyList<(uint Key, int Value)> PlayerAreaStats(string effectId, IReadOnlyDictionary<string, int> stats, double radiusMore)
     {
-        if (!Protocol.Poe2Build.Is101 || effectId is not ("UnearthPlayer" or "ContagionPlayer")) return [];
+        if (effectId is not ("UnearthPlayer" or "ContagionPlayer")) return [];
         var list = new List<(uint Key, int Value)>();
         void Add(uint key, int value) { if (value != 0) list.Add((key, value)); }
         int radius = Value(stats, null, "active_skill_base_area_of_effect_radius");
@@ -430,15 +437,15 @@ public static class Poe2SkillRecordStats
     public static bool SharedActionStatsEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SHARED_ACTION_STATS") != "0";
 
     /// <summary>
-    /// What the action of Spearfield and Bonespear Field reads beside its area (client keys of 1.0.0), which the generated table lacks: how many
+    /// What the action of Spearfield and Bonespear Field reads beside its area (client keys), which the generated table lacks: how many
     /// spears a use makes (0x141e8cd00 on build 27643583: a seventh of it, rounded up, in each ring), how many stay (0x141e8da30: at 0 the client
     /// keeps the newest), how long one lasts (0x141ee0510: at 0 it never ends) and its own radius. Without the first the client drew no spear, live 2026-12-28.
     /// A spear is a clone with the second set, which ignores the spacing: its list says 0 spears (<see cref="Poe2FurtherSetStats"/>), or each would lay its own.
     /// </summary>
     private static readonly (string Name, uint Key)[] SpearStats =
     [
-        ("spear_wall_num_spears", 0x44ea), ("spear_wall_maximum_active_spears", 0x3388), ("bonespear_field_maximum_active_spears", 0x3389),
-        ("skill_effect_duration", 0x160), ("active_skill_base_secondary_area_of_effect_radius", 0x42b8), ("active_skill_secondary_area_of_effect_radius", 0x42b9),
+        ("spear_wall_num_spears", 0x44eb), ("spear_wall_maximum_active_spears", 0x3389), ("bonespear_field_maximum_active_spears", 0x338a),
+        ("skill_effect_duration", 0x160), ("active_skill_base_secondary_area_of_effect_radius", 0x42b9), ("active_skill_secondary_area_of_effect_radius", 0x42ba),
     ];
 
     /// <summary>
@@ -458,25 +465,61 @@ public static class Poe2SkillRecordStats
     /// <param name="limitAdded">The supports' base_limit_+.</param>
     public static IEnumerable<(uint Key, int Value)> ActionStats(Poe2Gems.Effect effect, IReadOnlyDictionary<string, int> own, Func<string, int> stat, double area, double lasts, int limitAdded = 0)
     {
-        if (!Protocol.Poe2Build.Is100 || !ActionStatsEnabled) yield break;
+        if (!ActionStatsEnabled) yield break;
         IEnumerable<string> names = Poe2ActionStatReads100.ByEffect.GetValueOrDefault(effect.Id) ?? [];
         if (SharedActionStatsEnabled) names = names.Concat(Poe2ActionStatReads100.SharedByEffect.GetValueOrDefault(effect.Id) ?? []);
         // The maximum distance most attack classes share reads it (0x141d812f0); the table has it only where a class' own code does. Without it
         // the client walked Stampede up to the mace's 13 cells instead of 58 (lab part blow16b).
         if (effect.Is("Attack") && own.ContainsKey(DistanceBonus) && !names.Contains(DistanceBonus)) names = names.Append(DistanceBonus);
         // Read on the 1.0.1 exe alone: how long a turn takes with the shield up.
-        if (Protocol.Poe2Build.Is101 && effect.Id == "ShieldBlockPlayer") names = names.Append("active_skill_override_turn_duration_ms");
+        if (effect.Id == "ShieldBlockPlayer") names = names.Append("active_skill_override_turn_duration_ms");
         var flags = effect.Sets is [var set, ..] ? set.Flags : [];
         foreach (string name in names)
-            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value) yield return (Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[name]), value);
+            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value) yield return (Poe2ActionStatReads100.Keys[name], value);
+        var sent = new HashSet<uint>();
+        foreach (string name in Poe2ActionFinals101.ByEffect.GetValueOrDefault(effect.Id) ?? [])
+            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value && sent.Add(Poe2ActionFinals101.Keys[name])) yield return (Poe2ActionFinals101.Keys[name], value);
+        foreach (var (of, key) in Limits)
+            if (own.ContainsKey($"base_number_of_{of}_allowed") && Final($"number_of_{of}_allowed", own, flags, stat, area, lasts, limitAdded) is not 0 and var most)
+                yield return (key, most);
         if (!own.ContainsKey("spear_wall_cm_per_spear")) yield break;
-        foreach (var (name, key) in SpearStats)
-            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value) yield return (Protocol.Poe2Build.Stat(key), value);
+        foreach (var (name, key) in SpearStats)      // (their number is in the table above too: each goes out once)
+            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value && sent.Add(key)) yield return (key, value);
     }
+
+    // The most a skill may have of what it makes: number_of_X_allowed, which the client's calculator makes of base_number_of_X_allowed, by its key. An action's start check reads it (Raise Zombie 0x141d99a60 on 27643583): at 0 the client drops the action the server starts,
+    // and the player stands still while the zombie rises. The other limits are in the tables above.
+    private static readonly (string Of, uint Key)[] Limits =
+    [
+        ("anvils", 0x47e7), ("arrow_rains", 0x4f9e), ("bone_offerings", 0x47ee), ("earthquakes", 0x4db9), ("frozen_locus", 0x4d86),
+        ("grim_pillars", 0x6712), ("husks", 0x71d2), ("living_lightning", 0x574c), ("overcharged_spears", 0x5149),
+        ("pain_offerings", 0x47ef), ("power_offerings", 0x47f3), ("raging_spirits", 0x813), ("remote_spear_mines", 0x50ca),
+        ("runic_aftershocks", 0x6746), ("shield_walls", 0x4d7b), ("sigil_of_power", 0x495e), ("skeletal_constructs", 0x47f4),
+        ("spirits_of_solerai", 0x6e4d), ("tornado_shots", 0x4c9b), ("wardbound_minions", 0x67e5), ("zombies", 0x2ef),
+    ];
+
+    /// <summary>The skills' limits the record tells (<see cref="ActionStats"/>), by the stat of the gem's data.</summary>
+    internal static IEnumerable<(string Base, uint Key)> LimitKeys => Limits.Select(l => ($"base_number_of_{l.Of}_allowed", l.Key));
 
     /// <summary>Whether a grenade's record says when it goes off (<c>grenade_fuse_duration</c>): env <c>Game_POE2_GRENADE_FUSE</c>, on
     /// unless "0". The client's action takes the fuse from it (0x141d3f800); without one its grenade bursts where its flight ends.</summary>
     public static bool GrenadeFuse { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GRENADE_FUSE") != "0";
+
+    /// <summary>Whether a grenade's record says that it is one and bounces: env <c>Game_POE2_GRENADE_BOUNCE</c>, on unless "0".</summary>
+    public static bool GrenadeBounce { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GRENADE_BOUNCE") != "0";
+
+    /// <summary>What the client's projectile asks of a grenade's record at each touch (1.0.1: 0x141d13d80, 0x141d162c0): whether it is a
+    /// grenade, whether it always bounces, and whether a support keeps it from bouncing off the ground. Without
+    /// ballistic_projectiles_always_bounce the first touch ends it: filmed, the client burst it 0.1 to 0.2 s after it came down, 2.5 s before the
+    /// server's hit. None for a grenade that is refused (<see cref="Protocol.Instance.InstanceSessionPoe2.HangRefused"/>), as with the fuse.</summary>
+    public static IEnumerable<(uint Key, int Value)> GrenadeFlight(Poe2Gems.Effect effect, Func<string, int> ofSupports)
+    {
+        if (!GrenadeBounce || !effect.Is("Grenade")
+            || Protocol.Instance.InstanceSessionPoe2.HangRefused(effect.Id, Protocol.Instance.InstanceSessionPoe2.UntriedDefault, Poe2FurtherSetStats.Enabled)) yield break;
+        yield return (0x4c11u, 1);                                                                       // skill_is_grenade_skill
+        if (effect.FlagsOf(0).Contains("ballistic_projectiles_always_bounce")) yield return (0x4550u, 1);
+        if (ofSupports("grenade_skill_does_not_bounce_off_ground") != 0) yield return (0x5018u, 1);
+    }
 
     /// <summary>A stat of a stat set as the record has it: the final the client's calculator makes of the set's
     /// (<see cref="ActionStats"/>), or the set's own value.</summary>
@@ -530,8 +573,16 @@ public static class Poe2SkillRecordStats
             "number_of_entangle_roots_allowed" => Limit("base_number_of_entangle_roots_allowed"),
             "number_of_awakened_forests_allowed" => Limit("base_number_of_awakened_forests_allowed"),
             "volcano_number_of_geysers_allowed" => Limit("volcano_base_number_of_geysers_allowed"),
+            // How many mushrooms the client lays (0x141cfe5b0 on 1.0.1): without it none.
+            "virtual_fungal_terrain_number_of_mushrooms_per_use" => Limit("fungal_terrain_number_of_mushrooms_per_use"),
+            "number_of_allowed_bone_storm_projectiles" => stat("base_number_of_allowed_bone_storm_projectiles"),
+            "virtual_vine_arrow_pod_limit" => Limit("number_of_vine_arrow_pod_allowed"),
+            "virtual_geyser_limit" => Limit("geyser_base_limit"),
+            "unleash_the_elements_trigger_frequency_ms" => (int)(own.GetValueOrDefault("unleash_the_elements_base_trigger_frequency_ms") / (1 + stat("unleash_the_elements_trigger_frequency_+%") / 100f)),
+            "number_of_totems_allowed" when own.GetValueOrDefault("non_modifiable_totem_limit") is not 0 and var fixedMost => fixedMost,
             "number_of_totems_allowed" => stat("number_of_totems_allowed_is_1") != 0 ? 1 : Math.Max(1, Limit("base_number_of_totems_allowed")),
             "skill_summons_totems" => 1,
+            _ when name.StartsWith("number_of_") && name.EndsWith("_allowed") && own.ContainsKey("base_" + name) => (stat("base_" + name) + limitAdded) * (stat("skill_has_double_limit") != 0 ? 2 : 1),
             "totem_range" => Whole(own.GetValueOrDefault("base_totem_range") * Math.Max(0, 100 + stat("totem_range_+%")) / 100.0),
             "cascade_attack_total_distance" => own.GetValueOrDefault("cascade_attack_base_total_distance"),
             // 0x1427eda70, with the type's skill_empowers_other_skills. At 0 the client's empowerment ends as it is made, and
@@ -551,7 +602,7 @@ public static class Poe2SkillRecordStats
     /// </summary>
     public static IEnumerable<(uint Key, int Value)> PlayerVariations(Poe2Gems.Effect effect)
     {
-        if (!Protocol.Poe2Build.Is100 || !Enabled || !VariationStats) yield break;
+        if (!Enabled || !VariationStats) yield break;
         var keys = Poe2SkillStatKeys.ByName;
         foreach (var (name, value) in new[] { ("skill_behaviour_variation", effect.Variations.Behaviour), ("skill_art_variation", effect.Variations.Art),
             ("damage_hit_effect_index", effect.Variations.HitEffect) })
@@ -559,9 +610,9 @@ public static class Poe2SkillRecordStats
     }
 
     /// <summary>1.0 stat keys: skill_detonation_time, virtual_maximum_number_of_frost_bombs, active_skill_area_of_effect_radius.</summary>
-    public static uint DetonationTimeStat => Protocol.Poe2Build.Stat(0x54a3);
-    public static uint FrostBombLimitStat => Protocol.Poe2Build.Stat(0x5c6e);
-    public static uint FrostBombRadiusStat => Protocol.Poe2Build.Stat(0x42b6);
+    public static uint DetonationTimeStat => 0x54a6u;
+    public static uint FrostBombLimitStat => 0x5c6fu;
+    public static uint FrostBombRadiusStat => 0x42b7u;
 
     /// <summary>skill_detonation_time as the client's calculator 0x142822330 makes it, for a skill that is neither a melee
     /// nor a fragment skill (combined_skill_detonation_time_+%, 0x1428221e0, has two more increases for those).</summary>
@@ -581,7 +632,7 @@ public static class Poe2SkillRecordStats
     /// <param name="radius">The radius with the supports' area.</param>
     public static IReadOnlyList<(uint Key, int Value)> FrostBomb(string effect, Func<string, int> stat, int radius, int limitAdded = 0)
     {
-        if (!Protocol.Poe2Build.Is100 || effect != "FrostBombPlayer") return [];
+        if (effect != "FrostBombPlayer") return [];
         int limit = FrostBombLimit(stat, limitAdded);
         return [.. new[] { (FrostBombRadiusStat, radius), (DetonationTimeStat, DetonationMs(stat)), (FrostBombLimitStat, limit) }.Where(s => s.Item2 != 0)];
     }
@@ -595,7 +646,6 @@ public static class Poe2SkillRecordStats
     /// <summary>The <see cref="DivisorStats"/> a skill has, for its record.</summary>
     public static IEnumerable<(uint Key, int Value)> Divisors(IReadOnlyDictionary<string, int>? stats)
     {
-        if (!Protocol.Poe2Build.Is100) yield break;
         foreach (string name in DivisorStats)
             if (Value(stats, null, name) is not 0 and var by && Poe2SkillStatKeys.ByName.TryGetValue(name, out uint key)) yield return (key, by);
     }
@@ -605,7 +655,6 @@ public static class Poe2SkillRecordStats
     public static IEnumerable<(uint Key, int Value)> ArrowArt(IReadOnlyDictionary<string, int>? stats, IReadOnlyCollection<string>? flags,
         IReadOnlyCollection<string>? types)
     {
-        if (!Protocol.Poe2Build.Is100) yield break;
         if (Value(stats, flags, ArrowArtStats[0]) != 0 && types?.Contains("Spear") == true) yield return (Poe2SkillStatKeys.ByName[SpearSkill], 1);
         foreach (string name in ArrowArtStats)
             if (Value(stats, flags, name) is not 0 and var on && Poe2SkillStatKeys.ByName.TryGetValue(name, out uint key)) yield return (key, on);

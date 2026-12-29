@@ -9,9 +9,9 @@ namespace GameServer.Core.Protocol.Instance;
 public static class Poe2RainFall
 {
     /// <summary>1.0 stat keys arrow_rain_fall_speed_+%, rain_of_arrows_target_delay_ms and rain_hit_delay_ms.</summary>
-    public static uint SpeedStat => Poe2Build.Stat(0x340d);
-    public static uint TargetDelayStat => Poe2Build.Stat(0x7564);
-    public static uint HitDelayStat => Poe2Build.Stat(0x5023);
+    public static uint SpeedStat => 0x340eu;
+    public static uint TargetDelayStat => 0x756du;
+    public static uint HitDelayStat => 0x5025u;
 
     /// <summary>The first arrow after the contact (0x141efe840), its least share of the attack's time (0x1415f6690), and the most a slow
     /// rain's times grow (0x141f1f150).</summary>
@@ -66,7 +66,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The most enemies the client's action chooses from (0x141f0a4b6).</summary>
     public const int RainTargets = 20;
 
-    private sealed class ArrowRain(AttackUse use, (int X, int Y) centre, double start, int arrows, double first, double every, double drop)
+    internal sealed class ArrowRain(AttackUse use, (int X, int Y) centre, double start, int arrows, double first, double every, double drop)
     {
         public AttackUse Use { get; } = use;
         public (int X, int Y) Centre { get; } = centre;
@@ -80,7 +80,7 @@ public sealed partial class InstanceSessionPoe2
         public Dictionary<int, double> Struck { get; } = [];
     }
 
-    private readonly List<ArrowRain> _arrowRains = [];
+    internal readonly List<ArrowRain> _arrowRains = [];
 
     private void StartArrowRain(AttackUse use, (int X, int Y) centre, int projectiles, double start, double seconds)
     {

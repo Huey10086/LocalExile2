@@ -77,7 +77,8 @@ public sealed class PermanentRewardCountPoe2Tests(ITestOutputHelper output, Loca
                 Set(u.Sets);
                 if (u.Drop is { } drop) items.Add(drop);
             }
-            foreach (var c in Poe2QuestObjects.Chests.Values) { Set(c.Flags); items.Add(c.Drop); }
+            foreach (var c in Poe2QuestObjects.Chests.Values) { Set(c.Flags); if (c.Drop is { } left) items.Add(left); }
+            items.Add(Poe2QuestObjects.BenchTools);   // by Renly's toolbox
             foreach (var t in Poe2ArenaTests.All.Where(t => ids.Contains(t.Area) && (t.Requires is null || flags.Contains(t.Requires))
                 && (t.Use is null || Poe2QuestObjects.Uses[t.Use].Requires.All(flags.Contains))))
             {

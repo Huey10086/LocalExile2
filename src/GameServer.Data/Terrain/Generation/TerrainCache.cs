@@ -106,6 +106,10 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
     /// <summary>The room's unit overlap (room data +1, header after version 21).</summary>
     public int Overlap { get; init; }
 
+    /// <summary>The header's random monster flag (after version 15: the last number before the room's key line) is 0: the area's own packs stay
+    /// out of the room, as out of an entrance's or a boss's arena.</summary>
+    public bool NoRandomMonsters { get; init; }
+
     /// <summary>The grounds of the room's inner vertices (u = 1 … w − 1, v = 1 … h − 1, row by row; room data +0xe8),
     /// null where none: the file's last numbers, each a dictionary index (<c>0x142a0f3a0</c> reads them to the end of
     /// the file); empty when the file has none.</summary>
@@ -126,17 +130,24 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
 /// extracted copy).</summary>
 public sealed class TerrainCache(Func<string, byte[]?> read)
 {
-    readonly Dictionary<string, object?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    // By kind, then by path: a level asks some hundred thousand times.
+    readonly Dictionary<string, Dictionary<string, object?>> _cache = new(StringComparer.Ordinal);
 
     T? Get<T>(string kind, string path, Func<byte[], T?> parse) where T : class
     {
-        string key = kind + ":" + path;
-        if (_cache.TryGetValue(key, out var hit)) return (T?)hit;
+        if (!_cache.TryGetValue(kind, out var known)) _cache[kind] = known = new(StringComparer.OrdinalIgnoreCase);
+        if (known.TryGetValue(path, out var hit)) return (T?)hit;
         var data = read(path);
         var value = data is null ? null : parse(data);
-        _cache[key] = value;
+        known[path] = value;
         return value;
     }
+
+    readonly Dictionary<string, DungeonRoomSet> _roomSets = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A master's room set (null: one without rooms). A level asks for the same one up to four times; nothing changes it once it is read.</summary>
+    internal DungeonRoomSet RoomSet(string? path) =>
+        _roomSets.TryGetValue(path ?? "", out var known) ? known : _roomSets[path ?? ""] = new DungeonRoomSet(this, path);
 
     public string? Text(string path) => Get("text", path, TerrainText.Decode);
 
@@ -607,6 +618,14 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return version > 0x15 && at < t.Count && t[at].IsNumber ? t[at].Int : 0;
     }
 
+    // Uniqueness and, after version 15, the random monster flag stand last before the key line (DungeonRoomSet.Parse).
+    static bool HeaderNoMonsters(List<TerrainText.Token>[] lines, int tagLine, int keyLine)
+    {
+        if (tagLine < 0 || keyLine <= tagLine || lines.FirstOrDefault(l => l.Count > 1 && l[0].Text == "version") is not { } head || head[1].Int <= 0xf) return false;
+        var between = lines[(tagLine + 1)..keyLine].SelectMany(l => l).ToList();
+        return between.Count >= 2 && between[^1] is { IsNumber: true, Int: 0 };
+    }
+
     RoomDef? ParseRoom(string path, string text)
     {
         var file = RoomFile.Parse(text);
@@ -675,7 +694,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         // The reader keeps no tag of a "special…" room: with its number read, the tag becomes "" (PoE2 27491293
         // 0x142da7a41, the same in 26744644). DungeonRoomSet reads the number from the file itself.
         string roomTag = file.Tag.StartsWith("special", StringComparison.Ordinal) ? "" : file.Tag;
-        return new RoomDef(path, roomTag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), DictionaryCount = file.Dictionary.Count, VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), Doodads = file.Doodads, Points = file.Points };
+        return new RoomDef(path, roomTag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), DictionaryCount = file.Dictionary.Count, VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), NoRandomMonsters = HeaderNoMonsters(lines, tagLine, keyLine), Doodads = file.Doodads, Points = file.Points };
     }
 
     /// <summary><c>0x141d808c0</c>, as <c>0x141ff3210</c> turns a room slot into its key: per side, no edge puts both

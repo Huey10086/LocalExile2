@@ -46,7 +46,7 @@ public static class Poe2Bodies
     /// <summary>Whether any of <paramref name="bodies"/> <see cref="Blocks"/> the cell.</summary>
     public static bool Blocked((int X, int Y) cell, int moverSize, IReadOnlyList<Poe2Pathfinder.Body> bodies)
     {
-        foreach (var body in bodies) if (Blocks(cell, moverSize, body)) return true;
+        for (int k = 0; k < bodies.Count; k++) if (Blocks(cell, moverSize, bodies[k])) return true;
         return false;
     }
 

@@ -53,6 +53,9 @@ public sealed partial class InstanceSessionPoe2
     internal static double GroundDuration(SkillModifiers m) =>
         Math.Max(0, 1 + (m.DurationIncrease + m.Stat("ground_effect_duration_+%")) / 100.0) * m.DurationMore;
 
+    // What of it a spell's ground still lacks: its data has the skill's duration with the supports already (SupportMechanicsPoe2.WithDuration, at the use).
+    private static double GroundLonger(SkillModifiers m) => m.DurationMultiplier is > 0 and var had ? GroundDuration(m) / had : 1;
+
     /// <summary>How much a ground surface's radius grows a second and at most: the skill's own times the support's
     /// (virtual_ground_effect_radius_+%_final_per_second 0x14281d040, ..._max 0x14281d190), as whole percents.</summary>
     internal static (double PerSecond, double Most) GroundGrowth(SkillModifiers m, int own, int most)

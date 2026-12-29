@@ -60,7 +60,7 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> ShieldTurned(double now)
     {
         var sent = new List<byte[]>();
-        if (!Poe2Build.Is101 || RaisedShieldAt(now) is not { } up) return sent;
+        if (RaisedShieldAt(now) is not { } up) return sent;
         var aim = ShieldAim(up, now);
         if (aim == (0, 0)) return sent;
         if (_shieldFacing is { } facing)

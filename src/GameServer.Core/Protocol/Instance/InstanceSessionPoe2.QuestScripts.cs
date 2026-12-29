@@ -54,6 +54,8 @@ public sealed partial class InstanceSessionPoe2
             .SelectMany(t => t.DelayedFlags.Select(d => d.Flag))
             // The Hooded One's option opens Cedrus' next one by itself; a player who left between the two is past both.
             .Concat(_questFlags.Contains("CedrusIntroductionInterrogationSeen") ? [Poe2QuestObjects.TownDirections] : [])
+            // The last stake in, and gone before the Hooded One was released.
+            .Concat(Poe2QuestObjects.AfterUse(_questFlags) is { Count: > 0 } released ? [.. released, Poe2QuestObjects.TreeWayOpen] : (string[])[])
             .Where(f => !_questFlags.Contains(f)).Distinct();
 
     // The quest items whose "used" flag was just set leave the main inventory, and their held flags go: a quest item
@@ -127,14 +129,17 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // ForceInteractWithNPC(globals.una_injured): once the dialogue has ended, the named NPC's dialogue opens (0xa3), as
-    // the client would open it on a click (the injured Hooded One hands over to Una and back while he wakes).
+    // a click opens it (the injured Hooded One hands over to Una and back while he wakes): with its next talk at once, else
+    // with the options (official, 28 Dec, 1.0.1: 3 talks and the list at the end).
     private IEnumerable<byte[]> ForceInteract(NpcTalk talk)
     {
         if ((Poe2QuestTriggers.ForcedNpc(talk.Script) ?? LaterForcedNpc(talk.Script)) is not { } name) yield break;   // wave 103: Act 3's
         int i = Array.FindIndex(_objects, o => o.IsNpc && o.TypePath.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase));
         if (i < 0) yield break;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk) = (ServerObjectId(i), false, null, [], null, false);
-        yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
+        _lastTalk = null;
+        if (TalkGoesOn) foreach (var m in NextTalk(observationTime)) yield return m;
+        else yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
     }
 
     // globals.X.TriggerInteraction( triggerer ), after the script's Delay: the named NPC's dialogue opens by itself (0xa3). The
@@ -167,7 +172,9 @@ public sealed partial class InstanceSessionPoe2
         if (!near || moving) _toldOff = -1;
         if (!near || moving || _toldOff == i) yield break;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk, _toldOff) = (ServerObjectId(i), false, null, [], null, false, i);
-        yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
+        _lastTalk = null;
+        if (TalkGoesOn) foreach (var m in NextTalk(now)) yield return m;
+        else yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
     }
 
     // Whether the player walks: the walk estimate, or, while the client walks it up to something (an attack, a talk, a pickup, a chest,
@@ -187,5 +194,27 @@ public sealed partial class InstanceSessionPoe2
 
     // When a boss's fight starts: the seen flags of its kill flags ("Kill the Devourer" in the tracker).
     private IEnumerable<byte[]> BossSeenFlags(IEnumerable<string> killFlags) =>
-        Poe2QuestTriggers.SeenFor(killFlags) is var seen && seen.Any() ? SetQuestFlags(seen) : [];
+        SetQuestFlags(ExitLock && killFlags.Contains(Poe2QuestObjects.FreythornBossDefeated)
+            ? [.. Poe2QuestTriggers.SeenFor(killFlags), ExitsOff] : Poe2QuestTriggers.SeenFor(killFlags));
+
+    /// <summary>The exits are off while the King in the Mists is fought (flag <see cref="ExitsOff"/>, which goes with his death or the
+    /// player's): recorded on the official server, 28 Dec, 1.0.1 (once; there also at each of the three altars, which are not served).
+    /// <c>Game_POE2_EXIT_LOCK=0</c>: open, as until then.</summary>
+    public static bool ExitLock { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EXIT_LOCK") != "0";
+    public const string ExitsOff = "DisableAreaTransitions";
+    private bool ExitsLocked => _questFlags.Contains(ExitsOff);
+
+    /// <summary>A new character on the Riverbank: <c>WashedUp</c> with her first step, <c>G1_1AudioStandUp</c> 2.0 s after it. Recorded on
+    /// the official server, 28 Dec, 1.0.1 (once). <c>Game_POE2_ARRIVAL_FLAGS=0</c>: never set, as until then.</summary>
+    public static bool ArrivalFlags { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ARRIVAL_FLAGS") != "0";
+    public const double StandUpSeconds = 2.0;
+    private const string WashedUp = "WashedUp", StandUpFlag = "G1_1AudioStandUp";
+
+    private IEnumerable<byte[]> ArrivalTick(double now)
+    {
+        if (!ArrivalFlags || _area?.Id != "G1_1" || _questFlags.Contains(StandUpFlag) || _quests.FlagRow(StandUpFlag) is null || _delayedFlags.Any(d => d.Flag == StandUpFlag)
+            || !_questFlags.Contains(WashedUp) && !PlayerWalksNow(now)) return [];
+        DelayFlags([(StandUpFlag, _questFlags.Contains(WashedUp) ? 0 : StandUpSeconds)], now);
+        return SetQuestFlags([WashedUp]);
+    }
 }

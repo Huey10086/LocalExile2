@@ -49,7 +49,7 @@ public sealed class ProjectileContinuationPoe2
     public const int ForkProjectiles = 2;
 
     /// <summary>1.0's <c>virtual_chance_to_fork_extra_projectile_%</c> (<c>0x141d02362</c>), in percent.</summary>
-    public static uint ForkExtraStat => Poe2Build.Stat(0x2b2c);
+    public static uint ForkExtraStat => 0x2b2du;
 
     /// <summary>The number from 0 to 99 that decides the third projectile of an action's forks (1.0's <c>0x141d02382</c>): one draw from
     /// the action's sequence, clone index, caster and repeats left, so all its forks have it or none.</summary>
@@ -61,10 +61,10 @@ public sealed class ProjectileContinuationPoe2
     /// <c>unscaled_number_of_chains_for_projectiles_from_modifiers</c> (<c>0x141b1b8c2</c>). 1.0's
     /// from the same functions of build 27491293: <c>0x141cf826e</c>, <c>0x141cfce4e</c>, <c>0x141cf7f4d</c>,
     /// <c>0x141cf80dc</c>.</summary>
-    public static uint PierceCountStat => Protocol.Poe2Build.Is100 ? Poe2Build.Stat(0x16a3) : 0x16eeu;
-    public static uint AlwaysPierceStat => Protocol.Poe2Build.Is100 ? Poe2Build.Stat(0x16a9) : 0x16f4u;
-    public static uint ForksStat => Protocol.Poe2Build.Is100 ? Poe2Build.Stat(0x25dc) : 0x269cu;
-    public static uint ChainsStat => Protocol.Poe2Build.Is100 ? Poe2Build.Stat(0x41be) : 0x42eau;
+    public static uint PierceCountStat => 0x16a4u;
+    public static uint AlwaysPierceStat => 0x16aau;
+    public static uint ForksStat => 0x25ddu;
+    public static uint ChainsStat => 0x41bfu;
 
     public int PiercesLeft { get; private set; }
 
@@ -153,6 +153,9 @@ public sealed class ProjectileContinuationPoe2
 
     /// <summary>It is its volley's middle projectile, or comes from it.</summary>
     public bool Central { get; set; }
+
+    /// <summary>The action's clone that owns the projectile on the client (<see cref="HitPlacesPoe2"/>); null when it is not known (one a fork made).</summary>
+    public byte? Clone { get; set; }
 
     /// <summary>The hit list of its volley (<see cref="VolleyHitsPoe2"/>): what is in it is not struck again, by none of the volley.</summary>
     public VolleyHitsPoe2 Hits { get; private set; } = new();
@@ -257,8 +260,8 @@ public sealed class ProjectileContinuationPoe2
         if (PiercesLeft > 0) { PiercesLeft--; PiercedEnemies++; return Step.Pierce; }
         if (forkable && frozen && ForkFrozenLeft) { (ForkFrozenLeft, ForkedFromAFrozen) = (false, true); return Step.Fork; }
         if (forkable && ForksLeft > 0) { ForksLeft--; return Step.Fork; }
-        if (chainFree && hasChainTarget) { Chained = true; return Step.Chain; }
-        if (ChainsLeft > 0 && hasChainTarget) { ChainsLeft--; Chained = true; return Step.Chain; }
+        if (chainFree && hasChainTarget) { Chained = true; ChainsMade++; return Step.Chain; }
+        if (ChainsLeft > 0 && (hasChainTarget || AnyWay)) { ChainsLeft--; Chained = true; ChainsMade++; return Step.Chain; }
         return Step.Stop;
     }
 
@@ -267,10 +270,34 @@ public sealed class ProjectileContinuationPoe2
     /// <summary>One chain more, for a hit it always chains from (0x141d03c8c).</summary>
     public void ChainAlways() => ChainsLeft++;
 
+    /// <summary>Cobra Lash (<c>0x141d09284</c>): the chains it gets, once, at the first target it finds poisoned.</summary>
+    public const string PoisonedChainsStat = "number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target";
+    /// <summary>With no target to chain to it chains all the same, up to a quarter turn off its way (<c>0x141d143d0</c>).</summary>
+    public const string AnyWayFlag = "projectiles_can_chain_off_to_a_random_direction";
+    public int PoisonedChains { get; set; }
+    public bool AnyWay { get; set; }
+    /// <summary>The chains it has made (the client's +0x69c), a word of that turn's seed.</summary>
+    public int ChainsMade { get; private set; }
+    /// <summary>The poisons it took up at that target and gives to each it hits after.</summary>
+    internal List<InstanceSessionPoe2.CarriedPoison> Carried { get; private set; } = [];
+
+    /// <summary>It struck its first poisoned target; false when it gains nothing there.</summary>
+    internal bool MeetPoisoned(IEnumerable<InstanceSessionPoe2.CarriedPoison> poisons)
+    {
+        if (PoisonedChains <= 0) return false;
+        (ChainsLeft, PoisonedChains, Carried) = (ChainsLeft + PoisonedChains, 0, [.. poisons]);
+        return true;
+    }
+
+    /// <summary>The turn of a chain to nowhere, in radians: uniform from -90 to +90 degrees, the seed the use's sequence, the projectile's
+    /// clone index, its owner, no repeats, no hits and the chains it has made.</summary>
+    public double RandomTurn(ushort sequence, byte clone, uint owner) =>
+        new Poe2TinyMt(sequence, clone, owner, 0, 0, (uint)Math.Max(0, ChainsMade - 1), 0, 0).Uniform(-MathF.PI / 2, MathF.PI / 2);
+
     /// <summary>A copy for one of the projectiles a fork makes: the forks and chains left, no pierces (the client's fork
     /// children are new projectiles with the parent's counters, <c>0x141b1bb70</c>), and the hit list.</summary>
     public ProjectileContinuationPoe2 Child() =>
-        new(0, PiercesAll || PiercesAfterFork && !CannotPierce, ForksLeft, ChainsLeft, ChainRangeCells, ForkSpread) { Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = true, Chained = Chained, CannotPierce = CannotPierce, ForkCount = ForkCount, PiercesAfterFork = PiercesAfterFork, Trail = [.. Trail], TerrainChainsLeft = TerrainChainsLeft, NoReturn = NoReturn, Flown = Flown, CanShotgun = CanShotgun, Hits = Hits.Onward(CanShotgun) };
+        new(0, PiercesAll || PiercesAfterFork && !CannotPierce, ForksLeft, ChainsLeft, ChainRangeCells, ForkSpread) { PoisonedChains = PoisonedChains, AnyWay = AnyWay, ChainsMade = ChainsMade, Carried = Carried, Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = true, Chained = Chained, CannotPierce = CannotPierce, ForkCount = ForkCount, PiercesAfterFork = PiercesAfterFork, Trail = [.. Trail], TerrainChainsLeft = TerrainChainsLeft, NoReturn = NoReturn, Flown = Flown, CanShotgun = CanShotgun, Hits = Hits.Onward(CanShotgun) };
 
     /// <summary>Whether it has split to more targets (Mana Tempest), which it does once; a copy does not.</summary>
     public bool Split { get; set; }
@@ -281,13 +308,13 @@ public sealed class ProjectileContinuationPoe2
         var hits = Hits.Onward(CanShotgun);
         hits.Struck.Add(struck);
         return new(PiercesLeft, PiercesAll, ForksLeft, ChainsLeft, ChainRangeCells, ForkSpread)
-            { Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = Forked, Chained = Chained, Split = true, SplitsInto = SplitsInto, PiercesAfterFork = PiercesAfterFork, CannotPierce = CannotPierce, ForkCount = ForkCount, Trail = [.. Trail], TerrainChainsLeft = TerrainChainsLeft, NoReturn = NoReturn, Flown = Flown, CanShotgun = CanShotgun, Hits = hits };
+            { PoisonedChains = PoisonedChains, AnyWay = AnyWay, ChainsMade = ChainsMade, Carried = Carried, Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = Forked, Chained = Chained, Split = true, SplitsInto = SplitsInto, PiercesAfterFork = PiercesAfterFork, CannotPierce = CannotPierce, ForkCount = ForkCount, Trail = [.. Trail], TerrainChainsLeft = TerrainChainsLeft, NoReturn = NoReturn, Flown = Flown, CanShotgun = CanShotgun, Hits = hits };
     }
 
     /// <summary>A copy for one of the projectiles a split makes: new ones with the budgets as they were, that do not split again.</summary>
     public ProjectileContinuationPoe2 SplitChild() =>
         new(PiercesLeft, PiercesAll, ForksLeft, ChainsLeft, ChainRangeCells, ForkSpread)
-            { Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = Forked, Chained = Chained, Split = Split, PiercesAfterFork = PiercesAfterFork, CannotPierce = CannotPierce, ForkCount = ForkCount, Trail = [.. Trail], CanShotgun = CanShotgun, Hits = Hits.Onward(CanShotgun) };
+            { PoisonedChains = PoisonedChains, AnyWay = AnyWay, ChainsMade = ChainsMade, Carried = Carried, Returns = Returns, ReturnPierces = ReturnPierces, PierceIgnitedLeft = PierceIgnitedLeft, ForkFrozenLeft = ForkFrozenLeft, PiercedAnIgnited = PiercedAnIgnited, ForkedFromAFrozen = ForkedFromAFrozen, Forked = Forked, Chained = Chained, Split = Split, PiercesAfterFork = PiercesAfterFork, CannotPierce = CannotPierce, ForkCount = ForkCount, Trail = [.. Trail], CanShotgun = CanShotgun, Hits = Hits.Onward(CanShotgun) };
 
     /// <summary>The directions of a fork's projectiles from the direction <paramref name="dir"/>: <paramref name="count"/>
     /// over the spread, from −spread / 2 in equal steps (<c>0x141b1bb70</c>).</summary>
@@ -314,9 +341,9 @@ public sealed class ProjectileContinuationPoe2
         if (b.PiercesLeft > 0) list.Add((PierceCountStat, b.PiercesLeft));
         if (b.PiercesAll) list.Add((AlwaysPierceStat, 1));
         if (b.ForksLeft > 0) list.Add((ForksStat, b.ForksLeft));
-        if (b.ForksLeft > 0 && Poe2Build.Is100 && skillStat("chance_to_fork_extra_projectile_%") + m.ForkExtraChance is > 0 and var third) list.Add((ForkExtraStat, third));
+        if (b.ForksLeft > 0 && skillStat("chance_to_fork_extra_projectile_%") + m.ForkExtraChance is > 0 and var third) list.Add((ForkExtraStat, third));
         if (!m.CannotChain && m.Chains + MoreChains(m, skillStat("number_of_chains") + m.Chains) is > 0 and var chains) list.Add((ChainsStat, chains));
-        if (b.Returns && Protocol.Poe2Build.Is100) list.AddRange(b.ReturnPierces ? [(Poe2Build.Stat(0x45c), 1), (Poe2Build.Stat(0x24dc), 1)] : [(Poe2Build.Stat(0x45c), 1)]);   // 0x141d05300, 0x141cfcd72
+        if (b.Returns) list.AddRange(b.ReturnPierces ? [(0x45du, 1), (0x24ddu, 1)] : [(0x45du, 1)]);   // 0x141d05300, 0x141cfcd72
         return list;
     }
 }

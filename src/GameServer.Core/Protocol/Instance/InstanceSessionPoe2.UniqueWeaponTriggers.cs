@@ -234,8 +234,8 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Shattered Moon ----
 
-    private sealed record Crystals(SpellCast Cast, SpellPayload Part, List<(int X, int Y)> Cells);
-    private readonly List<Crystals> _crystals = [];
+    internal sealed record Crystals(SpellCast Cast, SpellPayload Part, List<(int X, int Y)> Cells);
+    internal readonly List<Crystals> _crystals = [];
 
     /// <summary>The Blood Moon's crystals that wait to detonate.</summary>
     public int WaitingCrystals { get { lock (_lock) return _crystals.Sum(c => c.Cells.Count); } }

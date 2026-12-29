@@ -14,19 +14,23 @@ public sealed partial class InstanceSessionPoe2
     // the panel only: not among the player's skills, so nothing here uses them and the bar does not offer them.
     private IEnumerable<byte[]> SocketedSkillsTick()
     {
-        if (ReferenceEquals(_socketedSkillsSeen, _player.Skills) || !Poe2Build.Is100 || !InstanceGemsPoe2.LocationSkillIds) yield break;
+        if (ReferenceEquals(_socketedSkillsSeen, _player.Skills) || !InstanceGemsPoe2.LocationSkillIds) yield break;
         _socketedSkillsSeen = _player.Skills;
         var hand = HandOf(_player.Skills);
         var now = new Dictionary<uint, GrantedSkillPoe2>();
-        foreach (var (slot, meta) in _gems)
+        void Add(uint meta, int slot, IReadOnlyDictionary<int, (Poe2Gems.Gem Gem, int Level)> sockets)
         {
-            if (!meta.Gem.Effect.Is("Meta") || !_supports.TryGetValue(slot, out var sockets)) continue;
             List<(Poe2Gems.Gem Gem, int Level)> supports = [.. sockets.Values.Where(s => s.Gem.Kind == Poe2Gems.SupportKind)];
             foreach (var (socket, inner) in sockets.Where(s => s.Value.Gem.Kind != Poe2Gems.SupportKind))
                 if (InstanceGemsPoe2.Skill(inner.Gem, EquippedLevel(inner.Gem, inner.Level, supports), slot, hand, supports,
                         playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats()) is { } record)
-                    now[InstanceGemsPoe2.SocketedSkillId(slot, socket)] = record with { Id = InstanceGemsPoe2.SocketedSkillId(slot, socket) };
+                    now[InstanceGemsPoe2.SocketedIn(meta, socket)] = record with { Id = InstanceGemsPoe2.SocketedIn(meta, socket) };
         }
+        foreach (var (slot, meta) in _gems)
+            if (meta.Gem.Effect.Is("Meta") && _supports.TryGetValue(slot, out var sockets)) Add(InstanceGemsPoe2.GemSkillId(slot), slot, sockets);
+        // The client composes the id of one in an item's meta skill in the same way (build 27643583: 0x1422ebaf0).
+        foreach (byte place in ModSkillPlaces)
+            if (ModSkillOf(place) is { } own && own.Gem.Effect.Is("Meta")) Add(ModSkillId(place), 0, NestedGems(own.Nested));
         var had = new Dictionary<uint, GrantedSkillPoe2>(_socketedSkills);
         _socketedSkills.Clear();
         foreach (var (id, record) in now) _socketedSkills[id] = record;
@@ -43,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
     // known.
     private IEnumerable<byte[]> SwitchedSkillRecord(uint skillId)
     {
-        if (!Poe2Build.Is100 || _player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } record) yield break;
+        if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } record) yield break;
         foreach (var held in _glory.Values) held.Told = null;   // an added record may set the client's amount to 0
         yield return SkillsUpdate([record]);
     }

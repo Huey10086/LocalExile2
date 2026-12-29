@@ -47,6 +47,9 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
     public int TempestGain { get; init; }
     public int TempestSplits { get; init; }
 
+    /// <summary>The Living Lightning whose action the hit is of; it stays the player's skill and damage.</summary>
+    public uint? By { get; init; }
+
     /// <summary>A totem of the player's uses it (skill_used_by_totem).</summary>
     public bool ByTotem { get; init; }
 

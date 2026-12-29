@@ -70,8 +70,8 @@ public sealed partial class InstanceSessionPoe2
 
     private const string BloodFont = "allies_in_font_of_blood_radius_leech_%_of_my_physical_damage_as_life", ManaFont = "allies_in_font_of_mana_radius_leech_%_of_my_physical_damage_as_mana",
         AngerFont = "allies_in_font_of_anger_radius_non_skill_base_all_damage_%_to_gain_as_fire_with_attacks", AngerGain = "non_skill_base_all_damage_%_to_gain_as_fire_with_attacks";
-    private static uint AngerKey => Poe2Build.Stat(17465);
-    private static uint BladeFontKey => Poe2Build.Stat(27938);
+    private static uint AngerKey => 17466u;
+    private static uint BladeFontKey => 27942u;
 
     // A totem with a font, and who stands in it.
     private bool InFont(Minion totem, string radius, (int X, int Y) at, double now) =>
@@ -84,12 +84,12 @@ public sealed partial class InstanceSessionPoe2
         double leeched = Poe2CombatRules.LeechDamage(dealt) * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i));
         var player = Walk.Cell(now);
         if (_playerLife > 0 && m.Stat(BloodFont) is > 0 and var life && InFont(totem, "font_of_blood_radius", player, now))
-            foreach (var msg in Leech(InstanceCombatPoe2.LifePool, leeched * life / 100)) yield return msg;
+            foreach (var msg in Leech(InstanceCombatPoe2.LifePool, leeched * RavenousLeech(i, now) * life / 100)) yield return msg;
         if (_playerLife > 0 && m.Stat(ManaFont) is > 0 and var mana && InFont(totem, "font_of_mana_radius", player, now))
             foreach (var msg in Leech(InstanceCombatPoe2.ManaPool, leeched * mana / 100)) yield return msg;
         if (m.Stat(BloodFont) is not (> 0 and var share)) yield break;
         foreach (var ally in _minions.Where(a => a.TotemRadius <= 0 && a.Life > 0 && a.Life < a.MaximumLife && InFont(totem, "font_of_blood_radius", MinionCell(a, now), now)).ToList())
-            if (HealAlly(ally, leeched * share / 100) is { } healed) yield return healed;
+            if (HealAlly(ally, leeched * RavenousLeech(i, now) * share / 100) is { } healed) yield return healed;
     }
 
     private int AngerFontAt((int X, int Y) at, double now) => _minions.Where(t => InFont(t, "font_of_anger_radius", at, now)).Select(t => t.Supports!.Stat(AngerFont)).DefaultIfEmpty(0).Max();
@@ -132,6 +132,10 @@ public sealed partial class InstanceSessionPoe2
     private const string QuenchStat = "support_consume_X_frenzy_charge_to_create_chilled_ground_around_buried_blades",
         QuenchGain = "support_buried_blade_%_damage_to_gain_as_cold_when_consuming_frenzy_charges_for_chilled_ground";
 
+    /// <summary>"causing the Triggering Skill to consume a Frenzy Charge if possible to Gain Cold damage" (GemEffects QuenchSupport), of a skill
+    /// that is channelled too: Blade Plunge's strike and blast. On unless <c>Game_POE2_QUENCH_TRIGGERING=0</c>.</summary>
+    public static bool QuenchTriggering { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_QUENCH_TRIGGERING") != "0";
+
     // The use of the supported skill, and its blades', gain cold when the use took a Frenzy Charge.
     private int QuenchCold(uint skillId) => WithCharge(skillId, ChargeTypePoe2.Frenzy, QuenchStat) > 0 ? GemModifiers(skillId).Stat(QuenchGain) : 0;
 
@@ -142,7 +146,7 @@ public sealed partial class InstanceSessionPoe2
         if (QuenchCold(skillId) <= 0) return [];
         var m = GemModifiers(skillId);
         return AddGround(new("ChilledGround", 0, cell, AreaCells(m.Stat("support_chilly_blades_chilled_ground_radius")) * blade.RadiusMultiplier,
-            m.Stat("support_chilly_blades_chilled_ground_duration_ms") / 1000.0 * blade.DurationMultiplier, Hostile: false, Dot: [], Key: $"quench:{_quenched++}")
+            m.Stat("support_chilly_blades_chilled_ground_duration_ms") / 1000.0 * GroundDuration(blade), Hostile: false, Dot: [], Key: $"quench:{_quenched++}")
         {
             Grows = GroundGrowth(blade, m.Stat("support_chilly_blade_ground_effect_radius_+%_per_second"), m.Stat("support_chilly_blade_ground_effect_radius_+%_max")),
         }, now);
@@ -171,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Catalysing Elements ----
 
-    // An elemental ground has boosted what the supported skill made (only the whirlwinds of the spear skills do so here): the discharge of its element.
+    // An elemental ground has boosted what the supported skill made (the whirlwinds of the spear skills, Twister's twisters and Tornado's storm): the discharge of its element.
     private IEnumerable<byte[]> CatalysingDischarge(uint skillId, (int X, int Y) at, DamageType element, double now)
     {
         if (GemModifiers(skillId).Stat("support_catalysing_elements_triggers_elemental_discharge") == 0 || GemOf(skillId) is not { } g) return [];

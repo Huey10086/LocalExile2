@@ -69,6 +69,12 @@ public sealed class Poe2CraftingData
         /// <summary>The uniques an Aldur's Legacy rune is of (base Id, name word): it does not go into them.</summary>
         public IReadOnlyList<(string Base, uint Word)> LegacyOf { get; init; } = [];
 
+        /// <summary>Whether it can be tattooed onto a Martial Artist (CanSocketInMartialArtistSlots).</summary>
+        public bool Tattoo { get; init; }
+
+        /// <summary>The next tier's BaseItemTypes Id (TierHigher), which a Masterwork Rune makes of it.</summary>
+        public string? Higher { get; init; }
+
         /// <summary>How many of it a character can have, null for any number.</summary>
         public AugmentLimit? Limit { get; init; }
     }
@@ -117,6 +123,10 @@ public sealed class Poe2CraftingData
 
     /// <summary>The stats of modifiers no multiplier changes (Stats.IsScalable false).</summary>
     public IReadOnlySet<string> Unscalable { get; init; } = new HashSet<string>();
+
+    /// <summary>Expedition2ElementalModConversions: the HASH16 of the same modifier of fire, cold, lightning and chaos (0: none), and whether it
+    /// is a resistance's row, which the runes of Aldur leave alone.</summary>
+    public IReadOnlyList<(IReadOnlyList<ushort> Mods, bool Resistance)> Conversions { get; init; } = [];
 
     /// <summary>The ItemClasses Ids whose items can be corrupted (CanBeCorrupted).</summary>
     public IReadOnlySet<string> Corruptible { get; init; } = new HashSet<string>();
@@ -214,7 +224,7 @@ public sealed class Poe2CraftingData
                     Strings(s.GetProperty("classes")), [.. s.GetProperty("stats").EnumerateArray().Select(v => (v[0].GetString()!, v[1].GetInt32()))],
                     s.TryGetProperty("group", out var g) ? g.GetInt32() : null))],
                 Flag(c, "corrupted", missing: true), Flag(c, "bound"))
-            { LegacyOf = !c.TryGetProperty("legacyOf", out var of) ? [] : [.. of.EnumerateArray().Select(u => (u[0].GetString()!, u[1].GetUInt32()))],
+            { Tattoo = Flag(c, "tattoo"), Higher = c.TryGetProperty("higher", out var higher) ? higher.GetString() : null, LegacyOf = !c.TryGetProperty("legacyOf", out var of) ? [] : [.. of.EnumerateArray().Select(u => (u[0].GetString()!, u[1].GetUInt32()))],
                 Limit = c.TryGetProperty("limit", out var lim) ? new(lim[0].GetString()!, lim[1].GetInt32(), lim[2].GetBoolean()) : null }).ToList();
         static string? Str(JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString() : null;
         var chanceable = root.TryGetProperty("chanceable", out var ch) ? Strings(ch).ToHashSet(StringComparer.Ordinal) : [];
@@ -247,6 +257,8 @@ public sealed class Poe2CraftingData
             ThreeToOne = three, Forgemarks = marks, Tablets = root.TryGetProperty("tablets", out var tab) ? Strings(tab) : [],
             Corruptible = root.TryGetProperty("corruptible", out var cor) ? Strings(cor).ToHashSet(StringComparer.Ordinal) : [],
             Unscalable = root.TryGetProperty("unscalable", out var fixedStats) ? Strings(fixedStats).ToHashSet(StringComparer.Ordinal) : [],
+            Conversions = !root.TryGetProperty("conversions", out var con) ? [] : [.. con.EnumerateArray().Select(r =>
+                ((IReadOnlyList<ushort>)[.. r.EnumerateArray().Take(4).Select(h => h.GetUInt16())], r[4].GetBoolean()))],
             VaalUniqueMods = root.TryGetProperty("vaalUniqueMods", out var vu) ? vu.EnumerateArray().Select(h => h.GetUInt16()).ToHashSet() : [],
             Siphoner = !root.TryGetProperty("siphoner", out var si) ? null : new(si.GetProperty("hash").GetUInt16(), si.GetProperty("percent").GetInt32(),
                 si.GetProperty("monsterLevel").GetInt32(), si.GetProperty("highestMonsterLevel").GetInt32(), [.. si.GetProperty("kills").EnumerateArray().Select(k => k.GetInt32())]),

@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         SpendRage(Math.Min(hit.Rage, _rage), now, sent);
         if (use.Has(hit.Set, "can_create_jagged_ground") && !use.Gem.Effect.Is("CannotCreateJaggedGround"))
-            sent.AddRange(LayJagged(use, hit.Centre, SetRadius(use, hit.Set), use.Value(hit.Set, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier, now));
+            sent.AddRange(LayJagged(use, hit.Centre, SetRadius(use, hit.Set), use.Value(hit.Set, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), now));
         return sent;
     }
 
@@ -82,6 +82,6 @@ public sealed partial class InstanceSessionPoe2
         _stormMessages.AddRange(ConsumeCharges(ChargeTypePoe2.Power, 1, now, out int taken, use.Modifiers.Stat(KeepsCharges)));
         if (taken == 0) return;
         double seconds = use.Value(0, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier;
-        _stormMessages.AddRange(GrantFor(RendBuff, seconds, now, use.SkillId, ("non_skill_base_all_damage_%_to_gain_as_lightning", Poe2Build.Stat(0x442b), use.Value(0, RendGain))));
+        _stormMessages.AddRange(GrantFor(RendBuff, seconds, now, use.SkillId, ("non_skill_base_all_damage_%_to_gain_as_lightning", 0x442cu, use.Value(0, RendGain))));
     }
 }

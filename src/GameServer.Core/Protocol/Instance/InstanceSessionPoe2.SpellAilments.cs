@@ -31,7 +31,7 @@ public sealed partial class InstanceSessionPoe2
     /// the monster burns for <see cref="IgnitePerSecond"/> of the hit's fire damage a second for <see cref="IgniteSeconds"/>.</summary>
     public const double IgniteSeconds = Poe2AilmentConstants.IgniteSeconds, IgnitePerSecond = 0.2;
 
-    private sealed class SpellAilment
+    internal sealed class SpellAilment
     {
         public double ChillUntil, Slow, SecondChillUntil, SecondSlow, FrozenUntil, Buildup, BuildupAt, ShockUntil, Shock, ShockFor;
         public readonly TimedModifiersPoe2 Flammability = new();
@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly Dictionary<int, SpellAilment> _spellAilments = [];
 
-    private SpellAilment SpellAilmentOf(int i) => _spellAilments.TryGetValue(i, out var a) ? a : _spellAilments[i] = new SpellAilment();
+    internal SpellAilment SpellAilmentOf(int i) => _spellAilments.TryGetValue(i, out var a) ? a : _spellAilments[i] = new SpellAilment();
 
     /// <summary>Whether the i-th monster is frozen at <paramref name="now"/>.</summary>
     public bool IsMonsterFrozen(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.FrozenUntil;
@@ -111,7 +111,7 @@ public sealed partial class InstanceSessionPoe2
     // "Pre-mitigation" damage, an ignite of "the final damage dealt by the Hit, but not any modifiers on the target that affect how
     // much damage they will take from the Hit". Flammability and chill take it before the defences too; the build-up of freeze and
     // electrocution and the chance to shock take it after them: by Path of Building, the client's texts say only "dealt".
-    private IEnumerable<byte[]> ApplyHitAilments(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
+    internal IEnumerable<byte[]> ApplyHitAilments(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
         IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now, bool attack)
     {
         if (BossTakesNone(i, now)) return [];   // the hit did nothing: no burn or poison that outlasts the intermission
@@ -126,6 +126,7 @@ public sealed partial class InstanceSessionPoe2
         int staff = attack && MainHandBase?.Wieldable == 16 ? of("quarterstaff_hit_damage_freeze_multiplier_+%") : 0;
         if (attack && CountsEmpowered(skillId)) staff += of("hit_damage_freeze_multiplier_+%_with_empowered_attacks");   // by its text
         bool ofHazard = flag("is_hazard") || mods.SkillTypes.Contains("TriggeredByTrap");
+        _hazardHit = ofHazard;
         int hazard = (ofHazard ? of(HazardBuildup) : 0) + (attack && flag(Ballistified) ? of(BallistaBuildup) : 0), hazardSlow = ofHazard ? of(HazardSlow) : 0;
         if (attack && _hitBy is null) hazard += AmbushBuildup(skillId);
         if (attack && LunarisHits(skillId)) staff += LunarisFreezeIncrease;
@@ -147,9 +148,9 @@ public sealed partial class InstanceSessionPoe2
         // combined_chance_to_ignite_+%_final, _to_shock_+%_final and combined_hit_damage_freeze_multiplier_+%_final, with casting_spell.
         double OfArchon(AilmentPoe2 a) => attack || _archon is null || CastEffect(skillId)?.Is("Spell") != true ? 1 : 1 + S(CombatStatsLocked(now),
             a switch { AilmentPoe2.Freeze => FreezeOfArchon, AilmentPoe2.Ignite => IgniteOfArchon, AilmentPoe2.Shock => ShockOfArchon, _ => "" }) / 100.0;
-        double Lasting(AilmentPoe2 a) => mods.AilmentDurationOf(a, Poe2HitStats.DurationIncrease(a, increase, bow) + (a == AilmentPoe2.Ignite ? stat(PelletDuration) : 0));
+        double Lasting(AilmentPoe2 a) => mods.AilmentDurationOf(a, Poe2HitStats.DurationIncrease(a, increase, bow) + OwnAilmentDuration(skillId, a) + (a == AilmentPoe2.Ignite ? stat(PelletDuration) : 0));
         // The client's virtual_shock_effect_+% (0x142788840): the skill's own increase is in the one sum with the player's.
-        double Magnitude(AilmentPoe2 a) => mods.AilmentEffectOf(a, Poe2HitStats.EffectIncrease(a, increase, attack ? LastAttackCritical : LastSpellCritical) + (a == AilmentPoe2.Shock ? stat("shock_effect_+%") : 0)
+        double Magnitude(AilmentPoe2 a) => mods.AilmentEffectOf(a, Poe2HitStats.EffectIncrease(a, increase, attack ? LastAttackCritical : LastSpellCritical) + (a == AilmentPoe2.Shock ? stat("shock_effect_+%") + of("shock_effect_+%_per_blade_pillar_in_presence") * BladesInPresence(now) : 0)
             // "Increases and Reductions to Light Radius also apply to Ignite Magnitude" (0x142787a58).
             + (a == AilmentPoe2.Ignite && _hitOfWeapon ? StrikingHandLocal("local_ignite_effect_+%") : 0)
             + (a == AilmentPoe2.Ignite && of("additive_modifiers_to_light_radius_also_apply_to_ignite_magnitude") != 0 ? of("light_radius_+%") : 0)
@@ -232,7 +233,7 @@ public sealed partial class InstanceSessionPoe2
             (freezeMore, electrocuteMore) = (freezeMore * ImmobilisationMore() * MarkedImmobilisation(i, now), electrocuteMore * ImmobilisationMore() * MarkedImmobilisation(i, now));
             bool freezes = canFreeze && !flag("never_freeze") && !flag("never_freeze_or_chill");
             canElectrocute |= electrocutesAll;
-            canElectrocute |= Own("base_lightning_damage_can_electrocute");
+            canElectrocute |= Own("base_lightning_damage_can_electrocute") || ElectrocutesOnShockedGround(i, now);
             bool byLightning = canElectrocute, byChaos = Own("base_chaos_damage_can_electrocute");   // 0x142780450
             canElectrocute = (byLightning || byChaos) && !NeverImmobilises && !Own("cannot_inflict_elemental_ailments") && !mods.NeverInflicts.Contains(AilmentPoe2.Electrocute);
             double electrocuting = Math.Round(TakenOf(t => electrocutesAll || t == Poe2DamageType.Lightning && (byLightning || !byChaos) || t == Poe2DamageType.Chaos && byChaos), MidpointRounding.AwayFromZero);
@@ -282,7 +283,11 @@ public sealed partial class InstanceSessionPoe2
             double more = 1 + stat("active_skill_ignite_chance_+%_final") / 100.0, flat = mods.AilmentChanceOf(AilmentPoe2.Ignite) * more;
             double own = mods.AilmentChanceOf(AilmentPoe2.Ignite, 100 * ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier) * Applied(AilmentPoe2.Ignite)) * more - flat;
             own *= OilyFlammability(i, now);
-            if (!ConsumedLately(i, "ignited", now)) a.Flammability.Add(own, Poe2AilmentConstants.FlammabilitySeconds, now);
+            if (!ConsumedLately(i, "ignited", now))
+            {
+                a.Flammability.Add(own, Poe2AilmentConstants.FlammabilitySeconds, now);
+                sent.AddRange(ShowFlammability(MonsterId(i), a.Flammability, now, added: true));
+            }
             // Ignited ground: "Igniting them when it reaches 50%" (KeywordPopups IgnitedGround), without a roll.
             if (!HeldByFrostflame(i, now) && !ConsumedLately(i, "ignited", now) && (flag(OnIgnitedGround) ? a.Flammability.Sum(now) >= 50 : flag("always_ignite") || _random.NextDouble() < (a.Flammability.Sum(now) + flat) / 100))
             {
@@ -306,12 +311,15 @@ public sealed partial class InstanceSessionPoe2
                 if (IgniteFaster(i, mods, now) is var faster && faster != 1) (perSecond, seconds) = (perSecond * faster, seconds / faster);
                 bool chaosIgnite = _blackflameHit || incarnate || _hitBy is null && Own("base_ignite_deals_chaos_instead");
                 string kindled = chaosIgnite ? ChaosIgnite : "ignite";
+                bool compounds = _hitBy is null && flag("active_skill_compounding_ignites") && !flag(OnIgnitedGround);
+                if (compounds) perSecond *= Compounded(i, kindled, skillId, now);
                 sent.AddRange(SpellAddDot(i, kindled, perSecond, now + seconds, now, "ignited"));
+                if (compounds) NoteCompound(i, skillId);
                 if (_addedDot is { } burn)
                 {
                     burn.Seconds = Math.Max(burn.Until - now, seconds);
                     burn.Had = [];   // From the Ashes: whom it has gone on to
-                    if (perSecond >= burn.PerSecond) NoteSpread(burn, attack, mods, faster * (1 + mods.AilmentFaster.GetValueOrDefault(AilmentPoe2.Ignite) / 100.0));   // the strongest one burns
+                    if (perSecond >= burn.PerSecond) NoteSpread(burn, attack, mods, faster * (1 + mods.AilmentFaster.GetValueOrDefault(AilmentPoe2.Ignite) / 100.0), stat);   // the strongest one burns
                 }
                 // Molten Blast: "Armour Break from Ignite damage", of each tick as Corrosion's from poison.
                 if (stat("armour_break_for_%_of_ignite_damage_over_ignite_duration") is > 0 and var breaks
@@ -360,9 +368,30 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
+    // "When Igniting a target which has already been Ignited by the same use of this Skill, the existing Ignite is removed to boost the new Ignite,
+    // multiplying its Magnitude by the total number of Ignites compounded this way" (KeywordPopups CompoundIgnite). A channel is one use, that
+    // is one action. Inferred: once the ignite has burned out, the next one of the same channel begins at one again.
+    private readonly Dictionary<int, (uint Skill, ushort Use, SpellDot Dot, int Count)> _compounds = [];
+    private int _compounding;
+
+    private int Compounded(int i, string key, uint skillId, double now)
+    {
+        _compounding = 1;
+        if (!_compounds.TryGetValue(i, out var on) || on.Skill != skillId || on.Use != _clientSequence || now >= on.Dot.Until || !_spellDots.Contains(on.Dot)) return 1;
+        SettleDots(i, key, now);
+        on.Dot.PerSecond = 0;       // the new one takes over what it still owes
+        return _compounding = on.Count + 1;
+    }
+
+    private void NoteCompound(int i, uint skillId)
+    {
+        if (_addedDot is { } dot) _compounds[i] = (skillId, _clientSequence, dot, _compounding);
+    }
+
     // A skill's own "more" of all its damaging ailments (Shattering Spite: 50 % less), beside its own of each
     // (virtual_damaging_ailment_effect_+%_final, 0x142786760, a factor of the ignite's, the bleeding's and the poison's).
-    private static double OwnDamagingMore(Func<string, int> stat) => 1 + stat("active_skill_damaging_ailment_effect_+%_final") / 100.0;
+    private static double OwnDamagingMore(Func<string, int> stat) => (1 + stat("active_skill_damaging_ailment_effect_+%_final") / 100.0)
+        * (1 + stat("gem_quality_earthquake_damaging_ailment_effect_+%_final") / 100.0);   // Earthquake's further quality, a factor of the same (0x14279aed0)
 
     // What of a hit's damage of one type the i-th monster's defences leave (the rules'; without them all of it).
     private double HitTaken(int i, Poe2DamageType type, double amount, uint skillId, double now, bool attack) => !CombatRules ? amount

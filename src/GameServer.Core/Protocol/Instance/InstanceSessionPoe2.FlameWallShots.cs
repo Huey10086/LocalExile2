@@ -41,7 +41,7 @@ public sealed partial class InstanceSessionPoe2
     private const int FlameWallPieceSize = 3;
 
     // A wall for the projectiles: its pieces with the time each came up, and when it went out.
-    private sealed class FlameWallGate(FlameWallAddedPoe2 added, double until)
+    internal sealed class FlameWallGate(FlameWallAddedPoe2 added, double until)
     {
         public FlameWallAddedPoe2 Added => added;
         public double Until = until;
@@ -49,7 +49,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The walls that burn and those of the last seconds: a spell's flight is known before, its hits ask later which wall it met.
-    private readonly List<FlameWallGate> _flameGates = [];
+    internal readonly List<FlameWallGate> _flameGates = [];
     private const double FlameGateKeptSeconds = 20;
 
     // What the wall adds to the projectile whose hit is dealt.
@@ -74,11 +74,13 @@ public sealed partial class InstanceSessionPoe2
     // A spell projectile's hit (or its explosion) after the first `steps` cells of its flight.
     private IEnumerable<byte[]> WithFlameWall(SpellCast c, ProjectileContinuationPoe2 state, int steps, Func<IEnumerable<byte[]>> hit)
     {
-        if (FlameWallMet(state.Trail, steps, ProjectileCollisionRadius(c.Def)) is not { } added) return hit();
-        var outer = _wallAdded;
-        _wallAdded = added;
+        if (CoatMet(state.Trail, steps) is int coat && _coat is null) return WithCoat(coat, () => WithFlameWall(c, state, steps, hit));
+        var added = FlameWallMet(state.Trail, steps, ProjectileCollisionRadius(c.Def));
+        var barrier = BarrierMet(state.Trail, steps, ProjectileCollisionRadius(c.Def));
+        var outer = (_wallAdded, _energised, _hitClone);
+        (_wallAdded, _energised, _hitClone) = (added ?? _wallAdded, barrier ?? _energised, state.Clone);
         try { return [.. hit()]; }
-        finally { _wallAdded = outer; }
+        finally { (_wallAdded, _energised, _hitClone) = outer; }
     }
 
     // An attack's projectile takes the wall's damage on: its use's damage is made again with it.
@@ -86,7 +88,7 @@ public sealed partial class InstanceSessionPoe2
     {
         p.FlameWalled = true;
         if (p.Use?.Walled is not { } walled) return;
-        var use = walled(added);
+        var use = walled(added) with { Coat = p.Use.Coat };
         var (before, after) = (p.Use.Damage(p.Set), use.Damage(p.Set));
         // A copy's share stays (InstanceSessionPoe2.Storms.cs).
         double share = before.Maximum > 0 ? p.Maximum / (double)before.Maximum : 1;

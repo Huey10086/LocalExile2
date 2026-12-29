@@ -11,16 +11,18 @@ namespace GameServer.Core.World;
 /// "main_chest" is the place of <see cref="ChestType"/>. The Red Vale's <c>G1_5SkeletonCountGuardCamp</c> is a camp without a chest of its own.</item>
 /// <item><b>Who</b>: the two packs of the area's ConquerorsHumanPacksPerArea row, its guards and the natives they fight. Recorded on the
 /// official server (once, 2026-12-27, build 1.0.1): the kinds and numbers of three supply camps and of the Red Vale's other camp are those of the rows.</item>
-/// <item><b>Rarity</b>: where the natives' row names an additional monster, it came, as the rare of its pack (two of two supply camps; the
-/// row that names none had no rare). The guards were magic once and normal once, the other camp's two packs normal: these are rolled as any pack
+/// <item><b>Rarity</b>: where the natives' row names an additional monster, it came as the rare of its pack in five of ten supply camps (28 and
+/// 27 Dec; the row that names none had no rare): <see cref="RareChance"/>. The guards were magic once and normal once, the other camp's two packs normal: these are rolled as any pack
 /// of the area (ours), but never rare.</item>
 /// <item><b>Places</b>: up to <see cref="Spread"/> cells from the spawner, the rare within <see cref="RareSpread"/>: the farthest recorded. How they
 /// are spread within that is ours (evenly).</item>
 /// <item><b>The chest</b> cannot be clicked until its state <c>unlocked</c> is 1 (SuppliesChestBase.ot). Recorded: opened within three seconds
 /// of the last death in three of three. That it unlocks with the death of the camp's last monster is ours.</item>
+/// <item><b>The small chest</b> stood at one of the room's two "small_chest" places in four of twelve camps (<see cref="SmallChestChance"/>), magic
+/// in all four.</item>
 /// </list>
-/// Not built: the two sides do not fight each other as they did there, Varek does not come to the Mud Burrow's camp after the fight, the
-/// room's two "small_chest" places stay empty (none was seen), and the league's own supplies are not counted.
+/// Not built: the two sides do not fight each other as they did there, Varek does not come to the Mud Burrow's camp after the fight, and the
+/// league's own supplies are not counted.
 /// </summary>
 public static class Poe2SupplyCamps
 {
@@ -36,11 +38,24 @@ public static class Poe2SupplyCamps
     public const string SkeletonCamp = "Metadata/Terrain/Leagues/Conquerors/Encounters/Act1/G1_5SkeletonCountGuardCamp";
     public const string ChestType = "Metadata/Chests/Conquerors/SuppliesChestCampaign";
 
+    /// <summary>The chance in percent of a camp's rare and of its small chest (above), and how much more life the rare has where guards fight its
+    /// pack: 10.4 times the normal monster's in three of three camps with guards (406, 406, 458), 8.0 in two of two without. Recorded on the
+    /// official server, 28 and 27 Dec, 1.0.1, monster levels 4 to 13. Where the factor comes from is not known.
+    /// <c>Game_POE2_SUPPLY_CAMP_ODDS=0</c>: the rare always, no factor, no small chest.</summary>
+    public const int RareChance = 50, SmallChestChance = 33;
+    public const double RareLifeBesideGuards = 1.3;
+    public static bool Odds { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SUPPLY_CAMP_ODDS") != "0";
+    public const string SmallChestType = "Metadata/Chests/Conquerors/SmallChest";
+
     /// <summary>How far from the spawner the farthest monster stood, and the farthest rare (cells; recorded).</summary>
     public const int Spread = 29, RareSpread = 8;
 
     /// <summary>A camp of a level: its spawner and the place of its chest.</summary>
-    public sealed record Place(Poe2Areas.PlacedObject Spawner, Poe2Areas.PlacedObject? Chest);
+    public sealed record Place(Poe2Areas.PlacedObject Spawner, Poe2Areas.PlacedObject? Chest)
+    {
+        /// <summary>The places of its small chest: one of them, or none (<see cref="SmallChestOf"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> Small { get; init; } = [];
+    }
 
     /// <summary>The packs of a camp, either of which can be missing.</summary>
     public sealed record Packs(Poe2MonsterPacks.Pack? Guards, Poe2MonsterPacks.Pack? Natives);
@@ -103,7 +118,7 @@ public static class Poe2SupplyCamps
         if (supply && packs.Natives?.Additional is { Count: > 0 } additional && additional.Where(a => known(a.Variety)).ToList() is { Count: > 0 } possible)
         {
             int roll = random.Next(possible.Sum(a => a.Count));
-            Add(possible.First(a => (roll -= a.Count) < 0).Variety, 1, true);
+            if (!Odds || random.Next(100) < RareChance) Add(possible.First(a => (roll -= a.Count) < 0).Variety, 1, true);
         }
         foreach (var (pack, side) in new[] { (packs.Guards, 0), (packs.Natives, 1) })
             if (pack is not null)
@@ -116,4 +131,18 @@ public static class Poe2SupplyCamps
     public static ChestObjectPoe2? ChestOf(Place camp, int number, Poe2Chests.Table table, Random random) =>
         camp.Chest is not { } at || table.Types.GetValueOrDefault(ChestType) is not { } type || !Poe2Chests.Writable(type) ? null
         : Poe2Chests.Of(type, at.X, at.Y, at.Rotation, null, Poe2Chests.RarityOf(type with { Rarity = "MagicOrRare" }, random)) with { Camp = number };
+
+    /// <summary>A camp's small chest, locked like the other, or null.</summary>
+    public static ChestObjectPoe2? SmallChestOf(Place camp, int number, Poe2Chests.Table table, Random random)
+    {
+        if (!Odds || camp.Small.Count == 0 || table.Types.GetValueOrDefault(SmallChestType) is not { } type || !Poe2Chests.Writable(type)
+            || random.Next(100) >= SmallChestChance) return null;
+        var at = camp.Small[random.Next(camp.Small.Count)];
+        return Poe2Chests.Of(type, at.X, at.Y, at.Rotation, null, 1) with { Camp = number };
+    }
+
+    /// <summary>The camp's monsters with the life its rare has beside guards.</summary>
+    public static IReadOnlyList<Poe2Monster> WithCampLife(IReadOnlyList<Poe2Monster> camp, Packs packs, Func<Poe2Monster, bool> rare) =>
+        !Odds || packs.Guards is null ? camp
+        : [.. camp.Select(m => rare(m) ? m with { Object = m.Object with { Life = (uint)Math.Floor(m.Object.Life * RareLifeBesideGuards) } } : m)];
 }

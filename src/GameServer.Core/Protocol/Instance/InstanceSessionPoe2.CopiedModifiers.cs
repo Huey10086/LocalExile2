@@ -17,18 +17,18 @@ public sealed partial class InstanceSessionPoe2
     // The affixes' stats that a player has too, with their keys (Stats.dat row + 1).
     private static readonly IReadOnlyDictionary<string, uint> CopiedStats = new Dictionary<string, uint>(StringComparer.Ordinal)
     {
-        ["non_skill_base_all_damage_%_to_gain_as_fire"] = Poe2Build.Stat(17449), ["non_skill_base_all_damage_%_to_gain_as_cold"] = Poe2Build.Stat(17450),
-        ["non_skill_base_all_damage_%_to_gain_as_lightning"] = Poe2Build.Stat(17451), ["non_skill_base_all_damage_%_to_gain_as_chaos"] = Poe2Build.Stat(17452),
-        ["physical_damage_+%"] = 27, ["attack_and_cast_speed_+%"] = Poe2Build.Stat(1872), ["base_movement_velocity_+%"] = 173,
-        ["critical_strike_chance_+%"] = 544, ["accuracy_rating_+%"] = 85, ["hit_damage_stun_multiplier_+%"] = Poe2Build.Stat(17239),
-        ["stun_threshold_+%"] = Poe2Build.Stat(3309), ["life_regeneration_rate_per_minute_%"] = 441, ["base_self_critical_strike_multiplier_-%"] = 98,
+        ["non_skill_base_all_damage_%_to_gain_as_fire"] = 17450u, ["non_skill_base_all_damage_%_to_gain_as_cold"] = 17451u,
+        ["non_skill_base_all_damage_%_to_gain_as_lightning"] = 17452u, ["non_skill_base_all_damage_%_to_gain_as_chaos"] = 17453u,
+        ["physical_damage_+%"] = 27, ["attack_and_cast_speed_+%"] = 1873u, ["base_movement_velocity_+%"] = 173,
+        ["critical_strike_chance_+%"] = 544, ["accuracy_rating_+%"] = 85, ["hit_damage_stun_multiplier_+%"] = 17240u,
+        ["stun_threshold_+%"] = 3310u, ["life_regeneration_rate_per_minute_%"] = 441, ["base_self_critical_strike_multiplier_-%"] = 98,
         ["base_resist_all_elements_%"] = 137, ["base_chaos_damage_resistance_%"] = 146,
         ["base_fire_damage_resistance_%"] = 140, ["base_maximum_fire_damage_resistance_%"] = 943,
         ["base_cold_damage_resistance_%"] = 142, ["base_maximum_cold_damage_resistance_%"] = 944,
         ["base_lightning_damage_resistance_%"] = 144, ["base_maximum_lightning_damage_resistance_%"] = 945,
         ["number_of_additional_projectiles"] = 169, ["number_of_chains"] = 168,
-        ["global_poison_on_hit"] = Poe2Build.Stat(2238), ["global_bleed_on_hit"] = Poe2Build.Stat(19650), ["always_ignite"] = 192, ["all_damage_can_ignite"] = Poe2Build.Stat(4727),
-        ["always_shock"] = 193, ["all_damage_can_shock"] = Poe2Build.Stat(4726), ["inflict_impale_X_times_on_hit"] = Poe2Build.Stat(28293), ["cannot_extract_impale"] = Poe2Build.Stat(21270),
+        ["global_poison_on_hit"] = 2239u, ["global_bleed_on_hit"] = 19652u, ["always_ignite"] = 192, ["all_damage_can_ignite"] = 4728u,
+        ["always_shock"] = 193, ["all_damage_can_shock"] = 4727u, ["inflict_impale_X_times_on_hit"] = 28297u, ["cannot_extract_impale"] = 21273u,
     };
 
     private readonly List<Poe2MonsterRarity.Mod> _copiedModifiers = [];

@@ -19,19 +19,19 @@ public static class InstanceInventoriesPoe2
     /// <summary>The inventory id the server gives a row, as on PoE1 (row + 1).</summary>
     public static uint InventoryId(byte row) => row + 1u;
 
-    /// <summary>Every Inventories.datc64 row of 0.5.5e (121, dumped from data/balance/inventories.datc64). As on PoE1 the
-    /// UI looks inventories up when it is built on entering (0x14042daa0 throws "Invalid inventory id" when the lookup
-    /// 0x141cf1b70 finds nothing), so an empty inventory is registered for every row.</summary>
-    private static readonly Slot[] Rows055 =
+    /// <summary>Every Inventories.datc64 row of the client (138, Steam build 27643583). As on PoE1 the UI looks inventories up when it is
+    /// built on entering (0x14042daa0 of build 26744644 throws "Invalid inventory id" when the lookup 0x141cf1b70 finds nothing), so an
+    /// empty inventory is registered for every row.</summary>
+    public static readonly Slot[] PlayerDefaults =
     [
         new(0, 0, 12, 5, false, false), new(1, 1, 2, 3, true, true), new(2, 2, 2, 4, true, true),
         new(3, 3, 2, 4, true, true), new(4, 4, 2, 2, true, true), new(5, 5, 1, 1, true, true),
         new(6, 6, 1, 1, true, true), new(7, 6, 1, 1, true, true), new(8, 7, 2, 2, true, true),
-        new(9, 8, 2, 2, true, true), new(10, 9, 2, 1, true, true), new(11, 10, 5, 2, false, true),
+        new(9, 8, 2, 2, true, true), new(10, 9, 2, 1, true, true), new(11, 10, 8, 2, false, true),
         new(12, 11, 4, 4, true, false), new(13, 12, 2, 2, false, false), new(14, 2, 2, 4, true, true),
         new(15, 3, 2, 4, true, true), new(16, 15, 2, 4, true, false), new(17, 15, 2, 4, true, false),
         new(18, 15, 2, 4, true, false), new(19, 15, 2, 4, true, false), new(20, 15, 2, 4, true, false),
-        new(21, 15, 2, 4, true, false), new(22, 15, 2, 4, true, false), new(23, 13, 57, 1, false, false),
+        new(21, 15, 2, 4, true, false), new(22, 15, 2, 4, true, false), new(23, 13, 70, 1, false, false),
         new(24, 14, 10, 4, false, false), new(25, 12, 6, 1, false, false), new(26, 17, 1, 1, false, false),
         new(27, 15, 4, 8, true, false), new(28, 15, 2, 4, true, false), new(29, 15, 5, 1, false, false),
         new(30, 16, 3, 1, false, false), new(31, 15, 2, 4, true, false), new(32, 15, 2, 5, false, false),
@@ -55,7 +55,7 @@ public static class InstanceInventoriesPoe2
         new(84, 4, 2, 2, true, false), new(85, 7, 2, 2, true, false), new(86, 8, 2, 2, true, false),
         new(87, 2, 2, 4, true, false), new(88, 3, 2, 4, true, false), new(89, 15, 2, 4, true, false),
         new(90, 17, 2, 2, true, false), new(91, 15, 6, 4, false, false), new(92, 17, 2, 2, true, false),
-        new(93, 56, 1, 1, true, false), new(94, 57, 3, 2, false, false), new(95, 57, 8, 1, false, false),
+        new(93, 56, 1, 1, true, false), new(94, 57, 3, 3, false, false), new(95, 57, 8, 1, false, false),
         new(96, 58, 4, 1, false, false), new(97, 0, 4, 5, false, false), new(98, 15, 2, 4, true, false),
         new(99, 15, 2, 4, true, false), new(100, 59, 1, 1, true, false), new(101, 6, 1, 1, true, true),
         new(102, 15, 8, 4, false, false), new(103, 15, 4, 4, true, false), new(104, 63, 1, 1, true, false),
@@ -64,42 +64,13 @@ public static class InstanceInventoriesPoe2
         new(111, 68, 4, 4, true, false), new(112, 15, 60, 1, false, false), new(113, 15, 60, 1, false, false),
         new(114, 17, 2, 3, true, false), new(115, 15, 4, 3, false, false), new(116, 70, 1, 1, true, false),
         new(117, 15, 3, 1, false, false), new(118, 15, 1, 1, true, false), new(119, 15, 2, 4, true, false),
-        new(120, 40, 12, 10, false, false)
+        new(120, 40, 12, 10, false, false), new(121, 15, 1, 1, true, false), new(122, 15, 1, 1, true, false),
+        new(123, 15, 1, 1, true, false), new(124, 15, 1, 1, true, false), new(125, 15, 2, 4, true, false),
+        new(126, 15, 2, 4, true, false), new(127, 73, 20, 3, false, false), new(128, 74, 3, 3, false, false),
+        new(129, 15, 8, 4, false, false), new(130, 15, 2, 4, true, false), new(131, 15, 2, 4, true, false),
+        new(132, 75, 4, 1, false, true), new(133, 15, 1, 1, true, false), new(134, 15, 6, 4, false, false),
+        new(135, 15, 2, 4, true, false), new(136, 15, 2, 4, true, false), new(137, 15, 2, 4, true, false)
     ];
-
-    /// <summary>1.0.0's Inventories.datc64 rows that 0.5.5e does not have or has with another size (134 rows).</summary>
-    private static readonly Slot[] Added100 =
-    [
-        new(11, 10, 8, 2, false, true),
-        new(23, 13, 70, 1, false, false),
-        new(94, 57, 3, 3, false, false),
-        new(121, 15, 1, 1, true, false),
-        new(122, 15, 1, 1, true, false),
-        new(123, 15, 1, 1, true, false),
-        new(124, 15, 1, 1, true, false),
-        new(125, 15, 2, 4, true, false),
-        new(126, 15, 2, 4, true, false),
-        new(127, 73, 20, 3, false, false),
-        new(128, 74, 3, 3, false, false),
-        new(129, 15, 8, 4, false, false),
-        new(130, 15, 2, 4, true, false),
-        new(131, 15, 2, 4, true, false),
-        new(132, 75, 4, 1, false, true),
-        new(133, 15, 1, 1, true, false)
-    ];
-
-    /// <summary>1.0.1's rows that 1.0.0 does not have (UniqueExchange6 and 7, 138 rows).</summary>
-    private static readonly Slot[] Added101 =
-    [
-        new(134, 15, 6, 4, false, false),
-        new(135, 15, 2, 4, true, false),
-        new(136, 15, 2, 4, true, false),
-        new(137, 15, 2, 4, true, false)
-    ];
-
-    /// <summary>The rows of the client being served.</summary>
-    public static readonly Slot[] PlayerDefaults = Poe2Build.Is100
-        ? [.. Rows055.Where(s => Added100.All(a => a.Row != s.Row)).Concat(Added100).OrderBy(s => s.Row), .. Poe2Build.Is101 ? Added101 : []] : Rows055;
 
     /// <summary>
     /// S→C 0xdf (class 0x1431064e0, read 0x140ca2c20; local player dispatcher 0x142106bb0): PoE1's add inventory 0xc0,
@@ -124,6 +95,13 @@ public static class InstanceInventoriesPoe2
         foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
         return w.U8(0).ToArray();
     }
+
+    public const ushort RemoveInventoryId = 0xe0;
+
+    /// <summary>S→C 0xe0 (1.0.1: wire 0xed, handler case 0x142500b2d): the inventory is taken out of its manager's list: u8 route, u8
+    /// manager, u32 id. The official server sends it for the reward window's (28 Dec, 1.0.1: 4 of 4 windows).</summary>
+    public static byte[] RemoveInventory(uint inventoryId, byte manager) =>
+        new LoginWriter().U16(RemoveInventoryId).U8(0).U8(manager).U32(inventoryId).ToArray();
 
     /// <summary>The length of an <see cref="AddInventory"/> without a sub-stash key.</summary>
     public const int AddInventoryLength = 14;

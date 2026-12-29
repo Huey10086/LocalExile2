@@ -13,7 +13,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private const string IceTipped = "IceTippedArrowsPlayer", IceTippedFragment = "IceTippedArrowsIceFragmentPlayer", IceTippedBuff = "shearing_bolts";
+    internal const string IceTipped = "IceTippedArrowsPlayer";
+    private const string IceTippedFragment = "IceTippedArrowsIceFragmentPlayer", IceTippedBuff = "shearing_bolts";
 
     // What an attack it empowers carries: its skill, how much it converts and who its fragments have come from.
     internal sealed record IceTips(uint SkillId, int Converts, HashSet<int> Struck);
@@ -50,7 +51,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var stats = SkillStatBag(cast.SkillId);
             double seconds = stats.GetValueOrDefault("base_osm_duration") / 1000.0 * GemModifiers(cast.SkillId).DurationMultiplier;
-            int attacks = stats.GetValueOrDefault("shearing_bolts_number_of_empowered_attacks") + GemModifiers(cast.SkillId).Stat(EmpowersMore);
+            int attacks = stats.GetValueOrDefault("shearing_bolts_number_of_empowered_attacks") + GemModifiers(cast.SkillId).Stat(EmpowersMore);     // 0x14171a240 of 1.0.1
             _iceTips = (cast.SkillId, attacks, stats.GetValueOrDefault("shearing_bolts_non_skill_base_physical_damage_%_to_convert_to_cold"), t + seconds);
             return ApplyBuff(PlayerId, IceTippedBuff, seconds, t, cast.SkillId, stacks: attacks);
         }, cancellable: true);

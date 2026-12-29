@@ -199,7 +199,7 @@ public sealed class Poe2WorldMap
         var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1")), overlap = int.Parse(master.GetValueOrDefault("RoomOverlap", "1"));
         int buffer = int.Parse(master.GetValueOrDefault("OuterBufferSize", "0"));
-        var roomSet = new DungeonRoomSet(files, master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
+        var roomSet = files.RoomSet(master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
         string? tileSet = master.TryGetValue("TileSet", out var ts) ? TerrainText.Resolve(masterPath, ts) : null;
 
         // 0x141fb2ff0: the act's pins' types (MapPins +0x8c). 0x141fb4540 lists MapPins by act (+0x48).
@@ -372,7 +372,7 @@ public sealed class Poe2WorldMap
     {
         int pin = PinFor(area);
         if (pin < 0 || _placed.Count == 0) return [];
-        var all = Poe2Build.Is100 ? Propagate100(variant) : Propagate(variant);
+        var all = Propagate100(variant);
         return all.TryGetValue(pin, out var slots) ? slots : Slots(pin);
     }
 

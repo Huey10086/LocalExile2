@@ -7,9 +7,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Echoing Strikes has no server code, and the plain action the server answered with ended the client (0x141cab309:
-    /// the copy it makes of the running action, 0x141c2ace0, has no component at +0x4a0). Seen without a Frenzy Charge; whether it
-    /// holds with one is not known, so the skill is refused until it is built.</summary>
+    /// <summary>Echoing Strikes (InstanceSessionPoe2.EchoingStrikes.cs). It once ended the client (0x141cab309: the copy it makes of the
+    /// running action, 0x141c2ace0, had no component at +0x4a0, as its record lacked the count of empowered skills). The record has the count
+    /// now, which no client has shown to be enough: refused until the lab has cast it.</summary>
     internal const string EchoingStrikesEffect = "EchoingStrikesPlayer";
 
     /// <summary>Skills that hung the real client. Cluster Grenade (lab, prep-10): the client makes the small grenades itself from the
@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
     /// of their server code switch it off, there is no client there; the lab opens the untried ones with <see cref="Untried"/>.</summary>
     internal bool RefusesClientEnders { get; set; } = true;
 
-    private static readonly (string Stat, ChargeTypePoe2[] Types)[] ChargeNeeds =
+    internal static readonly (string Stat, ChargeTypePoe2[] Types)[] ChargeNeeds =
     [
         ("active_skill_requires_X_endurance_charges", [ChargeTypePoe2.Endurance]),
         ("active_skill_requires_X_frenzy_charges", [ChargeTypePoe2.Frenzy]),
@@ -39,14 +39,14 @@ public sealed partial class InstanceSessionPoe2
     // Whether a skill is refused because it could end the client, whatever gives it: a gem, a passive, an item's
     // modifier or the weapon itself (a Roaring Staff's Unleash, the only one of the listed skills that an item base grants).
     private bool ClientEnderRefused(uint skillId) =>
-        Poe2Build.Is100 && CastEffect(skillId)?.Id is { } effect
+        CastEffect(skillId)?.Id is { } effect
             && (UntriedSkillRefused(effect) || RefusesClientEnders && HangRefused(effect, Untried, World.Poe2FurtherSetStats.Enabled));
 
     private bool ChargesRefused(uint skillId, double now) => ClientEnderRefused(skillId) || MissingCharges(skillId, now);
 
     private bool MissingCharges(uint skillId, double now)
     {
-        if (!Poe2Build.Is100 || GemOf(skillId) is not { } g) return false;
+        if (GemOf(skillId) is not { } g) return false;
         if (g.Gem.Effect.Id == PinnacleOfPowerEffect && _charges.Count(ChargeTypePoe2.Power, now) == 0) return true;   // HasUsageCondition: nothing to consume
         if (SkillSlotClosed(InstanceGemsPoe2.SlotOf(skillId))) return true;
         // Ancestral Bond: "No cost or Charge requirement for placing Totems".

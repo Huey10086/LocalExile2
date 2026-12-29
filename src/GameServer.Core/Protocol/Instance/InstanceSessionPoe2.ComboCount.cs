@@ -18,16 +18,16 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>virtual_skill_required_number_of_combo_stacks, combo_stacks_decay_delay_ms, virtual_skill_is_combo_stacking,
     /// number_of_tempest_bells_allowed, difficulty_of_meeting_conditional_requirement_+% and the player's number_of_active_tempest_bells.</summary>
-    public static uint ComboNeededStat => Poe2Build.Stat(0x4aec);
-    public static uint ComboDecayStat => Poe2Build.Stat(0x4aee);
-    public static uint ComboStackingStat => Poe2Build.Stat(0x4e4e);
-    public static uint BellsAllowedStat => Poe2Build.Stat(0x47e3);
-    public static uint ComboHarderStat => Poe2Build.Stat(0x5208);
-    public static uint ActiveBellsStat => Poe2Build.Stat(0x47e4);
+    public static uint ComboNeededStat => 0x4aedu;
+    public static uint ComboDecayStat => 0x4aefu;
+    public static uint ComboStackingStat => 0x4e50u;
+    public static uint BellsAllowedStat => 0x47e4u;
+    public static uint ComboHarderStat => 0x520au;
+    public static uint ActiveBellsStat => 0x47e5u;
 
     // What the striking action adds, asked of it by 0x1423db3c0 and 0x1423dc1f0.
-    private static readonly (string Name, uint Key)[] ComboGainStats =
-        [("additional_combo_gain_chance_%", Poe2Build.Stat(0x4e49)), ("additional_combo_gain_on_hit", Poe2Build.Stat(0x578a)), ("can_gain_combo_from_any_attack_hit", Poe2Build.Stat(0x578c)), ("share_combo_across_weapon_sets_and_weapon_types", Poe2Build.Stat(0x578d))];
+    internal static readonly (string Name, uint Key)[] ComboGainStats =
+        [("additional_combo_gain_chance_%", 0x4e4bu), ("additional_combo_gain_on_hit", 0x578bu), ("can_gain_combo_from_any_attack_hit", 0x578du), ("share_combo_across_weapon_sets_and_weapon_types", 0x578eu)];
 
     /// <summary>
     /// The stats of a skill's record that the client counts Combo by, none while <see cref="ComboCountEnabled"/> is off. For a skill that
@@ -38,7 +38,7 @@ public sealed partial class InstanceSessionPoe2
     /// <param name="supports">The supports' sum of a stat.</param>
     public static IReadOnlyList<(uint Key, int Value)> ComboStats(Poe2Gems.Effect effect, Func<string, int> own, Func<string, int> supports, SkillModifiers modifiers, IReadOnlyDictionary<string, int>? player)
     {
-        if (!Poe2Build.Is100 || !ComboCountEnabled) return [];
+        if (!ComboCountEnabled) return [];
         var stats = new List<(uint, int)>();
         if (Math.Max(0, own(NeedsCombo) + supports("support_combo_finisher_required_number_of_combo_stacks")) is > 0 and var needed)
         {

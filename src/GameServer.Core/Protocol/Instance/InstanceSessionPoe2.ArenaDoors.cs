@@ -15,9 +15,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// known here stays a picture on both.</para>
 /// <para>Who stands in the doorway is put beside the field (BossForceFieldDoor.ot: shunt_objects_away). The client does it itself only where it
 /// runs the world alone, not in lockstep (<c>0x142245470</c>, build 27643583: world +0x68c), so the server says where (0x1dd).</para>
-/// <para>OURS: the field waits for a player who is not in the arena yet, and goes down for one who has left it without his feet (a checkpoint's
-/// travel). Many bosses notice him here from outside their door (MaxAgroRange 135, the door 86 cells away: the Goblin Giant), and what
-/// the real server does there is not in the client. Without it he would stand before a closed arena for good.</para>
+/// <para>The fight begins, and the field shuts, with the player inside: recorded five of five (<see cref="World.Poe2ArenaDoors.ShutsInside"/>). OURS: a boss
+/// hit from outside fights at once and his field waits for the player, and it goes down for one who has left the arena without his feet (a checkpoint's travel).</para>
+/// <para>The way out behind the Executioner (<see cref="World.Poe2ArenaDoors.StageBlocking"/>) is a door of its own, shut from the start until he falls.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -46,7 +46,20 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private Poe2FieldGround? FieldOf(int o) => FieldGrounds.FirstOrDefault(f => f.At == (_objects[o].GridX, _objects[o].GridY));
+    // How often the ground is searched while she stands outside (ours).
+    private const double OutsideAgainAfter = 0.25;
+
+    // Whether the player is still on the other side of the i-th boss's field: then his fight does not begin by itself (World.Poe2ArenaDoors.ShutsInside).
+    private bool OutsideArena(int i, BossState b, (int X, int Y) player, double now)
+    {
+        if (!World.Poe2ArenaDoors.ShutsInside || !World.Poe2ArenaDoors.Enabled || !_arenaDoors.TryGetValue(i, out var doors)) return false;
+        if (now < b.OutsideUntil) return true;
+        bool outside = SidesOf(i, [.. doors.Select(FieldOf).OfType<Poe2FieldGround>()]) is { } sides && On(sides.Out, player);
+        b.OutsideUntil = outside ? now + OutsideAgainAfter : double.NegativeInfinity;
+        return outside;
+    }
+
+    private Poe2FieldGround? FieldOf(int o) => World.Poe2ArenaDoors.Enabled ? FieldGrounds.FirstOrDefault(f => f.At == (_objects[o].GridX, _objects[o].GridY)) : null;
 
     private List<byte[]> CloseArenaDoors(int boss, BossContextPoe2 ctx)
     {
@@ -92,7 +105,7 @@ public sealed partial class InstanceSessionPoe2
     private (bool[] In, bool[] Out)? SidesOf(int boss, List<Poe2FieldGround> fields)
     {
         if (fields.Count == 0) return null;
-        var spawn = BossSpawnOf(boss);
+        var spawn = _bosses.TryGetValue(boss, out var b) ? StandsForField(boss, b) : BossSpawnOf(boss);     // the Vermin Lord: where his entrance ends
         var ground = fields[0];
         bool Open(int x, int y) => x >= 0 && y >= 0 && x < ground.Width && y < ground.Walk.Length / ground.Width && ground.Walk[y * ground.Width + x] != 0;
         if ((Open(spawn.X, spawn.Y) ? spawn : NearestOpen(spawn, Open)) is not { } from) return null;
@@ -110,6 +123,7 @@ public sealed partial class InstanceSessionPoe2
         if (_arenaFights[boss] is not { } sides) return SetArenaDoors(boss, ctx, DoorClosed);   // nothing known of the ground: a picture
         var player = Walk.Cell(now);
         if (!On(sides.In, player) && !fields.Any(f => f.Covers(player.X, player.Y))) return [];     // still outside
+        if (StillEnters(boss, sides.In, now)) return [];
         foreach (var f in fields) f.Set(true, FieldGrounds);
         var aside = Aside(fields, player, Poe2ClientReach.Player.ObjectSize);
         if (!On(sides.In, aside ?? player))
@@ -175,4 +189,28 @@ public sealed partial class InstanceSessionPoe2
         }
         return sent;
     }
+
+    // As recorded: first the ground, then the look.
+    private List<byte[]> SetArenaDoor(int o, byte state, bool shut)
+    {
+        var sent = new List<byte[]>();
+        var before = _objects[o];
+        var after = before with { TransitionState = state };
+        var grounds = !World.Poe2ArenaDoors.Enabled ? [] : DoorGrounds.Where(g => g.At == (before.GridX, before.GridY)
+            && string.Equals(g.Door, before.TypePath, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (grounds.Count > 0 && before.Shut != shut)
+        {
+            foreach (var g in grounds) if (shut) g.Shut(); else g.Open();
+            sent.Add(ChestObjectPoe2.BlockageMessage(ServerObjectId(o), shut));
+            after = after with { Shut = shut };
+        }
+        _objects[o] = after;
+        sent.AddRange(InPlaceUpdates(o, before, after));
+        return sent;
+    }
+
+    // The way out behind the Executioner opens as he falls.
+    private List<byte[]> OpenStage(int boss) => _monsters[boss].VarietyId != Act1BossScripts.Executioner ? []
+        : [.. Enumerable.Range(0, _objects.Length).Where(o => string.Equals(_objects[o].TypePath, World.Poe2ArenaDoors.StageBlocking, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(o => SetArenaDoor(o, 2, shut: false))];
 }

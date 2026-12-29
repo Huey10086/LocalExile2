@@ -33,7 +33,7 @@ public sealed class Poe2Buffs
 
     /// <summary>The client whose code the lists are measured on (Steam build 27491293, for 1.0.1 27643583): the PE header's time and image
     /// size, as buffs.py writes them. To change with buff-lists.json after a client update.</summary>
-    public static string Client => Protocol.Poe2Build.Is101 ? "6b2c9cca-5406000" : "6b246b56-53e7000";
+    public static string Client => "6b2c9cca-5406000";
 
     /// <summary>Why the table's lists are not trusted, or null when they are.</summary>
     public string? Unsafe { get; private init; }

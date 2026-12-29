@@ -22,7 +22,7 @@ public sealed partial class InstanceSessionPoe2
     // "Each Runic Binding grants 10% reduced Spell Damage and 2% reduced Skill cost Efficiency." A new one starts the time of all anew, as
     // the row's MergeMode 4 does for the other counters.
     private List<byte[]> SetBindings(int count, double now) => SetStacks(RunicBinding, count, MaximumBindings, BindingSeconds, now,
-        ("base_skill_cost_efficiency_+%", Poe2Build.Stat(0x5855), -2), ("spell_damage_+%", 26, -10));
+        ("base_skill_cost_efficiency_+%", 0x5856u, -2), ("spell_damage_+%", 26, -10));
 
     // "Each Unbound Potential grants 20% increased Damage, 10% increased Armour, and 10% increased Energy Shield."
     private List<byte[]> SetPotential(int count, double now) => SetStacks(UnboundPotential, count, MaximumBindings, PotentialLostSeconds, now,

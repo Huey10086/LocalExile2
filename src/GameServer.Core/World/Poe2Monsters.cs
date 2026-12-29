@@ -43,6 +43,8 @@ public static class Poe2Monsters
     /// <param name="TamedAs">The variety its companion or spectre is instead of itself (SpectreOverrides).</param>
     /// <param name="Spectre">Its HASH16 when Bind Spectre can bind it, by which the gem item names it; 0 for any other.</param>
     /// <param name="WeaponSets">Its Stats have enable_weapon_sets, as a player's (the Squire, Lightning Mirage's clones).</param>
+    /// <param name="CorpseUnusable">Its Life has corpse_usable = false; false when the file predates it.</param>
+    /// <param name="CorpseStays">Its Life has prevent_corpse_sinking = true.</param>
     /// <param name="SharedTimers">How many define_shared_timer entries its StateMachine has.</param>
     public sealed record Variety(string Id, ushort Row, string[] Components, string[]? SharedStates = null,
         string? Name = null, int LifeMultiplier = 100, int DamageMultiplier = 100, int ExperienceMultiplier = 100,
@@ -52,8 +54,11 @@ public static class Poe2Monsters
         int SpeedRollMin = 0, int SpeedRollMax = 0, bool SpeedRollWalk = true, int SharedTimers = 0, TotemSkill? Totem = null,
         int SecondarySize = 0, int TargetingSize = 0, int Pushiness = 0, int? EvasionRatio = null,
         int? ArmourRatio = null, int EnergyShieldRatio = 0, int[]? Resistances = null, int Critical = 0, ushort Beast = 0, string? TamedAs = null,
-        ushort Spectre = 0, bool WeaponSets = false, int MinAgroRange = 0)
+        ushort Spectre = 0, bool WeaponSets = false, int MinAgroRange = 0, bool CorpseUnusable = false, bool CorpseStays = false)
     {
+        /// <summary>Its row's ExperienceMultiplier, where its rarity's experience is already in <see cref="ExperienceMultiplier"/>.</summary>
+        [System.Text.Json.Serialization.JsonIgnore] public int? OwnExperience { get; init; }
+
         /// <summary>Its Positioned body on the client.</summary>
         [System.Text.Json.Serialization.JsonIgnore]
         public Poe2ClientReach.Body Body => Poe2ClientReach.Body.Monster(ObjectSize, SecondarySize, TargetingSize);
@@ -201,6 +206,10 @@ public static class Poe2Monsters
         public Poe2HitTypes.Hit? HitProfile { get; init; }
         public bool AreaImpact { get; init; }
         public ColdDrain? ColdDot { get; init; }
+
+        /// <summary>The sequence of the action that strikes, from which a new count of the target's evasion starts
+        /// (<see cref="EvasionEntropy.ClientStart"/>); null for a hit of no numbered action.</summary>
+        public ushort? Sequence { get; init; }
 
         /// <summary>The stats the skill's record carries beside the hand's (<see cref="RangedSkill.RecordStats"/>), or null.</summary>
         public IReadOnlyList<(uint Key, int Value)>? SkillStats { get; init; }
@@ -413,7 +422,7 @@ public static class Poe2Monsters
             uint shield = minion ? 0 : MonsterEnergyShield(v, stats);
             bool byState = v.SharedStates?.Contains("height") == true;
             monsters.Add(new(v.Id, v.Row, level, new MonsterObjectPoe2(o.X, o.Y, minion ? MinionLife(v, stats) : Life(v, stats) - shield, v.Components, o.Rotation,
-                o.Model, SharedStates: v.SharedStates, Skills: skills) { ExtraStats = minion ? [] : Poe2MonsterRarity.SpeedStats(_ => 0, final: Poe2MonsterSpeeds.Default.Attack(v.Id, null)), EnergyShield = shield, Held = v.HeldAt(o.X, o.Y), SharedTimers = v.SharedTimers, WeaponSets = v.WeaponSets, Height = byState ? null : o.Height, StateHeight = byState ? o.Height : null }, v, stats, attack, ranged) { Placement = o.Placement });
+                o.Model, SharedStates: v.SharedStates, Skills: skills) { ExtraStats = minion ? [] : Poe2MonsterRarity.SpeedStats(_ => 0, final: Poe2MonsterSpeeds.Default.Attack(v.Id, null)), EnergyShield = shield, Held = v.HeldAt(o.X, o.Y), SharedTimers = v.SharedTimers, WeaponSets = v.WeaponSets, CorpseUnusable = v.CorpseUnusable, CorpseStays = v.CorpseStays, Height = byState ? null : o.Height, StateHeight = byState ? o.Height : null }, v, stats, attack, ranged) { Placement = o.Placement });
         }
         return monsters;
     }

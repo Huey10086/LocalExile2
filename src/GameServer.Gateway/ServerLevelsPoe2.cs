@@ -69,8 +69,16 @@ sealed class ServerLevelsPoe2
             byte[] cells = [.. Cells];
             byte[]? shots = ShotCells is null ? null : [.. ShotCells];
             return (this with { Cells = cells, ShotCells = shots }, [.. doors.Select(d =>
-                Poe2DoorGround.Close(d.Type, shots is null ? [cells] : [cells, shots], () => Walkability.Close(d, cells, shots, Width, Height)))]);
+                Poe2DoorGround.Close(d.Type, shots is null ? [cells] : [cells, shots], () => Walkability.Close(d, cells, shots, Width, Height)) with { At = (d.At.X, d.At.Y) })]);
         }
+
+        /// <summary>This area in grids of its own, for a session that closes ground while it runs.</summary>
+        public AreaData WithOwnGrids() => Cells is null ? this : this with { Cells = [.. Cells], ShotCells = ShotCells is null ? null : [.. ShotCells] };
+
+        /// <summary>Closes the ground under a model in these grids, and what it was.</summary>
+        public Poe2DoorGround? CloseUnder(string model, DoodadHull? hull, (int X, int Y) at, float rotation) => Cells is not { } cells || hull is null ? null
+            : Poe2DoorGround.Close(model, ShotCells is null ? [cells] : [cells, ShotCells],
+                () => Walkability.Close(new(model, hull, new PlacedDoodad(model, at.X, at.Y, rotation)), cells, ShotCells, Width, Height));
 
         /// <summary>The ground heights, one a cell as the walk grid.</summary>
         public short[]? Heights { get; init; }
@@ -88,6 +96,9 @@ sealed class ServerLevelsPoe2
         /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
         /// none of its own, the generation's are added when the boss framework asks (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+
+        /// <summary>The rooms the area's packs keep out of (Poe2Level.QuietRooms); a capture takes its generation's with the points.</summary>
+        public IReadOnlyList<Poe2QuietRoom> QuietRooms { get; init; } = [];
 
         /// <summary>The level's telepads, number to cell (Poe2Level.Telepads); a capture takes its generation's with the
         /// points.</summary>
@@ -132,7 +143,7 @@ sealed class ServerLevelsPoe2
     }
 
     static IReadOnlyList<Poe2SupplyCamps.Place> CampsOf(Poe2Level level) =>
-        [.. level.Camps.Select(c => new Poe2SupplyCamps.Place(ToArea(c.Spawner), c.Chest is { } chest ? ToArea(chest) : null))];
+        [.. level.Camps.Select(c => new Poe2SupplyCamps.Place(ToArea(c.Spawner), c.Chest is { } chest ? ToArea(chest) : null) { Small = [.. c.Small.Select(ToArea)] })];
 
     // A room has a marker as an object line or, the third Halani gate's, as a named point.
     static IReadOnlyList<Poe2Areas.PlacedObject> MarkersOf(Poe2Level level) =>
@@ -146,7 +157,7 @@ sealed class ServerLevelsPoe2
     {
         if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
         if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
-        return data with { ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)],
+        return data with { ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Heights = level.Heights, Points = level.Points, QuietRooms = level.QuietRooms, Telepads = level.Telepads, Bosses = level.Bosses, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)],
             TileChests = [.. level.TileChests.Select(ToArea)], TileSpawners = [.. level.TileSpawners.Select(ToArea)], QuestMarkers = MarkersOf(level), Camps = CampsOf(level) };
     }
 
@@ -333,7 +344,7 @@ sealed class ServerLevelsPoe2
     internal static AreaData From(Poe2Level level) =>
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
         {
-            ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Hulls = level.Hulls, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
+            ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Hulls = level.Hulls, Heights = level.Heights, Points = level.Points, QuietRooms = level.QuietRooms, Telepads = level.Telepads, Bosses = level.Bosses, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
             TileNpcs = [.. level.TileNpcs.Select(ToArea)], TileChests = [.. level.TileChests.Select(ToArea)], TileSpawners = [.. level.TileSpawners.Select(ToArea)], Teleports = level.Teleports, QuestMarkers = MarkersOf(level), Camps = CampsOf(level),
         };
 

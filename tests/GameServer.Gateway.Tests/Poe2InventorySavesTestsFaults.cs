@@ -253,7 +253,7 @@ public sealed partial class Poe2InventorySavesTestsOverlap
                 try { while (await stream.ReadAsync(buffer) > 0) { } }
                 catch (Exception e) when (e is IOException or ObjectDisposedException) { }
             });
-            var ids = Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+            var ids = Poe2WireIds.Client;
             byte[] generated = ids.ToWire([0, (byte)InstanceProtocolPoe2.AreaGeneratedId, .. new byte[9]]);
             new ConnectionCiphers(keyring.Key(ticket), isClient: true).Send.Process(generated);
             await stream.WriteAsync(generated);

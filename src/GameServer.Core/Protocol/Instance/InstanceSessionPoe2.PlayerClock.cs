@@ -18,8 +18,7 @@ public sealed partial class InstanceSessionPoe2
     /// GrantedEffects Id) reaches its contacts, the action lasting <paramref name="seconds"/> (its requested duration);
     /// null when the clock is off or the data has a gap (noted once per class, effect and stance).
     /// </summary>
-    private double[]? PlayerContacts(string? effectId, uint skillId, double seconds,
-        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? comboPart = null)
+    private double[]? ClipContacts(string? effectId, double seconds, Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? comboPart = null)
     {
         if (!Poe2AnimationClips.Enabled || effectId is null) return null;
         effectId = ReadiedClip(effectId)!;
@@ -36,6 +35,31 @@ public sealed partial class InstanceSessionPoe2
         return t.Contacts;
     }
 
+    /// <summary>Game_POE2_CONTACTS_AHEAD: every contact of the player's actions comes as much sooner as the client has played of the action when its start goes out.</summary>
+    public static bool ContactsAhead { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CONTACTS_AHEAD") != "0";
+
+    // The one place where a contact gets its time on the server's clock: seconds after the start that went out. An action started in a beat goes into the frame that beat
+    // ends, and the client plays the whole of it (PlayedAhead): in our client (29 Dec, 1.0.1, 24 presses) her clip began 0 to 20 ms before the start went out. `from`: when the
+    // action starts, if the caller knows; one that starts later (she walks up to it) goes out with a beat of its own and is not ahead of a time that is only planned.
+    private double[]? PlayerContacts(string? effectId, uint skillId, double seconds,
+        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? comboPart = null, double? from = null) =>
+        ClipContacts(effectId, seconds, durationOfHand, comboPart) is not { } contacts ? null
+            : ContactLead(skillId, from) is > 0 and var lead ? [.. contacts.Select(c => Math.Max(0, c - lead))] : contacts;
+
+    private double ContactLead(uint skillId, double? from)
+    {
+        if (!ContactsAhead) return 0;
+        double now = observationTime;
+        if (_playerAction is { } a && a.SkillId == skillId && a.Start < now - 1e-6 && now < a.End - 1e-6) return a.Lead;
+        from ??= _actionTiming is { } t && t.SkillId == skillId ? t.Start : null;
+        return LeadOf(from ?? now, now);
+    }
+
+    // From an action's start on the server's clock back to the start of the frame it goes into, from where the client plays it. The start of one whose time came between two
+    // beats (held, or pressed while another ran) lies in that frame already: only the rest is taken off, not the whole beat.
+    private double LeadOf(double start, double now) =>
+        start > now + 1e-6 || PlayedAhead(now) <= 0 ? 0 : Math.Clamp(start - FrameBegins(), 0, FrameMs / 1000.0);
+
     /// <summary>
     /// Where the contact of the clip the client plays for <paramref name="effectId"/> is (the event's model-space x, y:
     /// player-clips.json "contactAt"), or null when the data has none (a file written before it, or clips that may play
@@ -46,7 +70,16 @@ public sealed partial class InstanceSessionPoe2
     {
         if (effectId is null) return null;
         var (t, _) = PlayerClips.Contact(ClassRow.ObjectType, ReadiedClip(effectId)!, MainHand?.Stance, OffHand?.Stance, seconds);
-        return t?.ContactAt is { } p ? (p.X, p.Y) : null;
+        return t?.ContactAt is { } p ? Scaled((p.X, p.Y), effectId) : null;
+    }
+
+    /// <summary>Game_POE2_CONTACT_SCALE: a clip's contact lies as far out as the class's own size puts it (<see cref="Poe2PlayerClips.ContactScale"/>).</summary>
+    public static bool ContactScale { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CONTACT_SCALE") != "0";
+
+    private (float X, float Y) Scaled((float X, float Y) contact, string effectId)
+    {
+        float scale = ContactScale ? PlayerClips.ContactScale(ClassRow.ObjectType, effectId) : 1f;
+        return (contact.X * scale, contact.Y * scale);
     }
 
     // When the client's action of `effect`, lasting `seconds`, spends the skill's use after its start (Poe2PlayerClips.UseSpentAt); 0: as it
@@ -97,8 +130,8 @@ public sealed partial class InstanceSessionPoe2
 
     // The first contact, or the share of the action time the earlier rule used.
     private double PlayerContact(string? effectId, uint skillId, double seconds, double share,
-        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? part = null) =>
-        PlayerContacts(effectId, skillId, seconds, durationOfHand, part) is [var first, ..] ? first : seconds * share;
+        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? part = null, double? from = null) =>
+        PlayerContacts(effectId, skillId, seconds, durationOfHand, part, from) is [var first, ..] ? first : seconds * share;
 
     // The GrantedEffects Id of a player skill: a gem's effect, else the basic attack's (Punch: MeleeUnarmedPlayer; with a
     // weapon Default Attack: MeleePlayer, Poe2StartingSkills; the weapon's own: Melee1HMacePlayer, MeleeBowPlayer ...).
@@ -118,6 +151,8 @@ public sealed partial class InstanceSessionPoe2
     {
         get
         {
+            if (MainHandBase?.Wieldable == Poe2Items.TalismanWieldable) return _gemTable.FormAttack(TalismanForm);
+            if (MainHand is { Attack: null, Weapon: not null, Wieldable: int tool }) return _gemTable.WeaponAttack(tool, OffHand?.Wieldable ?? 0);
             if (MainHand is not { Attack: { } attack } held) return null;
             if (!attack.Projectile && _gemTable.WeaponAttack(held.Wieldable ?? 0, OffHand?.Wieldable ?? 0) is { } own) return own;
             if (_weaponAttackGem?.Row != attack.EffectsPerLevelRow)
@@ -132,18 +167,26 @@ public sealed partial class InstanceSessionPoe2
     private Poe2Gems.Gem? DefaultStrike(uint skillId) =>
         skillId is not (Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId) ? null
         : MainHand?.Weapon is null ? skillId == Poe2StartingSkills.PunchId ? _gemTable.WeaponAttack(0, Poe2Gems.AnyWieldable) : null
+        : skillId == Poe2StartingSkills.PunchId && MainHand.Wieldable == Poe2Items.TalismanWieldable ? null      // Default Attack stays a human's
         : WeaponAttackGem is { } own && own.Is("Melee") ? own : null;
 
     // What a melee swing covers (Poe2PlayerSwing): its damage patterns, the hand's maximum attack distance and the aim.
-    private sealed record PlayerSwing(Poe2AnimationClips.Pattern[] Patterns, int HandMaximum, (int X, int Y) Aim);
+    private sealed record PlayerSwing(Poe2AnimationClips.Pattern[] Patterns, int HandMaximum, (int X, int Y) Aim, double Area = 1);
+
+    private (int X, int Y) _swungWay;       // where the last swing went
 
     // The swing of a melee attack at the ground for hit k of count, or null (a gap, noted) when the data cannot tell.
     private PlayerSwing? SwingOf(string? effectId, double seconds, (int X, int Y) aim, int handMaximum, int k, int count, int? part = null)
     {
+        // At her own cell (a strike has carried her onto the enemy) she swings the way she faces, as the spells do.
+        if (aim == (0, 0)) aim = _walkedSince ?? _swungWay;
+        else _swungWay = aim;
         if (!Poe2AnimationClips.Enabled || effectId is null || aim == (0, 0)) return null;
         effectId = ReadiedClip(effectId)!;
         var (patterns, gap) = PlayerClips.Swing(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds, part);
         var swings = patterns is null ? null : Poe2PlayerSwing.Hits(patterns);
+        // The two swords' patterns of one hit (Gladiator's Prowess): each has its own contact but the same ground, and the hit is both hands' (OffHandHit).
+        if (swings is { Length: > 1 } && count == 1 && swings.All(s => Poe2PlayerClips.SameCover(s, swings[0]))) swings = [swings[0]];
         if (swings is not null && swings.Length != 1 && swings.Length != count)
         {
             gap = $"{count} hits against {swings.Length} damage patterns";
@@ -157,12 +200,18 @@ public sealed partial class InstanceSessionPoe2
         return new(swings.Length == 1 ? swings[0] : swings[k], handMaximum, aim);
     }
 
+    // The swing at its contact: the client moves the action's cell along with the object it was used on (0x141c1fe80, during a
+    // start_target_update), so it faces the clicked monster where that is now (up to the contact: ours, the window's end is not read).
+    private PlayerSwing? Follows(PlayerSwing? swing, int? target, (int X, int Y) player, double now) =>
+        swing is not null && target is int t && _monsterLife[t] > 0 && MonsterCell(t, now) is var at && at != player
+            ? swing with { Aim = (at.X - player.X, at.Y - player.Y) } : swing;
+
     // Whether a swing from the player's cell reaches the i-th monster where it is now.
     private bool Swings(PlayerSwing swing, (int X, int Y) player, int i, double now) => Swings(swing, player, MonsterCell(i, now), MonsterBody(i).TargetingSize);
 
     // The same for what stands at a cell and is so large.
     private static bool Swings(PlayerSwing? swing, (int X, int Y) player, (int X, int Y) at, double size) =>
-        swing?.Patterns.Any(p => Poe2PlayerSwing.Covers(p, swing.Aim, (at.X - player.X, at.Y - player.Y), swing.HandMaximum, (int)size)) == true;
+        swing?.Patterns.Any(p => Poe2PlayerSwing.Covers(p, swing.Aim, (at.X - player.X, at.Y - player.Y), swing.HandMaximum, (int)size, swing.Area)) == true;
 
     // The walk while the player acts (Poe2ActionPace), by the stats the skill's record gave the client. The client's slowdown
     // (0x141c21c50) wants can_perform_skill_while_moving in the record (the action's vtable +0x58); Cyclone's class
@@ -170,22 +219,83 @@ public sealed partial class InstanceSessionPoe2
     private void PaceWalk(uint skillId, double start, double seconds)
     {
         if (_paceOpen) EndPace(start);
-        if (!ClientWalksDuring(skillId)) return;
-        var stats = _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.RecordStats;
+        var shot = ShotRecord(skillId);
+        if (shot is null && !ClientWalksDuring(skillId)) return;
+        var stats = (shot ?? _player.Skills?.FirstOrDefault(s => s.Id == skillId))?.RecordStats;
         int Stat(string name) => Poe2SkillStatKeys.ByName.TryGetValue(name, out uint key)
             ? stats?.FirstOrDefault(s => s.Key == key).Value ?? 0 : 0;
         var effect = GemOf(skillId)?.Gem.Effect;
-        bool cyclone = effect?.ActiveSkill is "cyclone" or "arctic_cyclone", channel = effect?.Id is "CyclonePlayer" or RaiseShieldEffect or BladeVortexEffect or HollowFormEffect or ReadyStancePoe2.Effect;
-        double change = cyclone || Stat(Poe2SkillRecordStats.WalksWhileActing) != 0
+        bool cyclone = IsCyclone(effect?.Id), charging = WalksCharging(skillId), channel = cyclone || charging || effect?.Id is RaiseShieldEffect or BladeVortexEffect or HollowFormEffect or FlameBreathEffect or ReadyStancePoe2.Effect || BaitPace && effect?.Id is DuplicityEffect;
+        double change = cyclone || charging || Stat(Poe2SkillRecordStats.WalksWhileActing) != 0
             ? Poe2SkillRecordStats.PaceChangeWith(Stat(Poe2SkillRecordStats.PaceChange), Stat(Poe2SkillRecordStats.PacePenalty)) : 0;
         if (change == 0 && Walk.Pace is null) return;
         _paceAcceleration = change == 0 ? 0 : Stat(Poe2SkillRecordStats.PaceAcceleration);
         _paceOpen = channel;   // one action until its channel is finished, however many spins the server counts
-        double contact = PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint);
+        double contact = ClipContacts((shot is null ? null : ShotEffect(skillId)) ?? PlayerEffectId(skillId), seconds) is [var first, ..] ? first : seconds * SpellReleasePoint;
+        MonsterTrace?.Invoke(FormattableString.Invariant($"lab-contact {contact:0.0000}"));
         // The clip's own end is the action's: a share of the clip is that share of the time asked for.
-        Walk.Pace = Poe2ActionPace.Action(Walk.Pace, start, start + contact, channel ? double.PositiveInfinity : start + seconds,
-            change, _paceAcceleration, change == 0 ? 0 : Stat(Poe2SkillRecordStats.PaceLocked));
+        double end = channel ? double.PositiveInfinity : start + seconds;
+        int locked = change == 0 || charging ? 0 : Stat(Poe2SkillRecordStats.PaceLocked);
+        // Without a share the client lets it go behind the action's last lock window (0x142222ab1).
+        double free = Poe2ActionPace.FreeFrom(start, end, locked);
+        if (_tellsKeys && locked == 0 && change != 0 && !channel && ActionLocks(new(skillId, start, end, seconds)) is { } locks)
+            free = Math.Min(end, locks.Length == 0 ? start : start + locks[^1].To);
+        _paced = new(Walk.Pace, start, start + contact, end, change, _paceAcceleration, free) { Free = HoldsPace ? end : free };
+        Walk.Pace = _paced.Pace();
     }
+
+    // The pace of the action in progress. Free: from when the walk gets its speed back; Natural: with no key held.
+    private sealed record PacedAction(Poe2ActionPace? Before, double Start, double Contact, double End, double Change, int Acceleration, double Natural)
+    {
+        public double Free { get; init; } = Natural;
+        public Poe2ActionPace Pace() => Poe2ActionPace.ActionFreeFrom(Before, Start, Contact, End, Change, Acceleration, Free);
+    }
+
+    private PacedAction? _paced;
+
+    // Whether the key the client has as held keeps the walk slow to the action's end: any but the basic actions' (0x2.......), whatever acts.
+    private bool HoldsPace => _toldHeld is uint held && held >> 28 != 2;
+
+    // The client has another key as held from now on: the walk of the action in progress is slow to its end, or gets its speed back. Once it has
+    // begun to, a key pressed again does not slow it anew.
+    private void NoteHeldKey(uint? skill, double now)
+    {
+        _toldHeld = skill;
+        if (_paced is not { } p || now >= p.End || now >= p.Free) return;
+        double free = HoldsPace ? p.End : Math.Max(p.Natural, now);
+        if (free == p.Free) return;
+        _paced = p with { Free = free };
+        Walk.Pace = _paced.Pace();
+    }
+
+    /// <summary>Whether Perfect Strike and Supercharged Slam are charged up walking (<c>Game_POE2_CHARGE_WALK=0</c>: standing).</summary>
+    public static bool ChargeWalk { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHARGE_WALK") != "0";
+
+    // Their classes answer whether one can walk, and is slowed, by a byte of their own instead of the record's stat (vtable +0x50 0x141653680 and
+    // 0x1417bc3e0 on 1.0.1, +0x58 asks the same), which the release clears (0x141f00410, 0x14201c6d0).
+    private bool WalksCharging(uint skillId) => ChargeWalk && _timed is { } t && t.Skill == skillId && GemOf(skillId)?.Gem.Effect.Id is PerfectStrike or SuperchargedSlam;
+
+    // The channel's pace, until it is let go.
+    private void PaceCharge(uint skillId, double start)
+    {
+        if (!WalksCharging(skillId)) return;
+        _actionTiming = (skillId, start, _attackFreeAt - start);
+        PaceWalk(skillId, start, _attackFreeAt - start);
+    }
+
+    /// <summary>Whether a crossbow's shot slows the walk by its own record (<c>Game_POE2_SHOT_PACE=0</c>: by its ammunition's, which has no slowdown).</summary>
+    public static bool ShotPace { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SHOT_PACE") != "0";
+
+    // The record of the shot that starts now, a further skill of its ammunition's gem (InstanceSessionPoe2.Ammunition.cs); null for anything else.
+    private GrantedSkillPoe2? ShotRecord(uint skillId)
+    {
+        if (!ShotPace || _shotFired == 0 || _shotFired != skillId) return null;
+        uint id = skillId | FurtherSkill;
+        return _ammoRecords.GetValueOrDefault(WithSet(id)) ?? _player.Skills?.FirstOrDefault(s => s.Id == id);
+    }
+
+    private string? ShotEffect(uint skillId) =>
+        GemOf(skillId) is { } g && g.Gem.At(g.Level)?.Combat?.Shot is { } shot ? BoltOf(skillId, shot)?.Gem.Effect.Id : null;
 
     // For the tests: a stat of a skill's record as the client has it.
     internal int RecordStat(uint skillId, uint key) =>
@@ -199,6 +309,7 @@ public sealed partial class InstanceSessionPoe2
     private void EndPace(double now)
     {
         _paceOpen = false;
+        _paced = null;
         Walk.Pace = Walk.Pace?.EndedAt(now, _paceAcceleration);
     }
 

@@ -20,12 +20,12 @@ namespace GameServer.Core.Protocol.Instance;
 public static class Poe2CharacterStats
 {
     // Client stat keys: PoE2 Stats.datc64 row + 1 (checked live against the character panel).
-    public static uint MaximumLife => Poe2Build.Is100 ? Poe2Build.Stat(0xf0u) : 0xefu;
-    public static uint MaximumMana => Poe2Build.Is100 ? Poe2Build.Stat(0xf1u) : 0xf0u;
-    public static uint MaximumEnergyShield => Poe2Build.Is100 ? Poe2Build.Stat(0xf2u) : 0xf1u;
-    public static uint Strength => Poe2Build.Is100 ? Poe2Build.Stat(0x232u) : 0x233u;
-    public static uint Intelligence => Poe2Build.Is100 ? Poe2Build.Stat(0x235u) : 0x236u;
-    public static uint Dexterity => Poe2Build.Is100 ? Poe2Build.Stat(0x238u) : 0x239u;
+    public static uint MaximumLife => 0xf0u;
+    public static uint MaximumMana => 0xf1u;
+    public static uint MaximumEnergyShield => 0xf2u;
+    public static uint Strength => 0x232u;
+    public static uint Intelligence => 0x235u;
+    public static uint Dexterity => 0x238u;
 
     /// <summary>What the client checks attribute requirements against (Stats.datc64 virtual_{strength,dexterity,
     /// intelligence}_for_requirements, and the _for_gem_requirements ones for gems and the gem tooltip's red number):
@@ -34,34 +34,33 @@ public static class Poe2CharacterStats
     /// 2026-11-29). The official values are max(attribute, omniscience_for_attribute_requirements), the gem ones the same
     /// unless gem_requirements_can_be_satisfied_by_highest_attribute: here the attribute, and with that passive the
     /// highest one for all three gem ones (<see cref="Sheet.ForGems"/>).</summary>
-    public static uint StrengthForRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x3782u) : 0x3876u;
-    public static uint DexterityForRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x3783u) : 0x3877u;
-    public static uint IntelligenceForRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x3784u) : 0x3878u;
-    public static uint StrengthForGemRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x4c22u) : 0x4d41u;
-    public static uint DexterityForGemRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x4c23u) : 0x4d42u;
-    public static uint IntelligenceForGemRequirements => Poe2Build.Is100 ? Poe2Build.Stat(0x4c24u) : 0x4d43u;
+    public static uint StrengthForRequirements => 0x3783u;
+    public static uint DexterityForRequirements => 0x3784u;
+    public static uint IntelligenceForRequirements => 0x3785u;
+    public static uint StrengthForGemRequirements => 0x4c24u;
+    public static uint DexterityForGemRequirements => 0x4c25u;
+    public static uint IntelligenceForGemRequirements => 0x4c26u;
 
     /// <summary>The final armour and evasion rating (Stats.datc64 rows 234 "armour" and 275 "evasion_rating" on Steam
     /// build 26744644, both virtual): as for life, the server sends the total (the worn pieces' base values, wave 39); not
     /// checked against the character panel yet.</summary>
-    public static uint Armour => Poe2Build.Is100 ? Poe2Build.Stat(0xecu) : 0xebu;
-    public static uint EvasionRating => Poe2Build.Is100 ? Poe2Build.Stat(0x115u) : 0x114u;
+    public static uint Armour => 0xecu;
+    public static uint EvasionRating => 0x115u;
 
-    /// <summary>virtual_num_charm_slots (Stats.datc64 row 15675 of 1.0): the client opens as many charm cells of the flask
-    /// bar and the inventory (0x14048b4d8, 0x14034c150, 0x140a2dd35); without it all are drawn locked and take no charm.
-    /// 1.0 only: not looked up for 0.5.5.</summary>
-    public static uint CharmSlots => Poe2Build.Stat(0x3d3c);
+    /// <summary>virtual_num_charm_slots (Stats.datc64 row 15676): the client opens as many charm cells of the flask
+    /// bar and the inventory (0x14048b4d8, 0x14034c150, 0x140a2dd35); without it all are drawn locked and take no charm.</summary>
+    public static uint CharmSlots => 0x3d3du;
 
-    /// <summary>virtual_light_radius_+% (Stats.datc64 row 7078 of 1.0): what the client's light around the player reads
+    /// <summary>virtual_light_radius_+% (Stats.datc64 row 7079): what the client's light around the player reads
     /// (0x1418cebfe), next to nothing that adds up light_radius_+% itself. Its calculator (0x142732d90): light_radius_+% +
     /// light_radius_+%_per_10_tribute × whole tens of tribute (+ light_radius_+%_while_phased while phasing, which no item
-    /// has here). 1.0 only: not looked up for 0.5.5.</summary>
-    public static uint LightRadius => Poe2Build.Stat(0x1ba7);
+    /// has here).</summary>
+    public static uint LightRadius => 0x1ba8u;
 
     /// <summary>The walk speed the client uses: movement_velocity_+permyriad (a virtual stat: the final increase, 1/100
     /// of a percent). Its speed functions (0x141dda6c0 and five more) read it with virtual_action_speed_+% and
     /// movement_velocity_cap; base_movement_velocity_+% alone left the client at 36 cells/s (live 2026-11-29).</summary>
-    public static uint MovementVelocityPermyriad => Poe2Build.Is100 ? Poe2Build.Stat(0xedu) : 0xecu;
+    public static uint MovementVelocityPermyriad => 0xedu;
 
     public const int BaseLife = 16, BaseMana = 30, LifePerLevel = 12, ManaPerLevel = 4;
     public const int LifePerStrength = 2, ManaPerIntelligence = 2;
@@ -146,9 +145,9 @@ public static class Poe2CharacterStats
             .. MaximumEnergyShield != 0 ? new[] { (Poe2CharacterStats.MaximumEnergyShield, MaximumEnergyShield) } : [],
             // As life: the client shows the final value sent, spirit (virtual); it does not add up base_spirit itself.
             .. Spirit != 0 ? new[] { (InstanceSessionPoe2.SpiritKey, Spirit) } : [],
-            .. MaximumDivinity != 0 && Poe2Build.Is100 ? new[] { (Poe2CharacterStats.MaximumDivinity, MaximumDivinity) } : [],
-            .. MaximumWard != 0 && Poe2Build.Is100 ? new[] { (Poe2CharacterStats.MaximumWard, MaximumWard) } : [],
-            .. LightRadiusPercent != 0 && Poe2Build.Is100 ? new[] { (LightRadius, LightRadiusPercent) } : [],
+            .. MaximumDivinity != 0 ? new[] { (Poe2CharacterStats.MaximumDivinity, MaximumDivinity) } : [],
+            .. MaximumWard != 0 ? new[] { (Poe2CharacterStats.MaximumWard, MaximumWard) } : [],
+            .. LightRadiusPercent != 0 ? new[] { (LightRadius, LightRadiusPercent) } : [],
         ];
     }
 
@@ -203,10 +202,10 @@ public static class Poe2CharacterStats
 
     /// <summary>Runic Ward: maximum_ward and ward_recovery_per_minute (virtual, 1.0: what the panel's rows 100 and 101 and the pool
     /// read), and what the maximum is made of.</summary>
-    public static uint MaximumDivinity => Poe2Build.Stat(26003);
-    public static uint DivinityRecoveryPerMinute => Poe2Build.Stat(26010);   // virtual, as the ward's below
-    public static uint MaximumWard => Poe2Build.Stat(0x619d);
-    public static uint WardRecoveryPerMinute => Poe2Build.Stat(0x619f);
+    public static uint MaximumDivinity => 26007u;
+    public static uint DivinityRecoveryPerMinute => 26014u;   // virtual, as the ward's below
+    public static uint MaximumWard => 0x61a0u;
+    public static uint WardRecoveryPerMinute => 0x61a2u;
     public const string BaseWardStat = "base_maximum_ward", BodyArmourArmour = "base_body_armour_physical_damage_reduction_rating";
     /// <summary>The worn helmet's armour, which Emergent Vigour and Jiquani's Thesis count.</summary>
     public const string HelmetArmour = "base_helmet_armour";

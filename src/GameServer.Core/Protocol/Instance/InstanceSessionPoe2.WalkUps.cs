@@ -175,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
     // The player put far from where he was: from closed ground there he goes to the open cell nearest to it, not back.
     internal void PlaceFar(int x, int y, double now)
     {
-        (_roll, _backflip) = (null, null);   // a movement from where the player was goes no further
+        (_roll, _backflip, _fall) = (null, null, null);   // a movement from where the player was goes no further
         Walk.Place(x, y, now);
         _openCell = _playerWalkable?.Invoke(x, y) == false ? null : (x, y);
     }

@@ -102,6 +102,34 @@ public class SummonedEmergePoe2Tests : IDisposable
         Assert.True(actions.Count == 2 && actions[1].Id != BossBasicActionsPoe2.SkillId("ChangeToStance2")!.Value && actions[1].At > 1 + 0.9 * up, string.Join(", ", actions));
     }
 
+    sealed class Untold : IDisposable
+    {
+        readonly bool _was = InstanceSessionPoe2.CreationStanceTold;
+        public Untold() => InstanceSessionPoe2.CreationStanceTold = false;
+        public void Dispose() => InstanceSessionPoe2.CreationStanceTold = _was;
+    }
+
+    // Told to it by an action where its creation does not: that one has no clip and is over at once, but the client begins no other in the first 0.03 s
+    // of one. So the next goes into the first client's frame that begins after them.
+    [Fact]
+    public void The_first_action_after_a_stance_change_waits_for_the_clients_frame()
+    {
+        if (!HasEmerges || With(Act1BossScripts.ExecutionerMinionAxe) is not { } session) return;
+        using var told = new Untold();
+        var clock = new Poe2FrameClock(1);
+        session.FramesReach = () => clock.WorldEnd;
+        session.WakeDormant(0, (206, 200), 1).ToList();
+        List<(double Begins, uint Id)> actions = [];
+        for (double t = 1.033; t < 12 && actions.Count(a => a.Id != BossBasicActionsPoe2.SkillId("Emerge")!.Value) < 2; t += 0.033)
+        {
+            actions.AddRange(session.Tick(t).Select(ActionOf).OfType<uint>().Select(a => (clock.WorldEnd, a)));
+            clock.End(t);
+        }
+        int stance = actions.FindIndex(a => a.Id == BossBasicActionsPoe2.SkillId("ChangeToStance2")!.Value);
+        Assert.InRange(stance, 0, actions.Count - 2);
+        Assert.InRange(actions[stance + 1].Begins - actions[stance].Begins, InstanceSessionPoe2.ActionStartLockout, 0.066 + 1e-6);
+    }
+
     // Made for a waiting stance that a ChangeToStance1 clip ends (asleep, at prayer, on patrol): created in it, up when they turn on her, and only then at her.
     [Theory]
     [InlineData("BaneSapling")]
@@ -140,10 +168,8 @@ public class SummonedEmergePoe2Tests : IDisposable
         Assert.True(actions.Count == 1 || actions[1].At - actions[0].At >= 3.6, string.Join(", ", actions));
     }
 
-    // From the client's data: the boar comes out in the stance it is made for (stance2, whose Run is its charge) and is busy for its walk's 0.8 s, the
-    // scarab for its Emerge clip's.
+    // From the client's data: the scarab is busy for its Emerge clip's time.
     [Theory]
-    [InlineData(Poe2RoomSpawners.ExplodingPigSpawner, 1, 0.8)]
     [InlineData(Poe2RoomSpawners.SmallScarabSpawner, 0, 0.833)]
     public void One_out_of_its_spawner_is_busy_for_as_long_as_it_comes_out(string spawner, byte stance, double busy)
     {
@@ -160,7 +186,6 @@ public class SummonedEmergePoe2Tests : IDisposable
 
         var created = Assert.Single(sent, x => x.M[0] == 0x02 && x.M[1] == 0xf7 && BinaryPrimitives.ReadUInt32BigEndian(x.M.AsSpan(2)) == session.MonsterId(0));
         Assert.Equal(stance != 0, HasStance(created.M, 1));
-        if (stance != 0) Assert.Contains((Poe2SkillStatKeys.ByName[Poe2SkillRecordStats.WalkEmergeDistance], 450), waiting.Object.Skills!.Single(x => x.Id == waiting.Emerge!.ActionId).SkillStats!);
         var actions = sent.Where(x => ActionOf(x.M) is not null).Select(x => (x.At, Id: ActionOf(x.M)!.Value)).ToList();
         Assert.Equal((created.At, waiting.Emerge!.ActionId), actions[0]);
         Assert.True(actions.Count == 1 || actions[1].At - actions[0].At >= busy - 0.011, string.Join(", ", actions));

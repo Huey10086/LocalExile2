@@ -55,7 +55,7 @@ public sealed partial class InstanceSessionPoe2
         // One Onslaught while equipped or near a qualifying totem. A timed grant takes its place until it expires.
         bool always = S(s, "base_should_have_onslaught_from_stat") != 0 || TotemOnslaught(null, now);
         if (always && !HasBuff(PlayerId, OnslaughtBuff, now))
-            foreach (var m in GrantSupportBuff(0, OnslaughtBuff, double.PositiveInfinity, now, ("skill_speed_+%", Poe2Build.Stat(19624), 20), ("base_movement_velocity_+%", 173, 10))) yield return m;
+            foreach (var m in GrantSupportBuff(0, OnslaughtBuff, double.PositiveInfinity, now, ("skill_speed_+%", 19626u, 20), ("base_movement_velocity_+%", 173, 10))) yield return m;
         else if (!always && _supportBuffs.TryGetValue(OnslaughtBuff, out double until) && double.IsPositiveInfinity(until)) _supportBuffs[OnslaughtBuff] = now;
         foreach (var m in ValourTick(s, now)) yield return m;
         foreach (var m in RegrowthTick(s, now)) yield return m;
@@ -100,17 +100,15 @@ public sealed partial class InstanceSessionPoe2
         }
         else _valourFrom = null;
         if (_valour > 0 && now - _valourGainedAt >= ValourSeconds)
-        {
-            _valour = 0;
-            ForgetCombatStats();
-            foreach (var m in RemoveBuff(PlayerId, ValourBuff)) yield return m;
-        }
+            foreach (var m in ValourLost()) yield return m;
+        foreach (var m in PresenceValourTick(s, now)) yield return m;
     }
 
     // "Any Valour gained while you have Rage instead removes an equal amount of Rage".
     private List<byte[]> GainValour(int amount, double now)
     {
         var sent = new List<byte[]>();
+        if (_honourbound) return sent;
         int rage = Math.Min(_rage, amount);
         if (rage > 0) SpendRage(rage, now, sent);
         if ((amount -= rage) <= 0) return sent;
@@ -118,6 +116,7 @@ public sealed partial class InstanceSessionPoe2
         int next = Math.Min(MaximumValour, _valour + amount);
         if (next != _valour) { _valour = next; ForgetCombatStats(); }
         sent.AddRange(ApplyBuff(PlayerId, ValourBuff, ValourSeconds, now, stacks: _valour));
+        sent.AddRange(BecomeHonourbound(now));
         return sent;
     }
 

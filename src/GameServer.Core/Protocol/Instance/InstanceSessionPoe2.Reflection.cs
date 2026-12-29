@@ -39,8 +39,8 @@ public sealed partial class InstanceSessionPoe2
 
     // 1.0 Character.act, TwoHandSword. Both clips on companions/reflection.atl
     // drive the original glass_clone_pass effect with a 750 ms release curve.
-    private static ushort MirroredBladeEmerge => Poe2Build.Animation(468);
-    private static ushort MirroredBladeMinionSurplusDeath => Poe2Build.Animation(470);
+    private static ushort MirroredBladeEmerge => 469;
+    private static ushort MirroredBladeMinionSurplusDeath => 471;
     private const double ReflectionTransition = .75;
 
     private Reflection? _reflection;
@@ -90,11 +90,14 @@ public sealed partial class InstanceSessionPoe2
         copy.HasMirrorClips = InstanceSkillsPoe2.UsesSwordStance(HandTypes(_weaponSet));
         if (!copy.HasMirrorClips) yield break;
         // The actor needs its own hand records before the client can resolve the
-        // stance-specific entrance. Let the stance land first, then play the clip.
-        const double settle = .06;
-        copy.DecideAt = now + settle + ReflectionTransition;
-        Schedule(now + settle, _ => _reflection == copy && CanReflect(copy.Source)
-            ? [StunPoe2.ActorAnimation(copy.Id, (float)ReflectionTransition, MirroredBladeEmerge)] : []);
+        // stance-specific entrance. Let the stance land first, then play the clip: in the client's next frame.
+        copy.DecideAt = now + ReflectionTransition;
+        ScheduleBehindThis(() =>
+        {
+            if (_reflection != copy || !CanReflect(copy.Source)) return [];
+            copy.DecideAt = observationTime + ReflectionTransition;
+            return [StunPoe2.ActorAnimation(copy.Id, (float)ReflectionTransition, MirroredBladeEmerge)];
+        });
     }
 
     // Only socketed sword attacks. Use each skill's supported damage, speed, cost and hits.
@@ -250,7 +253,7 @@ public sealed partial class InstanceSessionPoe2
         if (!HitDebuffs || use.Own(0, "statset_index_for_final_animation_combo_index") is not { } final) return null;
         int parts = PlayerClips.Parts(ClassRow.ObjectType, use.Gem.Effect.Id, MainHand?.Stance, OffHand?.Stance);
         if (parts < 2) return null;
-        int part = copy.Strike is { } last && last.Skill == use.SkillId && start <= last.End + ComboSlack ? (last.Part + 1) % parts : 0;
+        int part = copy.Strike is { } last && last.Skill == use.SkillId && start < last.End + Poe2AnimationClips.ChainSeconds ? (last.Part + 1) % parts : 0;
         int set = part == parts - 1 ? final : part == 0 || part >= ComboSetStats.Length ? 0 : use.Own(0, $"statset_index_for_{ComboSetStats[part]}_animation_combo_index") ?? 0;
         return (part, set < use.Count ? set : 0);
     }

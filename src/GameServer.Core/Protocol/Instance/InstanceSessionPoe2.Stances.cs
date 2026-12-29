@@ -38,14 +38,14 @@ public sealed partial class InstanceSessionPoe2
     // The number of the stance a type is created in; 0: the default one. One whose stance is a wait that a ChangeToStance1 of its own ends (a cultist at
     // prayer, a patrol) is created in it only where something here plays that end: a boss's intro, a monster's first sight of her.
     internal byte CreatedStance(string varietyId, bool leaves = false) =>
-        CreationStanceTold && Poe2Build.Is100 && AnimationClips.VarietyOf(varietyId) is { StanceNumber: byte n } v && (leaves || !v.Acts.ContainsKey("ChangeToStance1")) ? n : (byte)0;
+        CreationStanceTold && AnimationClips.VarietyOf(varietyId) is { StanceNumber: byte n } v && (leaves || !v.Acts.ContainsKey("ChangeToStance1")) ? n : (byte)0;
 
     // Whether it waits in a pose that its emerge ends (EmergeTick).
     private bool WaitsInPose(int i) => _monsters[i].Emerge is { Emerges: true, Via: Poe2MonsterEmerge.ViaPose } && (i >= _emerge.Length || _emerge[i] != EmergePhase.Risen);
 
     private byte StanceNumberOf(int i) => _monsters[i].WaitStance is { } wait
-        ? CreationStanceTold && Poe2Build.Is100 && WaitsInPose(i) ? wait.Number : (byte)0 : CreatedStance(_monsters[i].VarietyId, _bosses.TryGetValue(i, out var b) ? LeavesItsStance(i, b)
-        : WaitsInPose(i) || LeavesItsWait(i) || _monsters[i].ComesAfter is not null);     // out of its spawner it is in its own stance, no wait
+        ? CreationStanceTold && WaitsInPose(i) ? wait.Number : (byte)0 : CreatedStance(_monsters[i].VarietyId, _bosses.TryGetValue(i, out var b) ? LeavesItsStance(i, b)
+        : WaitsInPose(i) || LeavesItsWait(i) || _monsters[i] is { ComesAt: not null } or { ComesAfter: not null });     // out of its spawner it is in its own stance, no wait
 
     private bool StandsInItsStance(int i) => StanceNumberOf(i) != 0;
 
@@ -53,7 +53,9 @@ public sealed partial class InstanceSessionPoe2
     // ChangeToStance1 clip declares that basic action (read from their .ot). (Recorded on the official server on 2026-12-27: Clearfell's bridge guards and the Red
     // Vale's Bloom Serpents each played it as they noticed her or a neighbor did, single ones at 41 to 45 cells, and walked when it was over. The two that also have an
     // Emerge, the Dune Lurkers, stay as they were.)
-    private bool LeavesItsWait(int i) => BossBasicActions && _monsters[i].Emerge is not { Emerges: true }
+    // A burning pig (ComesAt) keeps its stance, its charge: recorded once (28 Dec 2026, 1.0.1), it ran at 50 to 53 cells a second 0.82 s after it came and
+    // played no ChangeToStance1 until its death; ours broke off its first run for it and ran on at 36.
+    private bool LeavesItsWait(int i) => BossBasicActions && _monsters[i].ComesAt is null && _monsters[i].Emerge is not { Emerges: true }
         && AnimationClips.VarietyOf(_monsters[i].VarietyId) is { EmergeMs: null } v && v.Acts.ContainsKey("ChangeToStance1");
 
     // How a waiting stance ends, recorded there: nine single serpents and one of each group at 41.1 to 44.9 cells from her; a neighbor up to 56 cells
@@ -105,15 +107,19 @@ public sealed partial class InstanceSessionPoe2
         || BossBasicActionsPoe2.ForIntro(_monsters[i].VarietyId, CreationStance(i)) is not null;
 
     // Its object as the client gets it: a body lies in the default stance.
-    private byte[] CreationBlob(int i, MonsterObjectPoe2 o) =>
-        (o.Dead || !StandsInItsStance(i) ? o : o with { Stance = StanceNumberOf(i) }).Blob();
+    private byte[] CreationBlob(int i, MonsterObjectPoe2 o)
+    {
+        o = CrowbellBorn(i, WithStunStats(i, o));
+        return (o.Dead || !StandsInItsStance(i) ? o : o with { Stance = StanceNumberOf(i) }).Blob();
+    }
 
     // Its object is created again on the client, in no changed stance.
     private void ForgetStance(int i) => _stances.Remove(_monsters[i]);
 
     // The name the clips file is asked by for a monster's key now. The change into a stance is itself a clip of the stance it leaves.
     private string Stanced(Poe2Monster m, string varietyId, string? key = null) =>
-        StanceClips && _stances.TryGetValue(m, out var s) ? AnimationClips.InStance(varietyId, StanceNamed(key) == s.Now ? s.Before : s.Now) : varietyId;
+        StanceClips && _stances.TryGetValue(m, out var s) ? AnimationClips.InStance(varietyId, StanceNamed(key) == s.Now ? s.Before : s.Now)
+        : StanceClips && ManifestStance(m) is { } held ? AnimationClips.InStance(varietyId, held) : varietyId;
 
     internal string Stanced(int i, string? key = null) => Stanced(_monsters[i], _monsters[i].VarietyId, key);
 }

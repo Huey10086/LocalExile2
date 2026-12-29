@@ -82,6 +82,13 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         sent.AddRange(RemoveBuff(MonsterId(i), ArrowRodBuff));
         sent.AddRange(CombatFrenzyCharge(now));
+        sent.AddRange(ActivateVoltaicMark(i, now));
+        return sent;
+    }
+
+    private IEnumerable<byte[]> ActivateVoltaicMark(int i, double now)
+    {
+        var sent = new List<byte[]>();
         if (!MarkedBy(i, MarkEffect, now) || SocketedSkill(MarkEffect) is not uint skill) return sent;
         var stats = SkillStatBag(skill);
         double seconds = BuffSeconds(MarkBuff, stats.GetValueOrDefault("base_secondary_skill_effect_duration") / 1000.0 * GemModifiers(skill).DurationMultiplier);
@@ -116,7 +123,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!PersistentOn(ThunderEffect) || SocketedSkill(ThunderEffect) is not uint skill) return [];
         _thunderHits = SkillStatBag(skill).GetValueOrDefault("herald_of_thunder_storm_max_hits");
-        return _thunderHits <= 0 ? [] : ApplyBuff(PlayerId, ThunderBuff, double.PositiveInfinity, now, skill, stacks: _thunderHits);
+        if (_thunderHits <= 0) return [];
+        bool ready = HasBuff(PlayerId, ThunderBuff, now);
+        return [.. ApplyBuff(PlayerId, ThunderBuff, double.PositiveInfinity, now, skill, stacks: _thunderHits), .. ready ? [] : ThunderSound(ThunderReadySound, now)];
     }
 
     // An attack hit with the herald ready: bolts on the monsters round the one struck.
@@ -129,7 +138,8 @@ public sealed partial class InstanceSessionPoe2
             : ApplyBuff(PlayerId, ThunderBuff, double.PositiveInfinity, now, skill, stacks: _thunderHits));
         if (bolts.Count < 2) return sent;
         double radius = SetRadius(bolts, 1);
-        for (int i = 0; i < _monsters.Count; i++)
+        if (OneThunderBolt) sent.AddRange(ShowEffect(ThunderBoltModel, at, now));
+        else for (int i = 0; i < _monsters.Count; i++)
             if (_monsterLife[i] > 0 && InArea(i, at, radius + AreaSlack, now)) sent.AddRange(ShowEffect(ThunderBoltModel, MonsterCell(i, now), now));
         sent.AddRange(AttackArea(bolts, 1, at, radius, now));
         return sent;

@@ -47,6 +47,17 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// "mapboss", PORTING-POE2.md wave 75).</summary>
     public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
 
+    /// <summary>The placed rooms that say something about the area's own packs: none in them (<see cref="RoomDef.NoRandomMonsters"/>), or none
+    /// so many tiles round them (a graph node's "killzone=N").</summary>
+    public IReadOnlyList<Poe2QuietRoom> QuietRooms { get; init; } = [];
+
+    static readonly Regex KillZone = new(@"^killzone=(\d+)$", RegexOptions.CultureInvariant);
+
+    static IReadOnlyList<Poe2QuietRoom> QuietOf(GenerationResult result) =>
+        [.. result.Records.SelectMany(r => r.Rooms).Select(r => new Poe2QuietRoom(r.Room.Path, r.X * 23, r.Y * 23, r.Width * 23, r.Height * 23, r.Room.NoRandomMonsters,
+            r.Descriptions.Select(d => KillZone.Match(d)).FirstOrDefault(m => m.Success) is { } zone ? int.Parse(zone.Groups[1].Value) : null))
+            .Where(q => q.NoRandomMonsters || q.KillZone is not null).Distinct()];
+
     /// <summary>The level's telepads, number to cell (<see cref="Poe2Transitions.Telepads"/>): where a "teleportN" way or a
     /// script's MovePlayerToTelepad( N ) leads.</summary>
     public IReadOnlyDictionary<int, (int X, int Y)> Telepads { get; init; } = new Dictionary<int, (int X, int Y)>();
@@ -154,10 +165,10 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         var objects = WithMarkerHeights(Poe2Objects.Of(files, result), ground, result);
         return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, objects, AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
-        { Milliseconds = clock.ElapsedMilliseconds, Projectile = walk.Projectile, ShotShapes = walk.OwnShapes, Hulls = stage.HullsOf(objects), Heights = ground, Points = AreaObjects.RoomPoints(result), Telepads = Poe2Transitions.Telepads(result), Bosses = BossesOf(read, areaId), RoomTags = Poe2InAreaTransitions.RoomTags(result),
+        { Milliseconds = clock.ElapsedMilliseconds, Projectile = walk.Projectile, ShotShapes = walk.OwnShapes, Hulls = stage.HullsOf(objects), Heights = ground, Points = AreaObjects.RoomPoints(result), QuietRooms = QuietOf(result), Telepads = Poe2Transitions.Telepads(result), Bosses = BossesOf(read, areaId), RoomTags = Poe2InAreaTransitions.RoomTags(result),
           EntranceSets = Poe2Exits.Sets(result), Teleports = Poe2Teleports.Of(result, files.Text, ClientString, notes),
           QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation,
-              Poe2SwitchDoors.IsPart(o.Type) ? HeightOf(o, ground, result) : null) { Pose = o.Pose })],
+              Poe2SwitchDoors.IsPart(o.Type) || o.Type == Poe2CrowbellArena.RootDoor ? HeightOf(o, ground, result) : null) { Pose = o.Pose })],
           // The model the client built for the record when it loaded the tile (TileObject.ClientModel): a story glyph's
           // type (StoryGlyphBase) has none of its own, so without it the glyph is clickable but not drawn (live
           // 2026-12-01), and the record's .ao alone is no file (the client stops: "… is non-virtual and does not have a
@@ -251,3 +262,6 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         return found;
     }
 }
+
+/// <summary>A placed room and what it says about the area's own packs, in area cells (<see cref="Poe2Level.QuietRooms"/>).</summary>
+public sealed record Poe2QuietRoom(string Path, int X, int Y, int Width, int Height, bool NoRandomMonsters, int? KillZone);

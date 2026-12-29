@@ -12,7 +12,7 @@ partial class Program
 
     // The caravan in the Hooded One's scene, so that the client lowers its side ramp (Poe2Travel.EntryScene; seen in the real
     // client on 2026-12-27): on unless Game_POE2_TOWN_SCENE=0. 1.0's messages only.
-    static bool Poe2TownSceneOn = Environment.GetEnvironmentVariable("Game_POE2_TOWN_SCENE") != "0" && Poe2Build.Is100;
+    static bool Poe2TownSceneOn = Environment.GetEnvironmentVariable("Game_POE2_TOWN_SCENE") != "0";
 
     // Reads WorldAreas, CaravanStops and QuestFlags from PoE2's game files (ServerLevelsPoe2's) and serves the areas; a
     // failure (no Bundles2, no Node) leaves Act 1 alone, logged.

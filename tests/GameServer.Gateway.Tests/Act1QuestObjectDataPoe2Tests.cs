@@ -69,7 +69,8 @@ public class Act1QuestObjectDataPoe2Tests
         // "Done" is the item had, by the item's own flags; a box only seen is not.
         foreach (var chest in Poe2QuestObjects.Chests.Values)
         {
-            var item = quests.QuestItemOf(chest.Drop)!;
+            if (chest.Drop is not { } drop) continue;   // the Blacksmith's Chest: Poe2GemRewards
+            var item = quests.QuestItemOf(drop)!;
             Assert.Contains(item.Held, chest.DoneFlags);
             Assert.Empty(chest.DoneFlags.Intersect(chest.Flags));
         }

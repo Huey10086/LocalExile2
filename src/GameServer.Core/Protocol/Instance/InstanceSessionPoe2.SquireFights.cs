@@ -17,10 +17,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private enum SquireUse { Attack, Leap, Warcry, Mark }
+    internal enum SquireUse { Attack, Leap, Warcry, Mark }
 
     // One of his skills. Low and High: the weapon's damage by type as the skill takes it, without the supports; Weapon: its time and range.
-    private sealed record SquireSkill(uint Id, GrantedSkillPoe2 Record, SquireUse Use, Poe2Gems.Gem? Gem, Poe2Gems.Combat? Combat, SkillModifiers? Modifiers,
+    internal sealed record SquireSkill(uint Id, GrantedSkillPoe2 Record, SquireUse Use, Poe2Gems.Gem? Gem, Poe2Gems.Combat? Combat, SkillModifiers? Modifiers,
         AttackPoe2 Weapon, DamagePoe2 Low, DamagePoe2 High, int Critical)
     {
         public bool Socketed { get; init; }
@@ -41,7 +41,7 @@ public sealed partial class InstanceSessionPoe2
     /// (command_minion_skill_index_offset 0, 1, 2), then one for each skill gem in his sockets.</summary>
     public const uint SquireAttackId = ActorSkillsPoe2.FirstSkillId, SquireOwnId = SquireAttackId + 1, SquireSocketId = SquireOwnId + 3;
 
-    private static readonly (string Command, string Effect)[] SquireCommands =
+    internal static readonly (string Command, string Effect)[] SquireCommands =
     [
         ("CommandSquireLeapSlamPlayer", "LeapSlamSquire"), ("CommandSquireShieldWallPlayer", "ShieldWallSquire"), ("CommandSquireWarcryPlayer", "WarcrySquire"),
     ];
@@ -56,7 +56,7 @@ public sealed partial class InstanceSessionPoe2
     private const string LeapInItsPlace = "LeapSlamPlayer";
 
     /// <summary>The stat is_commandable_skill.</summary>
-    internal const uint CommandableSkill = 0x45cb;
+    internal const uint CommandableSkill = 0x45cc;
 
     private SquireSkill AsTheClientHas(SquireSkill skill, string effect, int level)
     {
@@ -393,7 +393,7 @@ public sealed partial class InstanceSessionPoe2
         else
         {
             var middle = centre ?? SquireCentre(m, k, aim, now);
-            struck = [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && InArea(i, middle, Math.Max(radius, StrikeRadius + AreaSlack), now))];
+            struck = [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && InArea(i, middle, Math.Max(radius, StrikeRadius + StrikeSlack), now))];
         }
         var sent = new List<byte[]>();
         var before = (m.Commanded, _squireParts, _squireStun, _hitStunnedHeavily);

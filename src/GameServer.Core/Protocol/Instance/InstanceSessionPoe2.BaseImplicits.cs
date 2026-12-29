@@ -121,33 +121,44 @@ public sealed partial class InstanceSessionPoe2
     public const int AncestralSpirits = 2;
     public const double EchoedShare = 0.5;
 
+    // The skill type no ancestral spirit echoes. Of the client's data Ancestral Call alone names it (as excluded); that no other boost brings spirits either is its name's.
+    private const string NoSpirits = "CannotSpiritStrike";
+
     /// <summary>How far from the strike the spirits look for targets (cells, 0x142314500), before extra_target_targeting_distance_+%.</summary>
     public const int SpiritSearchCells = 40;
 
     // Whom the spirits strike (0x142310450): one each, never where the strike's own target stands (DuplicantType AncestralCall, 0x142319620),
     // those in sight of the strike, the nearest to the player first (0x14231a720). A spirit left over stands somewhere without a target
     // (0x142314760): that it hits nothing there is ours, and that it hits its target alone.
-    private List<int> SpiritTargets(AttackUse use, int set, (int X, int Y) at, int? target, (int X, int Y) player, double now)
+    private List<int> SpiritTargets(AttackUse use, int set, (int X, int Y) at, int? target, (int X, int Y) player, double now, int count = AncestralSpirits)
     {
         const string farther = "extra_target_targeting_distance_+%";
-        if (use.Has(set, "no_spirit_strikes")) return [];
+        if (use.Has(set, "no_spirit_strikes") || use.Gem.Effect.Is(NoSpirits)) return [];
         int range = SpiritSearchCells * Math.Max(0, 100 + S(PassiveStatBag(), farther) + use.Modifiers.Stat(farther) + (use.Own(set, farther) ?? 0)) / 100;
         (int X, int Y)? taken = target is int own ? MonsterCell(own, now) : null;
         return [.. Enumerable.Range(0, _monsters.Count).Where(i => i != target && MonsterTargetable(i, now) && MonsterCell(i, now) != taken
                 && InArea(i, at, range, now) && LineBlockedAt(at, MonsterCell(i, now)) is null)
-            .OrderBy(i => Distance(player, MonsterCell(i, now))).Take(AncestralSpirits)];
+            .OrderBy(i => Distance(player, MonsterCell(i, now))).Take(count)];
     }
+
+    // "Final Strike targets {0} additional nearby enemies" (final_strike_number_of_spirit_strikes: Tempest Flurry's further quality), one sum with an
+    // ancestral boost's two (virtual_number_of_spirit_strikes, 0x1427ef1f0). That these take the whole hit is inferred: only the boost's are named Echoes.
+    private static int FinalTargets(AttackUse use, int set) => use.Final ? use.Own(set, "final_strike_number_of_spirit_strikes") ?? 0 : 0;
 
     // At the strike's own contact.
     private IEnumerable<byte[]> SpiritsEcho(AttackUse use, int set, (int Minimum, int Maximum) damage, int stun, (int X, int Y) at, int? target, (int X, int Y) player, double now)
     {
-        List<int> targets = [.. use.Ancestral ? SpiritTargets(use, set, at, target, player, now) : [],
-            .. use.Echoes > 0 ? CloneTargets(use.Echoes, target, use.Sequence, player, now) : []];
-        if (targets.Count == 0) yield break;
-        var echo = Weaker(use, EchoedShare) with { More = use.More * EchoedShare, Boost = StrikeBoost.None, Spirits = false, Echoes = 0 };
-        int Share(int whole) => (int)Math.Round(whole * EchoedShare, MidpointRounding.AwayFromZero);
-        foreach (int i in targets)
-            foreach (var m in HitMonster(i, Share(damage.Minimum), Share(damage.Maximum), stun, player, melee: true, now, echo, set)) yield return m;
+        int more = FinalTargets(use, set);
+        var struck = use.Ancestral || more > 0 ? SpiritTargets(use, set, at, target, player, now, more + (use.Ancestral ? AncestralSpirits : 0)) : [];
+        foreach (var (targets, share) in new[] { (struck.Take(more).ToList(), 1.0), (struck.Skip(more).ToList(), EchoedShare),
+            (use.Echoes > 0 ? CloneTargets(use.Echoes, target, use.Sequence, player, now) : [], EchoedShare * use.EchoMore) })
+        {
+            if (targets.Count == 0) continue;
+            var echo = Weaker(use, share) with { More = use.More * share, Boost = StrikeBoost.None, Spirits = false, Echoes = 0 };
+            int Share(int whole) => (int)Math.Round(whole * share, MidpointRounding.AwayFromZero);
+            foreach (int i in targets)
+                foreach (var m in HitMonster(i, Share(damage.Minimum), Share(damage.Maximum), stun, player, melee: true, now, echo, set)) yield return m;
+        }
     }
 
     private DamagePoe2 OfBoostedStrike(AttackUse use, DamagePoe2 types)

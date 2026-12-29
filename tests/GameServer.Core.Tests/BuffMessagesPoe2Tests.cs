@@ -55,8 +55,7 @@ public class BuffMessagesPoe2Tests
     }
 
     // What the debuff plays at the death: PoE2's own effect pack on 1.0.1, before it the MiscAnimated both games share.
-    static (uint Hash, uint Pack) DeathArt => Poe2Build.Is101
-        ? (InstanceSessionPoe2.InvisibleMiscAnimatedHash, InstanceSessionPoe2.ContagionDeathPack) : (InstanceSessionPoe2.ContagionSpreadHash, 0);
+    static (uint Hash, uint Pack) DeathArt => (InstanceSessionPoe2.InvisibleMiscAnimatedHash, InstanceSessionPoe2.ContagionDeathPack);
 
     [Fact]
     public void The_add_buff_layout_ends_with_the_counted_implementation_list()
@@ -64,7 +63,7 @@ public class BuffMessagesPoe2Tests
         var empty = InstanceBuffsPoe2.AddBuff(0x1040, 7, 499, Player, 0, seconds: 5, skillId: 0x114);
         // header (u32 id, u32 0, u8 0, u16 0), u16 instance, u16 row, u32 source, u16 source skill, u16 flags 0x000a,
         // f32 5.0, the skill block (u16 0, u32 skill id, u8 0), then the u32 count 0.
-        Assert.Equal("01EB" + "00001040" + "00000000" + "00" + "0000" + "0007" + "01F3" + Player.ToString("X8") + "0000" + (Poe2Build.Is100 ? "0000" : "") + "000A"
+        Assert.Equal("01EB" + "00001040" + "00000000" + "00" + "0000" + "0007" + "01F3" + Player.ToString("X8") + "0000" + "0000" + "000A"
             + "40A00000" + "0000" + "00000114" + "00" + "00000000", Convert.ToHexString(empty));
 
         var data = InstanceSessionPoe2.ContagionDebuffData(17, 1);
@@ -124,7 +123,7 @@ public class BuffMessagesPoe2Tests
     [InlineData("ArcticArmourPlayer", 20, "arctic_armour_stationary_stage", 3, "maximum_number_of_arctic_armour_stationary_stacks")]
     public void A_persistent_gems_buff_carries_the_list_its_client_object_reads(string effect, int level, string buff, int count, string? stat)
     {
-        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!SkillsWestWorldPoe2.Ready) return;
         var gem = SkillsWestWorldPoe2.Gem(effect);
         var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new SavedGem(gem.Hash, level, 0)], []);
         s.Buffs = PresetWorldPoe2.BuffRows;
@@ -163,13 +162,13 @@ public class BuffMessagesPoe2Tests
     // Iron Ward's and Plague Bearer's store: on with the skill, its percent of the most in the list, the same instance as it grows
     // (the client takes a known instance's new list and lets its effect go on, 0x1420cc40d), gone with the skill.
     [Theory]
-    [InlineData("IronWardPlayer", 1, "warding_steel_buff", "StoreInIronWard", 3)]
-    [InlineData("IronWardPlayer", 20, "warding_steel_buff", "StoreInIronWard", 3)]
+    [InlineData("IronWardPlayer", 1, "warding_steel_buff", "StoreInIronWard", 4)]
+    [InlineData("IronWardPlayer", 20, "warding_steel_buff", "StoreInIronWard", 4)]
     [InlineData("PlagueBearerPlayer", 1, "plague_bearer_buff", "StorePlague", 8)]
     [InlineData("PlagueBearerPlayer", 20, "plague_bearer_buff", "StorePlague", 8)]
     public void A_store_shows_what_it_holds(string effect, int level, string buff, string store, int count)
     {
-        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!SkillsWestWorldPoe2.Ready) return;
         var gem = SkillsWestWorldPoe2.Gem(effect);
         InstanceSessionPoe2 World(string untried)
         {
@@ -192,7 +191,9 @@ public class BuffMessagesPoe2Tests
             Assert.Equal((uint)count, BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count + 1))));
             return [.. Enumerable.Range(0, count).Select(k => BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count - k))))];
         }
-        uint[] Holding(int stored) => effect == "IronWardPlayer" ? [(uint)stored, (uint)most, 0] : [(uint)stored, (uint)most, 0, 0, 0, 473, 0, 0];
+        // The gem's skill, by which the nova's action finds its buff (1.0.1: 0x141dd2bec, 0x141c96170).
+        uint skill = InstanceGemsPoe2.GemSkillId(0);
+        uint[] Holding(int stored) => effect == "IronWardPlayer" ? [(uint)stored, (uint)most, 0, skill] : [(uint)stored, (uint)most, 0, skill, 0, 473, 0, 0];
         void Store(double amount) => WornStats.Call(s, store, effect == "IronWardPlayer" ? (int)amount : (object)amount);
         int Stored() => effect == "IronWardPlayer" ? s.IronWardStored : s.PlagueStored;
 
@@ -226,7 +227,7 @@ public class BuffMessagesPoe2Tests
     [Fact]
     public void Arctic_Armours_stages_count_up_on_one_instance()
     {
-        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!SkillsWestWorldPoe2.Ready) return;
         var gem = SkillsWestWorldPoe2.Gem("ArcticArmourPlayer");
         var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new SavedGem(gem.Hash, 20, 0)], []);
         s.Buffs = PresetWorldPoe2.BuffRows;
@@ -270,21 +271,23 @@ public class BuffMessagesPoe2Tests
         Assert.DoesNotContain(s.Tick(6), m => Id(m) == "01EC");
     }
 
-    // Its list is read from the client's code (InstanceSessionPoe2.CorruptedBlood.cs) and no client has been sent it: whoever puts it on and
-    // whatever list comes with it, it stays on the server until it is opened (Untried), and without a list also then.
+    // Its list is read from the client's code (InstanceSessionPoe2.CorruptedBlood.cs): it is sent with one by default, not where it is closed
+    // (Untried), and never without a list.
     [Fact]
-    public void Corrupted_blood_is_not_sent_until_it_is_opened()
+    public void Corrupted_blood_is_sent_with_its_list_alone()
     {
         Assert.Contains("corrupted_blood", InstanceSessionPoe2.UntriedNames);
         var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
         s.Buffs = PresetWorldPoe2.BuffRows;
+        Assert.Contains("corrupted_blood", InstanceSessionPoe2.UntriedFrom(null));
+        s.Untried = InstanceSessionPoe2.UntriedFrom("-corrupted_blood");
         foreach (uint on in new[] { Player, s.MonsterId(0) })
         {
             Assert.Empty(s.ApplyBuff(on, "corrupted_blood", 5, 0, data: [1, 0, 0]));
             Assert.True(s.HasBuff(on, "corrupted_blood", 1));
             Assert.Empty(s.RemoveBuff(on, "corrupted_blood"));
         }
-        s.Untried = InstanceSessionPoe2.UntriedFrom("corrupted_blood");
+        s.Untried = InstanceSessionPoe2.UntriedFrom(null);
         Assert.Empty(s.ApplyBuff(Player, "corrupted_blood", 5, 2));
     }
 

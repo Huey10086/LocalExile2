@@ -11,10 +11,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// in_sand_stance, blood_and_sand_stance both; is_readied is any of them (0x1427cc850). An action asks for is_readied as it starts
 /// (0x141d7f0b1), so the buff goes after the 0x1c8 of the skill that breaks the stance. With it the client plays that skill's
 /// "…Readied" animation, whose clip the server times too.</para>
-/// <para>Blood or Sand Stance: the attack consumed a Frenzy Charge (SkillConsumesFrenzyChargesOnUse); Gladiator's Prowess gives
-/// both.</para>
+/// <para>Blood or Sand Stance: the attack consumed a Frenzy Charge (SkillConsumesFrenzyChargesOnUse; Gladiator's Prowess gives both), or by
+/// its own hits: "Blood Stance if it Consumed Parried", "Sand Stance instead if an enemy was Heavy Stunned", each for the gem that can enter that one.</para>
 /// Ours: a use within ReadiedStancePostBufferTimeMs (GameConstants, 300 ms) after the key was let go still is one from the
-/// stance; a stun ends it. Not here: Blood Stance from a consumed Parry and Sand Stance from a Heavy Stun of the primed.
+/// stance; a stun ends it.
 /// </summary>
 public static class ReadyStancePoe2
 {
@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
 {
     private const string BloodiedBlade = "ChannelledBloodiedBladePlayer";
 
-    private sealed class ReadyStance(uint skill, uint from, ushort flags, bool blood, bool sand)
+    internal sealed class ReadyStance(uint skill, uint from, ushort flags, bool blood, bool sand)
     {
         public uint Skill => skill;
         public uint From => from;           // the skill whose key is held
@@ -47,8 +47,9 @@ public sealed partial class InstanceSessionPoe2
         public bool Interrupted;            // by a skill that leaves it: it goes on when that one ends
     }
 
-    private ReadyStance? _stance;
+    internal ReadyStance? _stance;
     private (uint Skill, int Count) _stanceCharge;      // the Frenzy Charges the last use of a stance's gem consumed
+    private (bool Blood, bool Sand) _stanceEarned;      // that use consumed Parried, stunned an enemy heavily
     private bool _usedReadied, _usedBlood, _usedSand;   // the action in progress was started from the stance
     private double _readiedUseAt = double.NegativeInfinity;
 
@@ -78,16 +79,22 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether the player's current action was started from Ready Stance.</summary>
     public bool UsedFromReadied { get { lock (_lock) return _usedReadied; } }
 
+    // A hit of the last use of a stance's gem has consumed Parried, or stunned heavily.
+    private void EarnStance(AttackUse use, bool blood = false, bool sand = false)
+    {
+        if (_hitBy is null && use.SkillId == _stanceCharge.Skill) _stanceEarned = (_stanceEarned.Blood || blood, _stanceEarned.Sand || sand);
+    }
+
     // A held skill's attack is over and its key still down: the stance in place of the next swing. Null: it has none.
     private IEnumerable<byte[]>? EnterStance(HeldUse held, double now)
     {
         if (GemOf(held.SkillId)?.Gem.Effect is not { } effect || !effect.Is("EntersReadiedStance")
             || HandRules.FirstOrDefault(r => r.Reservation == effect.Id) is not { Stance: true } rule || HandSkillOf(rule) is not { } hand) return null;
-        bool charged = _stanceCharge.Skill == held.SkillId && _stanceCharge.Count > 0;
+        bool own = _stanceCharge.Skill == held.SkillId, charged = own && _stanceCharge.Count > 0;
         var (_, blood, sand) = ReadyStancePoe2.Gems.First(g => g.Gem == effect.Id);
         _held = null;
-        _stance = new(hand.Id, held.SkillId, held.Flags, charged && blood, charged && sand);
-        return [.. StanceAction(_stance, held.Aim, now), .. ShowBuff(PlayerId, _stance.Buff, double.PositiveInfinity, now, hand.Id), .. GuardOfStance(held.SkillId, now)];
+        _stance = new(hand.Id, held.SkillId, held.Flags, (charged || own && _stanceEarned.Blood) && blood, (charged || own && _stanceEarned.Sand) && sand);
+        return [.. StanceAction(_stance, held.Aim, now), .. ShowBuff(PlayerId, _stance.Buff, double.PositiveInfinity, now, hand.Id), .. GuardOfStance(held.SkillId, now), .. ChampionsOfStance(_stance.Blood, _stance.Sand, now)];
     }
 
     private IEnumerable<byte[]> StanceAction(ReadyStance stance, (int X, int Y) aim, double now)
@@ -110,7 +117,7 @@ public sealed partial class InstanceSessionPoe2
         return [sent];
     }
 
-    private IEnumerable<byte[]> DropStance(double now)
+    internal IEnumerable<byte[]> DropStance(double now)
     {
         if (_stance is not { } s) return [];
         _stance = null;
@@ -129,8 +136,9 @@ public sealed partial class InstanceSessionPoe2
         if (effect?.Is("EntersReadiedStance") == true)
         {
             int taken = 0;
-            if (effect.Is("SkillConsumesFrenzyChargesOnUse")) _stormMessages.AddRange(ConsumeCharges(ChargeTypePoe2.Frenzy, 1, now, out taken));
+            if (effect.Is("SkillConsumesFrenzyChargesOnUse")) _stormMessages.AddRange(ConsumeCharges(ChargeTypePoe2.Frenzy, MayTake(skillId, 1), now, out taken));
             _stanceCharge = (skillId, taken);
+            _stanceEarned = default;
         }
         if (!from) return;
         if (effect is not null) FireSwords(now);

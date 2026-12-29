@@ -69,14 +69,15 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // DamageMonster with the chaos part of its damage known, and the physical one (what of it stuns more and pins) when given. The hit's messages are made at once, so that nothing else meets it.
-    private List<byte[]> WithChaosShare(double chaos, double whole, Func<IEnumerable<byte[]>> damage, double? physical = null)
+    // DamageMonster with the chaos part of its damage known, and the physical one (what of it stuns more and pins) and the cold one (what of it builds no stun) when given. The hit's messages are made at once, so that nothing else meets it.
+    private List<byte[]> WithChaosShare(double chaos, double whole, Func<IEnumerable<byte[]>> damage, double? physical = null, double? cold = null)
     {
-        double? before = _hitPhysicalShare;
+        var before = (_hitPhysicalShare, _hitColdShare);
+        if (cold is { } chill) _hitColdShare = whole > 0 ? Math.Clamp(chill / whole, 0, 1) : 0;
         if (physical is { } part) _hitPhysicalShare = whole > 0 ? Math.Clamp(part / whole, 0, 1) : 0;
         _chaosShare = whole > 0 ? Math.Clamp(chaos / whole, 0, 1) : 0;
         try { return damage().ToList(); }
-        finally { (_chaosShare, _hitPhysicalShare) = (null, before); }
+        finally { _chaosShare = null; (_hitPhysicalShare, _hitColdShare) = before; }
     }
 
     // The chaos share of the damage given now: as told, else by the elements of the hit, each type alike (as MonsterTakenMore).

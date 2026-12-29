@@ -64,7 +64,7 @@ public sealed class RealWorldPoe2TestsPacks(ITestOutputHelper output, LocalBundl
 
         int packs = Poe2MonsterPacks.MinimumPacks;
         Assert.Equal(all.Length * packs, members.Count);
-        string[] plain = [.. all.Take(Poe2Build.Is100 ? 4 : 1).Select(v => v.Id)];
+        string[] plain = [.. all.Take(4).Select(v => v.Id)];
         Assert.Equal(plain.Length * packs, off.Count);
         Assert.Equal(plain.Order(), off.Select(m => m.VarietyId).Distinct().Order());
         Assert.Equal((all.Length - plain.Length) * packs, notes.Count);
@@ -72,11 +72,11 @@ public sealed class RealWorldPoe2TestsPacks(ITestOutputHelper output, LocalBundl
         Assert.Equal(all.Take(6).Select(v => v.Id).Order(), on.Select(m => m.VarietyId).Distinct().Order());
         Assert.DoesNotContain(on, m => m.VarietyId.Contains("Unknown", StringComparison.Ordinal));
         // No bytes for the Preload; on 1.0 it has a place in the component list, so what follows it moves by one.
-        int built = Poe2Build.Is100 ? 1 : 0;
+        int built = 1;
         MonsterObjectPoe2 Of(int i) => on.First(m => m.VarietyId == all[i].Id).Object;
         Assert.Equal((12, 13), (Of(2).ComponentIndex("StateMachine"), Of(2).ComponentIndex("Transitionable")));
         Assert.Equal(12 + built, Of(3).ComponentIndex("Transitionable"));
-        if (Poe2Build.Is100) Assert.Equal(12, Of(1).ComponentIndex(Preload));
+        Assert.Equal(12, Of(1).ComponentIndex(Preload));
     }
 
     /// <summary>One area's packs, the same members for both runs. The output is the table of Agents/docs/poe2-1.0.md.</summary>

@@ -73,7 +73,7 @@ public sealed class ObjectLayoutsPoe2Tests(ITestOutputHelper output, LocalBundle
             Assert.Contains(all, o => o.From == "monsters" && o.Holds);
             Assert.Contains(all, o => o.From == "rare monsters");
             Assert.Contains(all, o => o.From == "monsters" && Types.Resolve(o.Type)?.WeaponSets == true);       // Lightning Mirage's clones
-            foreach (string from in new[] { "the Squire", "server objects", "quest objects", "benches", "monster-shaped NPCs", "monsters", "minions", "chests", "pets", "spawned objects", "code", "essence prisons", "shrines", "strongboxes", "helpers", "skill objects" })
+            foreach (string from in new[] { "the Squire", "server objects", "quest objects", "benches", "monster-shaped NPCs", "monsters", "minions", "chests", "pets", "spawned objects", "code", "essence prisons", "shrines", "strongboxes", "helpers", "skill objects", "born acting" })
                 Assert.Contains(all, o => o.From == from);
             Assert.True(faults.Count == 0, $"{faults.Count} objects the client would misread: " +
                 string.Join(" | ", faults.GroupBy(f => $"{f.o.From}: {f.Fault!.ReplaceLineEndings(" ")}").Take(8).Select(g => $"{g.Count()} x {g.Key} ({g.First().o.Type})")) + "\n" +
@@ -155,10 +155,9 @@ public sealed class ObjectLayoutsPoe2Tests(ITestOutputHelper output, LocalBundle
         const uint player = 0x1000, chest = 0x1001;
         var sent = new List<(string What, byte[] Message)>();
         foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(player, [(1, 5), (300, -70000), (0x5746, -1), (20000, 1 << 25)])) sent.Add(("stats", m));
-        if (GameServer.Core.Protocol.Poe2Build.Is100) sent.Add(("the Spirit reserved", InstanceCombatPoe2.SpiritReservation(player, 1, 30)));
-        if (GameServer.Core.Protocol.Poe2Build.Is100)
-            sent.Add(("a minion out", InstanceGemsPoe2.ActorDeployed(player, [new(InstanceGemsPoe2.DeployedChange.Add, 1, 0x1002, 0x85000000, 10966, 9),
-                new(InstanceGemsPoe2.DeployedChange.Remove, 1, 0x1002, 0x85000000, 10966, 9)])));
+        sent.Add(("the Spirit reserved", InstanceCombatPoe2.SpiritReservation(player, 1, 30)));
+        sent.Add(("a minion out", InstanceGemsPoe2.ActorDeployed(player, [new(InstanceGemsPoe2.DeployedChange.Add, 1, 0x1002, 0x85000000, 10966, 9),
+            new(InstanceGemsPoe2.DeployedChange.Remove, 1, 0x1002, 0x85000000, 10966, 9)])));
         sent.Add(("a chest opened", ChestObjectPoe2.OpenedMessage(chest, player)));
         foreach (bool on in new[] { false, true }) sent.Add(("a blockage", ChestObjectPoe2.BlockageMessage(chest, on)));
         var buffs = Poe2Buffs.Load(Stage(Poe2Buffs.DefaultPath));
@@ -362,7 +361,7 @@ public sealed class ObjectLayoutsPoe2Tests(ITestOutputHelper output, LocalBundle
     [RealDataFact]
     public void Every_type_that_hangs_on_no_level_is_in_the_clients_tables()
     {
-        string[] placed = ["server objects", "quest objects", "benches", "monster-shaped NPCs"];
+        string[] placed = ["exits", "server objects", "quest objects", "benches", "monster-shaped NPCs"];
         var tables = ClientObjectTypes.TableHashes(bundles.Read);
         var free = Everything([]).Where(o => !placed.Contains(o.From) && !Poe2EssencePrisons.Rooms.Any(r => r.Object == o.Type)).Select(o => (o.From, Type: o.Type.Split('@')[0])).Distinct().ToList();
         foreach (var from in free.GroupBy(o => o.From)) output.WriteLine($"{from.Key}: {from.Count()} types");
@@ -438,6 +437,12 @@ public sealed class ObjectLayoutsPoe2Tests(ITestOutputHelper output, LocalBundle
         var first = Poe2Monsters.Load(Stage(Poe2Monsters.DefaultPath));
         var carrier = Poe2Monsters.InArea([.. first.Keys.Select(id => new Poe2Areas.PlacedObject(id, null, "", 100, 100, 0))], first, 1, levels, [])
             .First(m => m.Object.Components.Contains("ObjectMagicProperties"));
+        // Created in the middle of an action: a rise, in a stance and in none, and a skill's (its class reads nothing of its own), half a second in.
+        yield return Monster("born acting", carrier.TypePath, carrier.Object with { Stance = 1, Acting = new(0x20004101, 7, 9, 100, 100, ActingPoe2.RiseFlags, ActingPoe2.EmergeRow, EmergeDelay: 0) });
+        yield return Monster("born acting", carrier.TypePath, carrier.Object with { Acting = new(0x20004101, 7, 9, 100, 100, ActingPoe2.RiseFlags, ActingPoe2.EmergeRow, EmergeDelay: 0) });
+        yield return Monster("born acting", carrier.TypePath, carrier.Object with { Stance = 1, Acting = new(0x40000000, 7, 9, 100, 100, ActingPoe2.RiseFlags, 100, 0.5f, 0.5f, 1.2f) });
+        // A burning pig, which comes running.
+        yield return Monster("born acting", carrier.TypePath, carrier.Object with { Stance = 1, Acting = new(ClientObjectReader.WalkEmergeSkill, 7, 9, 100, 100, ActingPoe2.RiseFlags, ActingPoe2.RunRow, Speed: 1.445f, Walked: 0) });
         foreach (var affix in affixes.Affixes)
             yield return Monster("affixes", carrier.TypePath, carrier.Object with { Rarity = MonsterRarity.Magic,
                 Mods = [new(ModSection.Explicit, affix.Hash, [.. affix.Stats.Select(v => v.Max)])] });
@@ -540,6 +545,7 @@ public sealed class ObjectLayoutsPoe2Tests(ITestOutputHelper output, LocalBundle
         foreach (byte look in new[] { PortalObjectPoe2.Opening, PortalObjectPoe2.Standing })
             yield return new("code", PortalObjectPoe2.MetadataPath, null, new PortalObjectPoe2(100, 100, PortalObjectPoe2.TownPortal, Look: look).Blob());
         yield return new("code", AreaTransitionObjectPoe2.MetadataPath, null, new AreaTransitionObjectPoe2(100, 100, 0x1234, Model: "a.ao").Blob());
+        yield return new("exits", AreaTransitionObjectPoe2.AnimatePath, null, new AreaTransitionObjectPoe2(100, 100, 0x1234, Model: "a.ao") { Type = AreaTransitionObjectPoe2.AnimatePath }.Blob());
         foreach (int index in new[] { 0, 5, 200 })
             yield return new("code", AreaTransitionObjectPoe2.MetadataPath, null, new AreaTransitionObjectPoe2(100, 100, 0x1234, index).Blob(), Town: true);
         yield return new("code", WorldItemObjectPoe2.MetadataPath, null, new WorldItemObjectPoe2(100, 100, Poe2Items.Create(

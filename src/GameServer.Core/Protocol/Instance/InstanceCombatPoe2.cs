@@ -66,6 +66,16 @@ public static class InstanceCombatPoe2
         return w.U32(BitConverter.SingleToUInt32Bits(fraction)).U32(0).U16(0).ToArray();
     }
 
+    /// <summary>What <see cref="LifeUpdate(uint, int, byte, byte, float)"/> wrote, or null for another message.</summary>
+    internal static (uint ObjectId, byte Pool, byte Reason, int Current, float Fraction)? ReadLifeUpdate(byte[] message)
+    {
+        int at = 15;
+        if (message.Length < 26 || (message[0] << 8 | message[1]) != LifeUpdateId || (message[13] & 0xf0) != (HasCurrent | HasU24 | HasU28 | HasU2e)
+            || !InstanceMovementPoe2.TryReadCompactInt(message, ref at, out int current) || message.Length != at + 10) return null;
+        return (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(message.AsSpan(2)), (byte)(message[13] & 7), message[14], current,
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleBigEndian(message.AsSpan(at)));
+    }
+
     /// <summary>Whether a message sets an object's life to 0 (<see cref="LifeUpdate(uint, int, byte, byte)"/>).</summary>
     internal static bool IsDeath(byte[] message, out uint objectId)
     {
@@ -77,14 +87,14 @@ public static class InstanceCombatPoe2
     public const ushort StatsUpdateId = 0x1d3;
 
     /// <summary>Stats keys (Stats.datc64 row + 1): hide_mini_life_bar.</summary>
-    public static uint HideMiniLifeBar => Poe2Build.Is100 ? Poe2Build.Stat(0x2674u) : 0x2733u;
+    public static uint HideMiniLifeBar => 0x2675u;
 
     /// <summary>is_hidden_monster (1.0): the client's choice of what the mouse is over (0x1401ef0d0) leaves such a monster out, its life
     /// bar (0x1402a6895) and buffs' looks (0x14189da00) are not shown; it is still drawn.</summary>
     public const uint IsHiddenMonster = 0x365;
 
     /// <summary>monster_inside_monolith (1.0); the client reads it once (0x141b5f359), what for is not known.</summary>
-    public static uint MonsterInsideMonolith => Poe2Build.Stat(0x126e);
+    public static uint MonsterInsideMonolith => 0x126fu;
 
     /// <summary>
     /// S→C 0x1d3 (world group, read 0x141f6de60; the world handler routes 0x1d3–0x1d7 to the Stats component's

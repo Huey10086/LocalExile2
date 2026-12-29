@@ -41,6 +41,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in CrystalsOnHit(skillId, i, frozen, now)) yield return m;
         foreach (var m in SoulOfWeakness(i, before, s, now)) yield return m;
         foreach (var m in ExposesOnHit(i, s, now)) yield return m;
+        foreach (var m in WitherByNecrotic(i, s, skillId, now)) yield return m;
         foreach (var m in GildMonster(i, skillId, now)) yield return m;
         if (attack) foreach (var m in ChallengeOnHit(i, s, skillId, now)) yield return m;
         foreach (var m in LanceOnHit(i, s, skillId, now)) yield return m;
@@ -115,7 +116,7 @@ public sealed partial class InstanceSessionPoe2
         NoteHitSkill(monster, 0);
         var parts = new DamagePoe2 { Physical = physical };
         if (CombatRules) parts = MitigateAttack(monster, 0, new AttackRoll((int)Math.Round(physical), 0, null), parts, now);
-        foreach (var m in DamageMonster(monster, WholeHit(parts.Total), now, mitigated: CombatRules)) yield return m;
+        foreach (var m in WithParts(parts, () => DamageMonster(monster, WholeHit(parts.Total), now, mitigated: CombatRules))) yield return m;
     }
 
     // "Lose {0} Life when you use a Skill" (0x1427f050a), never the last point (ours).
@@ -178,7 +179,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private IEnumerable<byte[]> GainOnslaught(double seconds, double now) =>
-        GrantSupportBuff(0, "onslaught", seconds, now, ("skill_speed_+%", Poe2Build.Stat(19624), 20), ("base_movement_velocity_+%", 173, 10));
+        GrantSupportBuff(0, "onslaught", seconds, now, ("skill_speed_+%", 19626u, 20), ("base_movement_velocity_+%", 173, 10));
 
     // What unique charms do at their use or while their effect lasts: Onslaught "20% increased Skill Speed and 10% increased Movement
     // Speed" (KeywordPopups Onslaught), "Defend with 200% of Armour", "Recover Life equal to {0}% of Mana Flask's Recovery Amount".
@@ -194,7 +195,7 @@ public sealed partial class InstanceSessionPoe2
         if (local.GetValueOrDefault("charm_defend_with_double_armour_during_effect") != 0)
         {
             _supportBuffs[CharmArmour] = now + seconds;
-            foreach (var m in GiveSpiritStats(CharmArmour, now, ("double_armour_effect", Poe2Build.Stat(0x5041), 1))) yield return m;
+            foreach (var m in GiveSpiritStats(CharmArmour, now, ("double_armour_effect", 0x5043u, 1))) yield return m;
         }
         double life = FlaskAmount(Poe2FlaskRules.Kind.Mana, stats) * local.GetValueOrDefault("charm_recover_life_equal_to_x%_of_mana_flask_recovery_amount") / 100,
             mana = FlaskAmount(Poe2FlaskRules.Kind.Life, stats) * local.GetValueOrDefault("charm_recover_mana_equal_to_x%_of_life_flask_recovery_amount") / 100;

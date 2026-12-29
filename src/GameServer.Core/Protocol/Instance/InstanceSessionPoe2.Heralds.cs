@@ -30,10 +30,23 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>What the Heralds set off, as the client draws it (MiscAnimated HeraldOfThunderStrike, a bolt from above; HeraldOfAshExplosion,
     /// HeraldOfIceExplosion, HeraldOfBloodExplosionSmall). The client's code asks for none of these rows (their HASH32 is not in it; the
-    /// Herald of Thunder's action, 0x1416dedf0, asks for its sounds alone), so the server places them. Inferred: a bolt on each enemy
-    /// hit, the explosions at the dead one, and the small one of the sizes Ash and Blood have.</summary>
+    /// Herald of Thunder's action, 0x1416dedf0, asks for its sounds alone), so the server places them. Recorded on the
+    /// official server, 28 Dec, 1.0.1: one bolt a release, at the monster struck (<see cref="OneThunderBolt"/>). Inferred: the explosions at
+    /// the dead one, and the small one of the sizes Ash and Blood have.</summary>
     public const string ThunderBoltModel = "Metadata/Effects/Spells/lightning_herald_of_thunder/thunder_bolt.ao", AshModel = "Metadata/Effects/Spells/herald_of_fire/onkill_AoE_01.ao",
         IceModel = "Metadata/Effects/Spells/cold_herald_of_ice/ao/ice_explosion.ao", BloodModel = "Metadata/Effects/Spells/reservation_herald_of_blood/ao/blood_explosion.ao";
+
+    /// <summary>Whether Herald of Thunder shows one bolt a release, at the monster struck, and sounds as it is switched on, off and ready
+    /// (<c>Game_POE2_ONE_THUNDER_BOLT=0</c>: a bolt on every monster hit and no sound). Recorded on the official server, 28 Dec, 1.0.1: one bolt in
+    /// 145 of 173 frames with a release, two in 27; the sounds are effect objects at the player.</summary>
+    public static bool OneThunderBolt { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ONE_THUNDER_BOLT") != "0";
+
+    /// <summary>MiscAnimated HeraldOfThunderEmpoweredAudio, -SurgeAudio and -OffAudio: the hits are ready, the herald is on, it is off.</summary>
+    public const string ThunderReadySound = "Metadata/Effects/Spells/lightning_herald_of_thunder/epk/HeraldOfThunder_EmpoweredAudio.ao",
+        ThunderOnSound = "Metadata/Effects/Spells/lightning_herald_of_thunder/epk/HeraldOfThunder_SurgeAudio.ao",
+        ThunderOffSound = "Metadata/Effects/Spells/lightning_herald_of_thunder/epk/HeraldOfThunder_OffAudio.ao";
+
+    private IEnumerable<byte[]> ThunderSound(string model, double now) => OneThunderBolt ? ShowEffect(model, PlayerCellAt(now), now) : [];
 
     // An effect object at a place that plays its model's clip once; it goes after a second (ours: the clips' lengths are not read).
     private IEnumerable<byte[]> ShowEffect(string model, (int X, int Y) cell, double now) => !SkillObjectPoe2.Enabled ? []
@@ -144,7 +157,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private IEnumerable<byte[]> HeraldOfBloodTick(double now) => StatsWhileOn(BloodEffect) is { } stats
-        ? GiveSpiritStats(BloodEffect, now, ("base_bleeding_effect_+%", Poe2Build.Stat(0x248c), stats.GetValueOrDefault("herald_of_blood_bleeding_effect_granted_+%")))
+        ? GiveSpiritStats(BloodEffect, now, ("base_bleeding_effect_+%", 0x248du, stats.GetValueOrDefault("herald_of_blood_bleeding_effect_granted_+%")))
         : GiveSpiritStats(BloodEffect, now);
 
     // ---- a kill of the player's, of any kind ----
@@ -169,7 +182,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SpreadPoisons(int dead, (int X, int Y) at, List<SpellDot> poisons, Dictionary<string, int> stats, double now)
     {
-        double radius = AreaCells(stats.GetValueOrDefault("herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant"));
+        double radius = AreaCells(stats.GetValueOrDefault("herald_of_agony_poison_spread_on_kill_radius_base_magnitude_to_grant"), SocketedSkill(PlagueEffect) is uint herald ? GemModifiers(herald).RadiusMultiplier : 1);
         var sent = new List<byte[]>();
         foreach (var poison in poisons)
         {
@@ -177,10 +190,15 @@ public sealed partial class InstanceSessionPoe2
             var near = Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && !poison.Had.Contains(i) && InArea(i, at, radius, now))
                 .Select(i => (Monster: i, Far: Distance(MonsterCell(i, now), at))).OrderBy(m => m.Far).ToList();
             if (near.Count == 0) continue;
-            int to = near[0].Monster;
-            Provoke(to);
-            sent.AddRange(AddPoison(to, "poison", poison.PerSecond, poison.Seconds, poison.Limit, poison.Had, now));
-            if (Rolled(stats.GetValueOrDefault("hinder_chance_%_on_spreading_poioson") / 100.0)) sent.AddRange(HinderMonster(to, SocketedSkill(PlagueEffect) ?? 0, now));
+            // skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons: 3 to 5 by its level, each to another.
+            var taking = near.Take(Math.Max(1, stats.GetValueOrDefault("skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons"))).ToList();
+            poison.Had.UnionWith(taking.Select(m => m.Monster));      // all of them have this one: it goes from none of them to another of them
+            foreach (var (to, _) in taking)
+            {
+                Provoke(to);
+                sent.AddRange(AddPoison(to, "poison", poison.PerSecond, poison.Seconds, poison.Limit, poison.Had, now));
+                if (Rolled(stats.GetValueOrDefault("hinder_chance_%_on_spreading_poioson") / 100.0)) sent.AddRange(HinderMonster(to, SocketedSkill(PlagueEffect) ?? 0, now));
+            }
         }
         return sent;
     }

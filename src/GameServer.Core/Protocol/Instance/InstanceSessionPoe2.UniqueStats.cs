@@ -12,12 +12,13 @@ public sealed partial class InstanceSessionPoe2
     private double _blockedAt = double.NegativeInfinity, _rolledAt = double.NegativeInfinity;
 
     /// <summary>What a block gives: `stopped` is the damage the hit would have done.</summary>
-    private IEnumerable<byte[]> Blocked(int monster, int stopped, double now)
+    internal IEnumerable<byte[]> Blocked(int monster, int stopped, double now)
     {
         _blockedAt = now;
         foreach (var m in BlockedInAction(now)) yield return m;
         foreach (var m in SealsOnBlock()) yield return m;
         _blocks.Add(now);
+        GainEnergy(EnergyOnBlock, 1, 0, monster, now);
         if (_block is not null) _activeBlockAt = now;      // a raised shield or a Parry
         var s = CombatStatsLocked(now);
         if (ActiveBlocking && S(s, "gain_fortified_on_block_while_shield_raised") != 0) foreach (var m in Fortify(now)) yield return m;
@@ -45,8 +46,9 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Culling Strike takes the life the hit left, the energy shield too; then what a cull gives.
-    private IEnumerable<byte[]> Cull(int i, double now, bool hit = true)
+    private IEnumerable<byte[]> Cull(int i, double now, bool hit = true, SkillModifiers? supports = null)
     {
+        if (hit && (supports ?? HitSkillModifiers(i)) is { } by) foreach (var m in SupportsOnCull(by, i, now)) yield return m;    // before it dies: they ask for its shock
         foreach (var m in DamageMonster(i, _monsterLife[i], now, mitigated: true, hit: hit, pastShield: true, kill: true)) yield return m;
         foreach (var m in OnCull(i, now)) yield return m;
     }
@@ -64,9 +66,9 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> Fortify(double now) => _supportBuffs.ContainsKey(FortifiedBuff) || now - _fortifiedLostAt < RecentlySeconds ? []
         : GiveFortified(double.PositiveInfinity, now);
 
-    private IEnumerable<byte[]> GiveFortified(double seconds, double now) => GrantSupportBuff(0, FortifiedBuff, seconds, now, ("additional_block_%", Poe2Build.Stat(0x432), 50),
-        ("additional_maximum_block_%", 0x1e1, 50), ("stun_threshold_is_doubled", Poe2Build.Stat(0x6dfc), 1), ("player_is_not_inherently_immune_to_heavy_stun", Poe2Build.Stat(0x65dd), 1),
-        ("passive_block_does_not_prevent_heavy_stun_build_up", Poe2Build.Stat(0x65de), 1));
+    private IEnumerable<byte[]> GiveFortified(double seconds, double now) => GrantSupportBuff(0, FortifiedBuff, seconds, now, ("additional_block_%", 0x433u, 50),
+        ("additional_maximum_block_%", 0x1e1, 50), ("stun_threshold_is_doubled", 0x6e00u, 1), ("player_is_not_inherently_immune_to_heavy_stun", 0x65e1u, 1),
+        ("passive_block_does_not_prevent_heavy_stun_build_up", 0x65e2u, 1));
 
     // The first hit taken begins the four seconds.
     private IEnumerable<byte[]> FortifiedWasHit(double now)

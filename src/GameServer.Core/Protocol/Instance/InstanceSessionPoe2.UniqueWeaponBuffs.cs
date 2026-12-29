@@ -182,10 +182,10 @@ public sealed partial class InstanceSessionPoe2
         foreach (var stat in FeastModifiers()) yield return stat;
         foreach (var stat in SacramentModifiers()) yield return stat;
         if (_prowess.Count > 0) yield return ("skill_speed_+%", StatKeyOf("skill_speed_+%"), ProwessSpeed * _prowess.Count);
-        if (_rhythm > 0) yield return ("grenade_skill_cooldown_speed_+%", Poe2Build.Stat(19275), RhythmCooldown * _rhythm);
+        if (_rhythm > 0) yield return ("grenade_skill_cooldown_speed_+%", 19276u, RhythmCooldown * _rhythm);
         if (_fervourUntil > observationTime && _grenadeUsedAt.Values.Count(t => observationTime - t < RecentlySeconds) is > 0 and var kinds)
             yield return ("attack_speed_+%", StatKeyOf("attack_speed_+%"), FervourSpeed * kinds);
-        if (_fervourUntil > observationTime) yield return ("grenade_skill_number_of_additional_projectiles", Poe2Build.Stat(19282), 1);
+        if (_fervourUntil > observationTime) yield return ("grenade_skill_number_of_additional_projectiles", 19283u, 1);
     }
 
     private bool _fervourWas;

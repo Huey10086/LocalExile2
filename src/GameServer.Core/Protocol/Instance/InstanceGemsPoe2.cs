@@ -14,7 +14,7 @@ public static class InstanceGemsPoe2
     public const int CutGemIntoSlotLength = 20, CutSupportGemLength = 25;
 
     /// <summary>15 bytes on build 26744644, 29 on 1.0 (writer 0x142160260: three u32 and two u8 more).</summary>
-    public static int CutGemLength => Poe2Build.Is100 ? 29 : 15;
+    public static int CutGemLength => 29;
 
     /// <summary>A cut request: <paramref name="Key"/> names the chosen gem (<see cref="Poe2Gems.Resolve"/>), the uncut
     /// gem is <paramref name="ItemId"/> in <paramref name="InventoryId"/>; <paramref name="Target"/> is the slot asked
@@ -49,7 +49,7 @@ public static class InstanceGemsPoe2
     {
         if (m.Length == CutGemLength && m[0] == 0 && m[1] == CutGemId)
             return new(U32(m[3..]), U32(m[7..]), U32(m[11..]), null,
-                Poe2Build.Is100 && U32(m[15..]) == SkillSlotsInventoryId && m[27] == Absent && m[28] == Absent ? U32(m[19..]) : null);
+                U32(m[15..]) == SkillSlotsInventoryId && m[27] == Absent && m[28] == Absent ? U32(m[19..]) : null);
         if (m.Length == CutGemIntoSlotLength && m[0] == 0 && m[1] == CutGemIntoSlotId)
             return new(U32(m[15..]), U32(m[3..]), U32(m[7..]), U32(m[11..]));
         if (m.Length == CutSupportGemLength && m[0] == 0 && m[1] == CutSupportGemId)
@@ -80,9 +80,9 @@ public static class InstanceGemsPoe2
     public static SocketClick? ReadSocketClick(ReadOnlySpan<byte> m)
     {
         if (m.Length == InstanceItemsPoe2.PlaceLength && m[0] == 0 && m[1] == InstanceItemsPoe2.PlaceId)
-            return new(!Poe2Build.Is100, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
+            return new(false, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
         if (m.Length == InstanceItemsPoe2.PickUpLength && m[0] == 0 && m[1] == InstanceItemsPoe2.PickUpId)
-            return new(Poe2Build.Is100, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
+            return new(true, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
         return null;
     }
 
@@ -97,21 +97,21 @@ public static class InstanceGemsPoe2
     /// build 26744644. The skill's cost getter 0x141e953b0 reads the skill's stats (+0x170, the record's stats list over
     /// its source) through 0x141e958c0: mana_cost, life_cost 0x3333, es_cost 0x3659, rage_cost 0x3356 ... into the
     /// cost the skill bar and tooltip show and check; the GEPL row's CostAmounts are not read there.</summary>
-    public static uint ManaCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x29fau) : 0x2ac2u;
-    public static uint BaseManaCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x29fbu) : 0x2ac3u;
+    public static uint ManaCostStat => 0x29fbu;
+    public static uint BaseManaCostStat => 0x29fcu;
 
     /// <summary>Stats key of <c>life_cost</c> (Stats row 13106 + 1, virtual) and <c>base_life_cost</c> (13103 + 1) on build
-    /// 26744644, for Blood Magic's life costs. 1.0's cost getter (0x14229dc56, build 27491293) reads mana_cost 0x29fa then
-    /// 0x324a; base_life_cost three rows before it is 0x3247 (read by the cost calculator 0x1427cf954).</summary>
-    public static uint LifeCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x324a) : 0x3333u;
-    public static uint BaseLifeCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x3247) : 0x3330u;
-    /// <summary>Stats keys of <c>ward_cost</c> (virtual) and <c>base_ward_cost</c> on 1.0.</summary>
-    public static uint DivinityCostStat => Poe2Build.Stat(26811);
-    public static uint SkillsCostDivinityStat => Poe2Build.Stat(26814);
-    public static uint WardCostStat => Poe2Build.Stat(0x61b6);
-    public static uint BaseWardCostStat => Poe2Build.Stat(0x61b1);
+    /// 26744644, for Blood Magic's life costs. 1.0's cost getter (0x14229dc56, build 27491293) reads mana_cost 0x29fb then
+    /// 0x324b; base_life_cost three rows before it is 0x3248 (read by the cost calculator 0x1427cf954).</summary>
+    public static uint LifeCostStat => 0x324bu;
+    public static uint BaseLifeCostStat => 0x3248u;
+    /// <summary>Stats keys of <c>ward_cost</c> (virtual) and <c>base_ward_cost</c>.</summary>
+    public static uint DivinityCostStat => 26815u;
+    public static uint SkillsCostDivinityStat => 26818u;
+    public static uint WardCostStat => 0x61b9u;
+    public static uint BaseWardCostStat => 0x61b4u;
     /// <summary>Stats key of <c>es_cost</c> (virtual), read by the same cost getter: Derange's.</summary>
-    public static uint EnergyShieldCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x356d) : 0x3659u;
+    public static uint EnergyShieldCostStat => 0x356eu;
 
     /// <summary>A gem level's combat values with its supports applied (server side): the mana cost times each
     /// support's CostMultiplier and cost final, each area radius times the square root of 1 + the area increases (area
@@ -196,7 +196,7 @@ public static class InstanceGemsPoe2
     public const uint OffHandDamageKey = 2;
 
     private static bool HasOffHandDamage(IReadOnlyDictionary<uint, int> stats) =>
-        Poe2Build.Is100 && stats.ContainsKey(Poe2StartingSkills.MainHandMinimumTotalDamage + OffHandDamageKey);
+        stats.ContainsKey(Poe2StartingSkills.MainHandMinimumTotalDamage + OffHandDamageKey);
 
     // hundred_times_average_damage_per_hit (0x14275bfb0) and attack_time_ms_for_stat_scaling_effects with a weapon in each hand: half
     // the sum, to the nearest (10000 and 6001 are 8001 under the emulator, 700 and 801 ms are 751).
@@ -229,10 +229,10 @@ public static class InstanceGemsPoe2
     public static readonly IReadOnlyDictionary<DamageType, (uint Min, uint Max)> DamageKeys = new Dictionary<DamageType, (uint, uint)>
     {
         [DamageType.Physical] = (Poe2StartingSkills.MainHandMinimumPhysicalDamage, Poe2StartingSkills.MainHandMaximumPhysicalDamage),
-        [DamageType.Fire] = Poe2Build.Is100 ? (0x104u, 0x105u) : (0x103u, 0x104u),
-        [DamageType.Cold] = Poe2Build.Is100 ? (0x100u, 0x101u) : (0xffu, 0x100u),
-        [DamageType.Lightning] = Poe2Build.Is100 ? (0x108u, 0x109u) : (0x107u, 0x108u),
-        [DamageType.Chaos] = Poe2Build.Is100 ? (0x10cu, 0x10du) : (0x10bu, 0x10cu),
+        [DamageType.Fire] = (0x104u, 0x105u),
+        [DamageType.Cold] = (0x100u, 0x101u),
+        [DamageType.Lightning] = (0x108u, 0x109u),
+        [DamageType.Chaos] = (0x10cu, 0x10du),
     };
 
     /// <summary>The Actor's index in the PoE2 player's component order (Positioned 0, Stats 1, Pathfinding 2, Buffs 3,
@@ -240,16 +240,15 @@ public static class InstanceGemsPoe2
     public const byte ActorComponent = 9;   // PlayerClass is 7 and Inventories 8 (InstanceEquipmentPoe2.InventoriesComponent)
 
     /// <summary>On build 27491293 the Actor update reader (0x142532410) selects the skill delta
-    /// (0x142576980) with 0x04. The archived 0x08 selects a minion list on 1.0, misreading skill
-    /// stats as MinionType rows when a weapon comes off. Creation always reads the full list.</summary>
-    public static byte ActorHasSkills => Poe2Build.Is100 ? (byte)0x04 : (byte)0x08;
+    /// (0x142576980) with 0x04; 0x08 selects a minion list. Creation always reads the full list.</summary>
+    public const byte ActorHasSkills = 0x04;
 
     /// <summary>Flag 0x02 of the Actor's flags byte on build 27491293 (0x14253262f): the reader writes it to Actor +0x91e at creation
     /// and again in EVERY update, so an update without it takes it away. Set, a step of the walk leaves her facing alone
     /// (0x14221f306 → Positioned +0x1e3 = 0) while she walks with WASD (Actor +0x91f = 0, 0x1420eb820); clear, each step turns her
     /// to the walk, also inside a skill, and the arrow leaves along her facing. The client's own rule sets it for a player who
     /// rides nothing (0x1420ead10), so the player always has it. Not read for build 26744644, which stays as it was.</summary>
-    public static byte ActorKeepsAim => Poe2Build.Is100 ? (byte)0x02 : (byte)0;
+    public static byte ActorKeepsAim => (byte)0x02;
 
     /// <summary>
     /// S→C 0x2f9 to the Actor component: the flags byte with <see cref="ActorHasSkills"/>, then the skill change. On build
@@ -299,12 +298,12 @@ public static class InstanceGemsPoe2
 
     /// <summary>The player's num_additional_skill_slots: the client takes a change of it, 0 to 3, as the count at its skills' +0x1a8
     /// that opens the slots from 9 on (0x1422a370a).</summary>
-    public static uint AdditionalSkillSlots => Poe2Build.Stat(0x4d89);
+    public static uint AdditionalSkillSlots => 0x4d8bu;
 
     /// <summary>The skill slots every character can cut a gem into: 1.0's client gives 0 to 8 (0x1422a49a0). 9 to 11 are open by
     /// <see cref="AdditionalSkillSlots"/> (<see cref="InstanceSessionPoe2.OpenSkillSlots"/>); 12 to 14 need an inventory in the
     /// list at +0x190, which nothing the server sends is known to fill; it shows a gem's skill there as disabled (0x142575641).</summary>
-    public static byte OpenSkillSlotCount => Poe2Build.Is100 ? (byte)9 : SkillSlotCount;
+    public static byte OpenSkillSlotCount => (byte)9;
 
     /// <summary>Inventories row 95 "AscendancySkills1" (8 × 1 on 1.0): the gems of the skills that passive nodes grant (PassiveSkills
     /// GrantedSkill). The client's composer has a case of its own for it (0x1422d20b1, build 27491293; <see cref="AscendancySkillIdBase"/>).
@@ -321,7 +320,7 @@ public static class InstanceGemsPoe2
 
     /// <summary>
     /// The skill id of the gem in a skill slot, as the client composes it from the gem's place (0x141ec6290, inventory
-    /// 0x3e = <see cref="SkillSlotsRow"/>): 0x85000000 (<see cref="SkillSlotIdBase"/>) | slot &lt;&lt; 16 | k &lt;&lt; 12 | (socket + 1) &lt;&lt; 8. The top three
+    /// 0x3e = <see cref="SkillSlotsRow"/>): 0x86000000 (<see cref="SkillSlotIdBase"/>) | slot &lt;&lt; 16 | k &lt;&lt; 12 | (socket + 1) &lt;&lt; 8. The top three
     /// bits (100) are the class of the skills that come from an item; 0x14 in bits 22..27 is the skill slots (the
     /// decoder 0x141ec6190 gives inventory 0x3e and x = bits 16..21 for it, and the record reader 0x14219a85b tests
     /// (id &gt;&gt; 16 &amp; 0xfc0) == 0x500); k (bits 12..15) numbers a gem's further skills (0x140a83f90 tries 1..3) and
@@ -354,32 +353,34 @@ public static class InstanceGemsPoe2
     public static uint FurtherSkillId(int slot) => GemSkillId(slot) | 1u << 12;
 
     /// <summary>The id of a skill gem socketed in the meta gem of a slot, as the client composes it (1.0: 0x1422d2070).</summary>
-    public static uint SocketedSkillId(int slot, int socket) => GemSkillId(slot) | (uint)(socket + 1) << 8;
+    public static uint SocketedSkillId(int slot, int socket) => SocketedIn(GemSkillId(slot), socket);
+
+    public static uint SocketedIn(uint metaSkill, int socket) => metaSkill | (uint)(socket + 1) << 8;
 
     public static bool IsFurtherSkill(uint skillId) => LocationSkillIds && (skillId & 1u << 12) != 0
         && (IsGemSkill(skillId & ~(1u << 12)) || (skillId & ~(1u << 12)) == Poe2StartingSkills.WeaponGrantedSkillId);
 
     /// <summary>difficulty_of_meeting_conditional_requirement_+%.</summary>
-    public static uint HarderStat => Poe2Build.Stat(0x5208);
+    public static uint HarderStat => 0x520au;
 
     /// <summary>number_of_additional_fissures (virtual, 0x1428036a0), repeat_last_step_of_combo_attack and support_crescendo_non_final_strike_attack_speed_+%.</summary>
-    public static uint RepeatsFinalStat => Poe2Build.Stat(0x48e0);
-    public static uint FasterBeforeFinalStat => Poe2Build.Stat(0x5947);
+    public static uint RepeatsFinalStat => 0x48e1u;
+    public static uint FasterBeforeFinalStat => 0x5948u;
 
-    /// <summary>virtual_amount_of_glory_required and virtual_maximum_amount_of_glory (1.0 Stats rows 22453 and 29786, + 1):
+    /// <summary>virtual_amount_of_glory_required and virtual_maximum_amount_of_glory (Stats rows 22454 and 29792, + 1):
     /// what the client's checks and its Glory holder read from the skill's record.</summary>
-    public static uint GloryRequiredStat => Poe2Build.Stat(0x57b6);
-    public static uint GloryMaximumStat => Poe2Build.Stat(0x745b);
+    public static uint GloryRequiredStat => 0x57b7u;
+    public static uint GloryMaximumStat => 0x7461u;
 
     public static bool IsGemSkill(uint skillId) => SlotOf(skillId) != uint.MaxValue;
 
     /// <summary>The id of the gem in skill slot 0.</summary>
     public static uint FirstGemSkillId => GemSkillId(0);
 
-    /// <summary>Class 100 with the skill slots' code (0x14 &lt;&lt; 22, on 1.0 0x18 &lt;&lt; 22): <see cref="GemSkillId"/>. 1.0's
-    /// composer 0x1422d2070 (build 27491293; still inventory 0x3e) starts from 0xffff8600 where 0.5.5's has 0xffff8500, and
+    /// <summary>Class 100 with the skill slots' code (0x18 &lt;&lt; 22): <see cref="GemSkillId"/>. The client's
+    /// composer 0x1422d2070 (build 27491293; inventory 0x3e) starts from 0xffff8600, and
     /// its decoders (0x14229aeab, 0x14229fd80, 0x1422a0d10) test (id &gt;&gt; 16 &amp; 0xfc0) == 0x600.</summary>
-    public static uint SkillSlotIdBase => Poe2Build.Is100 ? 0x86000000 : 0x85000000;
+    public static uint SkillSlotIdBase => 0x86000000;
 
     /// <summary>The server's own numbering before the client's (slot n: 0x112 + n, after the starting skills). The
     /// saved skill bar keeps it (InstanceSessionPoe2.SavedSkillId), and <c>Game_POE2_GEM_SKILL_IDS=0</c> sends it.</summary>
@@ -403,16 +404,43 @@ public static class InstanceGemsPoe2
     // such an action (0x1424695d0), a storm's start at the player and its speed (0x141db1749, 0x141db1821), its growth (0x141d78f9b).
     private static readonly (string Stat, uint Key)[] ReadByTheAction =
     [
-        ("skill_unusable_until_moved_X_distance", Poe2Build.Stat(0x50b9)), ("storm_skills_spawn_at_initiator_location", Poe2Build.Stat(0x5e79)), ("support_storm_base_movement_speed", Poe2Build.Stat(0x5fa9)),
-        ("skill_area_of_effect_+%_per_second_of_storm_current_lifetime_up_to_cap", Poe2Build.Stat(0x6c0c)), ("skill_area_of_effect_+%_from_storm_current_lifetime_cap", Poe2Build.Stat(0x6c0d)),
+        ("skill_unusable_until_moved_X_distance", 0x50bbu), ("storm_skills_spawn_at_initiator_location", 0x5e7au), ("support_storm_base_movement_speed", 0x5facu),
+        ("skill_area_of_effect_+%_per_second_of_storm_current_lifetime_up_to_cap", 0x6c10u), ("skill_area_of_effect_+%_from_storm_current_lifetime_cap", 0x6c11u),
+        // Ngamahu's Fire and Ancestral Inferno (1.0.1: 0x141d92d30): the action takes the charge or the time up itself and shows its boost.
+        ("spells_consume_x_endurance_charges_to_become_ancestrally_boosted", 0x6bcdu), ("support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms", 0x6bceu),
+        // Delayed Gratification: only with it does the client look for the buff that counts the further uses (1.0.1: 0x141c2b4fc).
+        ("conditional_skill_additional_usages_after_meeting_requirement", 0x520bu),
+        // Walls in a circle or along a fissure (1.0.1: 0x141e2d8fe, 0x141e2d778), a grenade that waits for a Detonator (0x141d51672), and Skitterbots'
+        // distance and legs (0x141ca31be, 0x141ca3f39).
+        ("wall_is_created_in_a_circle_instead", 0x46ecu), ("wall_is_created_along_a_fissure_instead", 0x595cu), ("grenade_only_detonate_from_detonators", 0x58a0u),
+        ("throw_trap_target_distance_override", 0x753bu), ("traps_have_legs", 0x747du),
+        // The area for each broken seal (Expand) and each Combo spent (Vruun's Inevitability): 0x141d8a35f, 0x141d8a32e.
+        ("skill_area_of_effect_+%_per_broken_seal", 0x5e69u), ("area_of_effect_+%_per_combo_stack", 0x66a3u),
+        // Danse Macabre's second skeleton (0x141dbe33c), and how far Scattered Fragments' fragments fly (0x141ed3bdf to 0x141ed3dca); 1.0.0 has no key for its two distances.
+        ("skill_offering_targets_an_additional_skeleton", 0x4e72u), ("skill_fragments_use_normal_distribution", 0x75f2u),
+        ("skill_fragment_min_firing_distance_override", 0x5eaeu), ("skill_fragment_max_firing_distance_override", 0x5eafu),
+        // What the action multiplies with a state it knows: Cadence's speed by its buff's stacks (0x141d8fb90), Medved's Felling's by the Rage once the life for it is there (0x141d90399,
+        // 0x141d97ecc), Volt's chains by its charge (0x141d8fce2, 0x141d03a28). And Ancestral Crescendo's last strike (0x141d95112), a branch's smaller area (0x141d8a6ed).
+        ("support_measured_speed_attack_speed_+%_final_per_stack", 0x5049u), ("support_medveds_felling_lose_x%_of_life_per_5_rage_on_skill_use", 0x64f8u),
+        ("support_medveds_felling_attack_speed_+%_per_5_rage", 0x64f9u), ("support_static_charge_maximum_charge", 0x504fu),
+        ("support_static_charge_X_chains_per_40_charge", 0x6c1fu), ("final_strike_is_ancestrally_boosted", 0x5947u),
+        ("branching_fissure_area_of_effect_+%_final", 0x575fu),
         // Its echoes and cascades (0x141dafabf, 0x141dafad4, 0x141db0500).
-        (InstanceSessionPoe2.SpellEchoes, Poe2Build.Stat(0x4461)), (InstanceSessionPoe2.EchoedArea, Poe2Build.Stat(0x5bea)), (InstanceSessionPoe2.CascadesPerSide, Poe2Build.Stat(0x420f)), (InstanceSessionPoe2.CascadeArea, Poe2Build.Stat(0x18e5)),
+        (InstanceSessionPoe2.SpellEchoes, 0x4462u), (InstanceSessionPoe2.EchoedArea, 0x5bebu), (InstanceSessionPoe2.CascadesPerSide, 0x4210u), (InstanceSessionPoe2.CascadeArea, 0x18e6u),
     ];
+
+    // A support's stats with its flags, each as 1: skill_has_double_limit and storm_skills_spawn_at_initiator_location are flags alone.
+    private static IReadOnlyDictionary<string, int> WithFlags(IReadOnlyDictionary<string, int> stats, Poe2Gems.Effect effect)
+    {
+        var all = new Dictionary<string, int>(stats);
+        foreach (string flag in effect.FlagsOf(0)) all.TryAdd(flag, 1);
+        return all;
+    }
 
     // The infusions a supported skill may not consume, by a flag of the support, the element's own or that of all: virtual_cannot_consume_{fire,cold,lightning,chaos}_infusions
     // (0x1420ca903, 0x1420ca853).
     private static readonly (string Flag, uint Key)[] InfusionsKept =
-        [("cannot_consume_fire_infusions", Poe2Build.Stat(0x5606)), ("cannot_consume_cold_infusions", Poe2Build.Stat(0x5607)), ("cannot_consume_lightning_infusions", Poe2Build.Stat(0x5608)), ("cannot_consume_chaos_infusions", Poe2Build.Stat(0x5609))];
+        [("cannot_consume_fire_infusions", 0x5609u), ("cannot_consume_cold_infusions", 0x560au), ("cannot_consume_lightning_infusions", 0x560bu), ("cannot_consume_chaos_infusions", 0x560cu)];
 
     /// <summary>
     /// The Actor skill of a gem at a level in a slot, or null for a gem without rows. It carries the main hand's values
@@ -451,7 +479,7 @@ public static class InstanceGemsPoe2
         // client's cost getter 0x141e953b0 reads (life_cost 0x3333) for the skill bar's check. Sanguimancy's life cost goes
         // out beside the mana cost, without a base: the client adds base_mana_cost to base_life_cost itself (0x1427cfaa7).
         var (manaCost, lifeCost, shieldCost) = supported is null ? default : Poe2PassiveStats.Costs(playerStats, supported, gem.Effect.Types);
-        int divinityCost = supported is null || !Poe2Build.Is100 ? 0 : Poe2PassiveStats.DivinityCost(playerStats, supported, gem.Effect.Types);
+        int divinityCost = supported is null ? 0 : Poe2PassiveStats.DivinityCost(playerStats, supported, gem.Effect.Types);
         int baseMana = rows.Combat?.Mana ?? 0;
         bool bloodMagic = lifeCost > 0 && (Poe2PassiveStats.Has(playerStats, Poe2PassiveStats.BloodMagic) || modifiers.LifeInsteadOfMana > 0);
         IReadOnlyList<(uint Key, int Value)>? stats = mana > 0 || lifeCost > 0 || shieldCost > 0
@@ -463,12 +491,12 @@ public static class InstanceGemsPoe2
                 .. manaCost > 0 ? new[] { (BaseManaCostStat, baseMana), (ManaCostStat, manaCost) } : []]
             : handStats;
         // Runic Ward costs: ward_cost, which the client's cost getter reads (0x14229dc8f), and its base.
-        if (Poe2Build.Is100 && supported is { Ward: > 0 })
+        if (supported is { Ward: > 0 })
             stats = [.. (stats ?? []).Where(s => s.Key != WardCostStat && s.Key != BaseWardCostStat),
                 .. rows.Combat!.Ward > 0 ? new[] { (BaseWardCostStat, rows.Combat.Ward) } : [], (WardCostStat, supported.Ward)];
         // The cost of a channel while it goes on. The player's own maxima are not known here, so a share of them is left out
         // (no gem that is channelled costs one).
-        if (Poe2Build.Is100 && rows.Combat is { PerMinute.Count: > 0 } channel && gem.Effect.Is("Channel")
+        if (rows.Combat is { PerMinute.Count: > 0 } channel && gem.Effect.Is("Channel")
             && ChannelCostPoe2.Of(gem, level, modifiers, playerStats, default) is { None: false } running)
             stats = [.. stats ?? [], .. ChannelCostPoe2.RecordStats(running, channel.PerMinute.GetValueOrDefault("Mana"))];
         var cooldown = CooldownsOnSkillBar
@@ -480,12 +508,12 @@ public static class InstanceGemsPoe2
                 && s.Key != SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
         if (CastTimeStats(gem.Effect, Supported(rows.Combat, modifiers), modifiers) is { Count: > 0 } cast)
             stats = [.. (stats ?? []).Where(s => !cast.Any(c => c.Key == s.Key)), .. cast];
-        if (Poe2Build.Is100 && modifiers.SkillTypes.Contains("SummonsTotem") && TotemPlacementSpeed(modifiers, playerStats) is not 0 and var placement)
+        if (modifiers.SkillTypes.Contains("SummonsTotem") && TotemPlacementSpeed(modifiers, playerStats) is not 0 and var placement)
             stats = [.. stats ?? [], (TotemPlacementSpeedStat, placement)];
         if (AttackTimeStats(gem.Effect, AtItsSpeed(gem, rows.Combat, Supported(rows.Combat, modifiers)), stats) is { Count: > 0 } speed)
             stats = [.. (stats ?? []).Where(s => !speed.Any(c => c.Key == s.Key)), .. speed];
         // The gem's added attack time is in the hands' total base duration, which the client's swing takes from the record.
-        if (Poe2Build.Is100 && gem.Effect.Is("Attack") && rows.Combat is { AddedAttackMs: not 0 })
+        if (gem.Effect.Is("Attack") && rows.Combat is { AddedAttackMs: not 0 })
             stats = [.. (stats ?? []).Select(s => s.Key == Poe2AttackTime.MainHandTotalBaseAttackDurationStat || s.Key == Poe2AttackTime.OffHandTotalBaseAttackDurationStat
                 ? (s.Key, AttacksPoe2.WithAddedTime(s.Value, rows.Combat)) : s)];
         // A projectile skill's count, release and fan, which the client reads from the record only (Poe2ProjectileCount):
@@ -497,7 +525,7 @@ public static class InstanceGemsPoe2
         if (projectile.Count > 0) projectile = [.. projectile, .. ProjectileSpeedStats(modifiers)];
         if (projectile.Count > 0) projectile = [.. projectile, .. WornNova(modifiers, gem.Effect.Sets is [var turned, ..] ? turned.Flags : [])];
         // The speed of a rain, which no action works out itself, and Rain of Arrows' two times for an enemy.
-        if (Poe2Build.Is100 && Poe2RainFall.Reads(gem.Effect.Id) && SkillCooldownPoe2.SkillStats(gem, level) is var rain)
+        if (Poe2RainFall.Reads(gem.Effect.Id) && SkillCooldownPoe2.SkillStats(gem, level) is var rain)
             projectile = [.. projectile, .. new[]
             {
                 (Poe2RainFall.SpeedStat, Poe2RainFall.Percent(modifiers, rows.Combat?.AttackSpeed ?? 0, rain?.GetValueOrDefault("rain_of_arrows_arrow_speed_+%") ?? 0)),
@@ -528,7 +556,7 @@ public static class InstanceGemsPoe2
                 SkillCooldownPoe2.SkillStats(gem, level)) is { Count: > 0 } orb)
             projectile = [.. projectile, .. orb];
         projectile = [.. projectile, .. World.Poe2SkillRecordStats.Divisors(SkillCooldownPoe2.SkillStats(gem, level))];
-        var supportStats = compatible.Select(s => SkillCooldownPoe2.SkillStats(s.Gem, s.Level)).ToList();
+        var supportStats = compatible.Select(s => WithFlags(SkillCooldownPoe2.SkillStats(s.Gem, s.Level), s.Gem.Effect)).ToList();
         projectile = [.. projectile, .. World.Poe2SkillRecordStats.PlayerVariations(gem.Effect)];
         var bomb = SkillCooldownPoe2.SkillStats(gem, level);
         projectile = [.. projectile, .. World.Poe2SkillRecordStats.FrostBomb(gem.Effect.Id,
@@ -537,44 +565,43 @@ public static class InstanceGemsPoe2
         projectile = [.. projectile, .. World.Poe2SkillRecordStats.PlayerPaceStats(gem.Effect,
             name => (playerStats?.GetValueOrDefault(name) ?? 0) + supportStats.Sum(s => s.GetValueOrDefault(name)))];
         // The charges its supports consume: the client's action takes them itself when it starts.
-        if (Poe2Build.Is100)
-            projectile = [.. projectile, .. InstanceSessionPoe2.SupportChargeStats100.Concat(InstanceSessionPoe2.SupportFlightStats100).Select(s => (s.Key, supportStats.Sum(x => x.GetValueOrDefault(s.Stat)))).Where(s => s.Item2 != 0)];
+        projectile = [.. projectile, .. InstanceSessionPoe2.SupportChargeStats100.Concat(InstanceSessionPoe2.SupportFlightStats100).Select(s => (s.Key, supportStats.Sum(x => x.GetValueOrDefault(s.Stat)))).Where(s => s.Item2 != 0)];
         // What the client's action reads of its supports itself.
-        if (Poe2Build.Is100)
-            projectile = [.. projectile, .. ReadByTheAction.Select(s => (s.Key, supportStats.Sum(x => x.GetValueOrDefault(s.Stat)))).Where(s => s.Item2 != 0),
-                .. InfusionsKept.Where(s => compatible.Any(c => c.Gem.Effect.Sets is [var main, ..] && (main.Flags.Contains(s.Flag) || main.Flags.Contains("cannot_consume_infusions")))).Select(s => (s.Key, 1))];
+        projectile = [.. projectile, .. ReadByTheAction.Select(s => (s.Key, supportStats.Sum(x => x.GetValueOrDefault(s.Stat)))).Where(s => s.Key != 0 && s.Item2 != 0),
+            .. InfusionsKept.Where(s => compatible.Any(c => c.Gem.Effect.Sets is [var main, ..] && (main.Flags.Contains(s.Flag) || main.Flags.Contains("cannot_consume_infusions")))).Select(s => (s.Key, 1))];
+        // Where a nova or a storm of the player's own place happens (virtual_self_targeted_skills_target_location_instead; 1.0.1: 0x1427dfbe0 makes it
+        // of these two). The client works out no final from the record, so without it a nova sent to its target was played round the player.
+        if ((gem.Effect.Is("Nova") && modifiers.Stat("nova_skills_cast_at_target_location") != 0
+            || gem.Effect.Is("Storm") && modifiers.Stat("self_targeted_storm_skills_target_a_location_instead") != 0))
+            projectile = [.. projectile, (AtTheTargetStat, 1)];
         // The chance to echo, which the client's action rolls itself (0x141daf94f; its virtual stat adds this base, 0x14275cea0).
-        if (Poe2Build.Is100 && (bomb?.GetValueOrDefault(InstanceSessionPoe2.EchoChance) ?? 0) + supportStats.Sum(x => x.GetValueOrDefault(InstanceSessionPoe2.EchoChance)) is not 0 and var echo)
-            projectile = [.. projectile, (Poe2Build.Stat(0x4bb3), echo)];
+        if ((bomb?.GetValueOrDefault(InstanceSessionPoe2.EchoChance) ?? 0) + supportStats.Sum(x => x.GetValueOrDefault(InstanceSessionPoe2.EchoChance)) is not 0 and var echo)
+            projectile = [.. projectile, (0x4bb4u, echo)];
         // A warcry's echoes, which the client's action counts and times itself.
-        if (Poe2Build.Is100 && InstanceSessionPoe2.WarcryEchoes(n => supportStats.Sum(s => s.GetValueOrDefault(n))) is { Count: > 0 } echoes)
+        if (InstanceSessionPoe2.WarcryEchoes(n => supportStats.Sum(s => s.GetValueOrDefault(n))) is { Count: > 0 } echoes)
             projectile = [.. projectile, (InstanceSessionPoe2.WarcryEchoCountStat, echoes.Count), (InstanceSessionPoe2.WarcryEchoDelayStat, echoes.DelayMs),
                 (InstanceSessionPoe2.WarcryEchoAreaStat, supportStats.Sum(s => s.GetValueOrDefault("warcry_echo_area_of_effect_+%_final_per_repeat")))];
         // Its seals: the client's action breaks as many as the buff counts, at most the record's most.
-        if (Poe2Build.Is100)
-        {
-            int Own(string name) => (bomb?.GetValueOrDefault(name) ?? 0) + new[] { gem }.Concat(compatible.Select(s => s.Gem)).Count(x => x.Effect.Sets is [var main, ..] && main.Flags.Contains(name)) + supportStats.Sum(s => s.GetValueOrDefault(name));
-            var (most, interval) = InstanceSessionPoe2.SealsOf(n => Own(n) + (n is InstanceSessionPoe2.MaximumSeals or InstanceSessionPoe2.SealFrequency ? playerStats?.GetValueOrDefault(n) ?? 0 : 0), InstanceSessionPoe2.BaseCastMs(gem.Effect, rows.Combat), gem.Is("HasSeals"));
-            if (most > 0)
-                projectile = [.. projectile, .. new[]
-                {
-                    (InstanceSessionPoe2.MaximumSealsStat, most), (InstanceSessionPoe2.SealIntervalStat, interval), (InstanceSessionPoe2.IsSealedStat, 1),
-                    (InstanceSessionPoe2.RepeatsPerSealStat, Own("skill_rapid_fire_repeats_per_broken_seal")), (InstanceSessionPoe2.ProjectilesPerSealStat, Own("skill_additional_projectiles_per_seal_broken")),
-                    (Poe2Build.Stat(0x664b), Own(InstanceSessionPoe2.SealPerBlocks)), (Poe2Build.Stat(0x664c), Own(InstanceSessionPoe2.EchoesPerSeal)),
-                }.Where(s => s.Item2 != 0)];
-            // The repeats the skill has by itself (Soulrend's two): the client's action reads the virtual (0x141d83054), or fires once.
-            if (Poe2Build.Is100 && Own(InstanceSessionPoe2.OwnRepeats) is > 0 and var innate) projectile = [.. projectile, (InstanceSessionPoe2.InnateRepeatsStat, innate)];
-            if (Own("base_modifiers_to_number_of_projectiles_instead_apply_to_repeats") != 0 && Own("modifiers_to_projectile_count_do_not_apply") == 0)
-                projectile = [.. projectile, (InstanceSessionPoe2.CountIsRepeatsStat, 1)];
-        }
+        int Own(string name) => (bomb?.GetValueOrDefault(name) ?? 0) + new[] { gem }.Concat(compatible.Select(s => s.Gem)).Count(x => x.Effect.Sets is [var main, ..] && main.Flags.Contains(name)) + supportStats.Sum(s => s.GetValueOrDefault(name));
+        var (most, interval) = InstanceSessionPoe2.SealsOf(n => Own(n) + (n is InstanceSessionPoe2.MaximumSeals or InstanceSessionPoe2.SealFrequency ? playerStats?.GetValueOrDefault(n) ?? 0 : 0), InstanceSessionPoe2.BaseCastMs(gem.Effect, rows.Combat), gem.Is("HasSeals"));
+        if (most > 0)
+            projectile = [.. projectile, .. new[]
+            {
+                (InstanceSessionPoe2.MaximumSealsStat, most), (InstanceSessionPoe2.SealIntervalStat, interval), (InstanceSessionPoe2.IsSealedStat, 1),
+                (InstanceSessionPoe2.RepeatsPerSealStat, Own("skill_rapid_fire_repeats_per_broken_seal")), (InstanceSessionPoe2.ProjectilesPerSealStat, Own("skill_additional_projectiles_per_seal_broken")),
+                (0x664fu, Own(InstanceSessionPoe2.SealPerBlocks)), (0x6650u, Own(InstanceSessionPoe2.EchoesPerSeal)),
+            }.Where(s => s.Item2 != 0)];
+        // The repeats the skill has by itself (Soulrend's two): the client's action reads the virtual (0x141d83054), or fires once.
+        if (Own(InstanceSessionPoe2.OwnRepeats) is > 0 and var innate) projectile = [.. projectile, (InstanceSessionPoe2.InnateRepeatsStat, innate)];
+        if (Own("base_modifiers_to_number_of_projectiles_instead_apply_to_repeats") != 0 && Own("modifiers_to_projectile_count_do_not_apply") == 0)
+            projectile = [.. projectile, (InstanceSessionPoe2.CountIsRepeatsStat, 1)];
         // The Glory it needs, and the most it holds: the same.
-        if (Poe2Build.Is100 && InstanceSessionPoe2.GloryEnabled && InstanceSessionPoe2.GloryRequired(InstanceSessionPoe2.GloryStats(gem.Effect, rows.Combat, modifiers), modifiers) is > 0 and var glory)
+        if (InstanceSessionPoe2.GloryEnabled && InstanceSessionPoe2.GloryRequired(InstanceSessionPoe2.GloryStats(gem.Effect, rows.Combat, modifiers), modifiers) is > 0 and var glory)
             projectile = [.. projectile, (GloryRequiredStat, glory), (GloryMaximumStat, glory * (playerStats?.GetValueOrDefault(World.Poe2PassiveStats.DoubleGlory) is > 0 ? 2 : 1))];
         // How much harder its requirement is to meet: the client multiplies the Combo a skill needs by it (0x1423db0ae). The Glory above has it already.
-        if (Poe2Build.Is100 && modifiers.Stat(InstanceSessionPoe2.Harder) is not 0 and var harder) projectile = [.. projectile, (HarderStat, harder)];
+        if (modifiers.Stat(InstanceSessionPoe2.Harder) is not 0 and var harder) projectile = [.. projectile, (HarderStat, harder)];
         // Crescendo: which strike comes next, and how fast it is, the client's action works out itself (0x14221260f, 0x141d86cb6).
-        if (Poe2Build.Is100)
-            projectile = [.. projectile, .. new[] { (RepeatsFinalStat, modifiers.Stat(InstanceSessionPoe2.RepeatsFinal)), (FasterBeforeFinalStat, modifiers.Stat(InstanceSessionPoe2.FasterBefore)) }.Where(s => s.Item2 != 0)];
+        projectile = [.. projectile, .. new[] { (RepeatsFinalStat, modifiers.Stat(InstanceSessionPoe2.RepeatsFinal)), (FasterBeforeFinalStat, modifiers.Stat(InstanceSessionPoe2.FasterBefore)) }.Where(s => s.Item2 != 0)];
         // What the client counts Combo by.
         projectile = [.. projectile, .. InstanceSessionPoe2.ComboStats(gem.Effect, name => bomb?.GetValueOrDefault(name) ?? 0, name => supportStats.Sum(s => s.GetValueOrDefault(name)), modifiers, playerStats)
             .Where(s => s.Key != HarderStat || projectile.All(p => p.Key != HarderStat))];   // told above already
@@ -589,9 +616,11 @@ public static class InstanceGemsPoe2
         // A grenade's fuse, as the server counts it (FuseMs): with the player's fuse and detonation time in the supports' one sum.
         int fuseIncrease = gem.Effect.Is("Grenade") ? (playerStats?.GetValueOrDefault("grenade_fuse_duration_+%") ?? 0) + (playerStats?.GetValueOrDefault("skill_detonation_time_+%") ?? 0) : 0;
         int OfSupports(string name) => supportStats.Sum(s => s.GetValueOrDefault(name)) + (name == "skill_detonation_time_+%" ? fuseIncrease : 0);
-        if (Poe2Build.Is100 && World.Poe2SkillRecordStats.GrenadeFuse && gem.Effect.Is("Grenade") && !InstanceSessionPoe2.HangRefused(gem.Effect.Id, InstanceSessionPoe2.UntriedDefault, World.Poe2FurtherSetStats.Enabled) && World.Poe2FurtherSetStats.KeyOf("grenade_fuse_duration") is { } fuseKey
+        if (World.Poe2SkillRecordStats.GrenadeFuse && gem.Effect.Is("Grenade") && !InstanceSessionPoe2.HangRefused(gem.Effect.Id, InstanceSessionPoe2.UntriedDefault, World.Poe2FurtherSetStats.Enabled) && World.Poe2FurtherSetStats.KeyOf("grenade_fuse_duration") is { } fuseKey
             && World.Poe2SkillRecordStats.DetonationMs(name => gem.Effect.Stat(rows.Combat, 0, name) + OfSupports(name)) is > 0 and var fuse && sent.Add(fuseKey))
             projectile = [.. projectile, (fuseKey, fuse)];
+        // How it flies: only a grenade told to bounce does (0x141d13d80), any other bursts at its first touch, whatever its fuse.
+        projectile = [.. projectile, .. World.Poe2SkillRecordStats.GrenadeFlight(gem.Effect, name => supportStats.Sum(s => s.GetValueOrDefault(name))).Where(s => sent.Add(s.Key))];
         projectile = [.. projectile, .. RolledStats(modifiers).Where(s => !projectile.Any(p => p.Key == s.Key))];
         projectile = [.. projectile, .. InstanceSessionPoe2.SeriesStats(gem, cooldown).Where(s => sent.Add(s.Key))];
         projectile = [.. projectile, .. SlamStats(modifiers, bomb, stats).Concat(FissureStats(modifiers, bomb)).Where(s => !projectile.Any(p => p.Key == s.Key))];
@@ -599,7 +628,7 @@ public static class InstanceGemsPoe2
         var record = new GrantedSkillPoe2(GemSkillId(slot), rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),
-            SkillStats: projectile.Count > 0 ? projectile : null) { HandStats = hand?.Stats };
+            SkillStats: projectile.Count > 0 ? projectile : null) { HandStats = hand?.Stats, CooldownBypass = SkillCooldownPoe2.BypassOf(gem.Effect.Id) };
         return record with
         {
             FurtherSetStats = DiskLists(gem.Effect, rows.Combat, playerStats, modifiers, World.Poe2FurtherSetStats.Of(gem.Effect, rows.Combat, record.RecordStats, OfSupports, modifiers,
@@ -628,7 +657,7 @@ public static class InstanceGemsPoe2
     }
 
     /// <summary>sand_disk_movement_speed_+%.</summary>
-    public static uint DiskSpeedStat => Poe2Build.Stat(0x61e5);
+    public static uint DiskSpeedStat => 0x61e8u;
 
     /// <summary>
     /// The Spirit the client's skill panel compares with what is free (1.0: 0x140bf9170, spirit_reservation of the skill's own
@@ -642,7 +671,7 @@ public static class InstanceGemsPoe2
         IReadOnlyDictionary<string, int>? playerStats = null)
     {
         var effect = gem.Effect;
-        if (!Poe2Build.Is100 || Poe2SkillKinds.Of(effect.Id) is not { Kind: Poe2SkillKinds.Kind.Persistent } info || effect.Is("Invocation")
+        if (Poe2SkillKinds.Of(effect.Id) is not { Kind: Poe2SkillKinds.Kind.Persistent } info || effect.Is("Invocation")
             || effect.Id == InstanceSessionPoe2.SwarmEffect && !InstanceSessionPoe2.RavenousSwarmDefault
             || InstanceSessionPoe2.NoReservation(effect, playerStats)
             || SupportsPoe2.Modifiers(gem, supports ?? []).Stat("skill_reserves_X_life_permyriad_per_spirit_instead_of_spirit") > 0) return 0;
@@ -653,28 +682,34 @@ public static class InstanceGemsPoe2
                 InstanceSessionPoe2.SocketedSpirit(gem, supports)) : 0;
     }
 
-    // The circle a worn stat turns a spell's volley into, which the client's action reads from the record (virtual_projectiles_nova).
+    /// <summary>virtual_self_targeted_skills_target_location_instead.</summary>
+    public static uint AtTheTargetStat => 0x2657u;
+
+    /// <summary>virtual_projectiles_nova.</summary>
+    public static uint CircleStat => 0x4e93u;
+
+    // The circle a worn stat turns a spell's volley into, or a support (Nova Projectiles) a skill's: the client's action reads the final from the
+    // record (1.0.1: 0x1427a4890 makes it of projectiles_nova).
     private static IReadOnlyList<(uint Key, int Value)> WornNova(SkillModifiers m, IReadOnlyCollection<string>? flags) =>
-        m.PlayerStats.GetValueOrDefault(World.Poe2PassiveStats.Nova) != 0 && flags?.Contains(World.Poe2PassiveStats.Nova) != true ? [(Poe2Build.Stat(0x4e91), 1)] : [];
+        (m.PlayerStats.GetValueOrDefault(World.Poe2PassiveStats.Nova) != 0 || m.Stat(World.Poe2PassiveStats.Nova) != 0) && flags?.Contains(World.Poe2PassiveStats.Nova) != true ? [(CircleStat, 1)] : [];
 
     // The player's chances and counts of a volley that the client's action reads from the record and rolls itself (Poe2ProjectileCount.RolledVolley).
-    internal static IEnumerable<(uint Key, int Value)> RolledStats(SkillModifiers m) => !Poe2Build.Is100 ? []
-        : new (uint Key, int Value)[]
+    internal static IEnumerable<(uint Key, int Value)> RolledStats(SkillModifiers m) => new (uint Key, int Value)[]
         {
-            (Poe2Build.Stat(0x48e0), m.Stat(World.Poe2PassiveStats.FinalStrikeAgain)), (Poe2Build.Stat(0x1f6d), m.Stat(World.Poe2ProjectileCount.ChainChance)), (Poe2Build.Stat(0x491d), m.Stat(ProjectileContinuationPoe2.TerrainChainChance)), (Poe2Build.Stat(0x5bf9), m.Stat(World.Poe2ProjectileCount.TwoMoreChance)), (Poe2Build.Stat(0x758b), m.Stat(World.Poe2ProjectileCount.MergingDoubles)),
-            (Poe2Build.Stat(0x7582), m.Stat(World.Poe2ProjectileCount.BowRainArrows)), (Poe2Build.Stat(0x757e), m.Stat(World.Poe2ProjectileCount.RepeatChance)),
+            (0x48e1u, m.Stat(World.Poe2PassiveStats.FinalStrikeAgain)), (0x1f6eu, m.Stat(World.Poe2ProjectileCount.ChainChance)), (0x491eu, m.Stat(ProjectileContinuationPoe2.TerrainChainChance)), (0x5bfau, m.Stat(World.Poe2ProjectileCount.TwoMoreChance)), (0x7591u, m.Stat(World.Poe2ProjectileCount.MergingDoubles)),
+            (0x7588u, m.Stat(World.Poe2ProjectileCount.BowRainArrows)), (0x7587u, m.Stat(World.Poe2ProjectileCount.RepeatChance)),
             // With what the skill is, which the action asks for beside the chance: skill_is_merging, skill_is_dagger_skill.
-            (Poe2Build.Stat(0x758c), m.Stat(World.Poe2ProjectileCount.MergingDoubles) != 0 ? 1 : 0), (Poe2Build.Stat(0x70d9), m.Stat(World.Poe2ProjectileCount.DaggerDoubles)), (Poe2Build.Stat(0x62e9), m.Stat(World.Poe2ProjectileCount.DaggerDoubles) != 0 ? 1 : 0),
-            (Poe2Build.Stat(0x5a3f), m.Stat(World.Poe2PassiveStats.InstantReload)),
+            (0x7592u, m.Stat(World.Poe2ProjectileCount.MergingDoubles) != 0 ? 1 : 0), (0x70ddu, m.Stat(World.Poe2ProjectileCount.DaggerDoubles)), (0x62edu, m.Stat(World.Poe2ProjectileCount.DaggerDoubles) != 0 ? 1 : 0),
+            (0x5a40u, m.Stat(World.Poe2PassiveStats.InstantReload)),
             // The echo of a sword's skill from Ready Stance with skill_is_sword_skill, and the shield's Parry that keeps the stance.
-            (Poe2Build.Stat(0x6faf), m.Stat(World.Poe2PassiveStats.SwordEcho)), (Poe2Build.Stat(0x62e6), m.Stat(World.Poe2PassiveStats.SwordEcho) != 0 ? 1 : 0), (Poe2Build.Stat(0x6b2a), m.Stat(World.Poe2PassiveStats.ParryKeepsStance)),
+            (0x6fb3u, m.Stat(World.Poe2PassiveStats.SwordEcho)), (0x62eau, m.Stat(World.Poe2PassiveStats.SwordEcho) != 0 ? 1 : 0), (0x6b2eu, m.Stat(World.Poe2PassiveStats.ParryKeepsStance)),
         }.Where(s => s.Value != 0);
 
     // What the client's slams read of the record for the aftershocks they roll and place themselves (0x141e773e0, 0x141e77f60,
     // 0x141e77b90): the chance of either hand, Tectonic Slams' pairs and area, and the skill's own delays, distance and angle.
     private static IEnumerable<(uint Key, int Value)> SlamStats(SkillModifiers m, IReadOnlyDictionary<string, int>? own, IReadOnlyList<(uint Key, int Value)>? stats)
     {
-        if (!Poe2Build.Is100 || !m.SkillTypes.Contains("Slam")) return [];
+        if (!m.SkillTypes.Contains("Slam")) return [];
         int Own(string stat) => own?.GetValueOrDefault(stat) ?? 0;
         // The gem's own chance is its quality's (Volcanic Fissure, Stampede).
         int chance = m.Stat("slam_aftershock_chance_%") + Own("slam_aftershock_chance_%"), pairs = m.Stat("number_of_dual_cascade_aftershocks");
@@ -683,10 +718,10 @@ public static class InstanceGemsPoe2
         if (chance == 0 && pairs == 0) return [];
         return new (uint Key, int Value)[]
         {
-            (AftershockChanceStat, chance), (AftershockChanceStat + 1, chance), (Poe2Build.Stat(0x4507), Own("aftershock_delay_ms")), (Poe2Build.Stat(0x5d0c), pairs),
-            (Poe2Build.Stat(0x5386), m.Stat("aftershock_area_of_effect_+%_final_from_support_dual_cascade_aftershocks")), (Poe2Build.Stat(0x5d0d), Own("cascade_aftershock_delay_ms")),
-            (Poe2Build.Stat(0x5d0e), Own("cascade_aftershock_additional_offset_distance")), (Poe2Build.Stat(0x5d0f), Own("cascade_aftershock_angle_offset_override")),
-            (Poe2Build.Stat(0x5d10), Own("cascade_aftershock_spacing_area_%_override")),
+            (AftershockChanceStat, chance), (AftershockChanceStat + 1, chance), (0x4508u, Own("aftershock_delay_ms")), (0x5d0du, pairs),
+            (0x5389u, m.Stat("aftershock_area_of_effect_+%_final_from_support_dual_cascade_aftershocks")), (0x5d0eu, Own("cascade_aftershock_delay_ms")),
+            (0x5d0fu, Own("cascade_aftershock_additional_offset_distance")), (0x5d10u, Own("cascade_aftershock_angle_offset_override")),
+            (0x5d11u, Own("cascade_aftershock_spacing_area_%_override")),
         }.Where(s => s.Value != 0);
     }
 
@@ -706,7 +741,7 @@ public static class InstanceGemsPoe2
 
     // What the client counts and places the fissures of a use by (0x141c24820, 0x141c248b0): the chance, its surpassing part and
     // the additional ones, the skill's own with them.
-    private static IEnumerable<(uint Key, int Value)> FissureStats(SkillModifiers m, IReadOnlyDictionary<string, int>? own) => !Poe2Build.Is100 || !m.SkillTypes.Contains("CreatesFissure") ? []
+    private static IEnumerable<(uint Key, int Value)> FissureStats(SkillModifiers m, IReadOnlyDictionary<string, int>? own) => !m.SkillTypes.Contains("CreatesFissure") ? []
         : new (uint Key, int Value)[]
         {
             (FissureChanceStat, m.Stat(World.Poe2PassiveStats.FissureChance) + (own?.GetValueOrDefault(World.Poe2PassiveStats.FissureChance) ?? 0)), (SurpassingFissuresStat, m.Stat(World.Poe2PassiveStats.SurpassingFissures)),
@@ -716,27 +751,27 @@ public static class InstanceGemsPoe2
 
     /// <summary>1.0 stat keys: virtual_main_hand_slam_surpassing_aftershock_chance_% (the off hand's is the next) and the fissures' chance,
     /// surpassing chance and additional ones.</summary>
-    public static uint AftershockChanceStat => Poe2Build.Stat(0x4b3f);
-    public static uint FissureChanceStat => Poe2Build.Stat(0x58e6);
-    public static uint SurpassingFissuresStat => Poe2Build.Stat(0x718f);
-    public static uint AdditionalFissuresStat => Poe2Build.Stat(0x4db0);
-    public static uint FissureBranchStat => Poe2Build.Stat(0x6e64);
+    public static uint AftershockChanceStat => 0x4b40u;
+    public static uint FissureChanceStat => 0x58e7u;
+    public static uint SurpassingFissuresStat => 0x7194u;
+    public static uint AdditionalFissuresStat => 0x4db2u;
+    public static uint FissureBranchStat => 0x6e68u;
 
     /// <summary>The change of a skill's projectile speed, for its record, so the client's projectiles fly as the server's: the client
     /// reads the folded virtual only (0x141679235 through 0x141c175b0), for arrows arrow_speed_+% (0x141c506c0).</summary>
     public static IReadOnlyList<(uint Key, int Value)> ProjectileSpeedStats(SkillModifiers m) =>
-        Poe2Build.Is100 && (int)Math.Round(InstanceSessionPoe2.SpeedFactor(m) * 100 - 100, MidpointRounding.AwayFromZero) is not 0 and var change
+        (int)Math.Round(InstanceSessionPoe2.SpeedFactor(m) * 100 - 100, MidpointRounding.AwayFromZero) is not 0 and var change
             ? [(InstanceSessionPoe2.ArrowSpeedStat, change), (InstanceSessionPoe2.ProjectileSpeedStat, change)] : [];
 
     /// <summary>1.0 stat keys: lightning_arrow_maximum_number_of_extra_targets, active_skill_area_of_effect_radius.</summary>
     public const uint BeamTargetsStat = 0x32e;
-    public static uint AreaRadiusStat => Poe2Build.Stat(0x42b6);
+    public static uint AreaRadiusStat => 0x42b7u;
 
     /// <summary>1.0 stat key unscaled_number_of_chains_for_beams_from_modifiers: how often each of Lightning Arrow's beams
     /// goes on (client 0x141d78c70, as for Orb of Storms' bolts; the server's ChainingBeams). The client reads it through the
     /// arc's stat set, which takes what it lacks from the skill's own list (0x142574642). It is the beams' alone: an arrow's
     /// chains are <see cref="ProjectileContinuationPoe2.ChainsStat"/>, and number_of_chains is not read there.</summary>
-    public static uint BeamChainsStat => Poe2Build.Stat(0x4ebd);
+    public static uint BeamChainsStat => 0x4ebfu;
 
     // The beams' set's own chains (LightningArrowArcPlayer), and the supports'.
     private static int BeamChains(Poe2Gems.Gem gem, SkillModifiers m) =>
@@ -760,26 +795,27 @@ public static class InstanceGemsPoe2
             : stats.GetValueOrDefault("base_skill_effect_duration"));
         var area = new Dictionary<string, int> { ["base_skill_area_of_effect_+%"] = m.AreaIncrease, ["skill_area_of_effect_+%_final"] = Final(m.AreaMore) };
         return World.Poe2SkillRecordStats.Orb(active, stats, duration, World.Poe2SkillRecordStats.TotalAreaRadiusPercent(area, null),
-            World.Poe2SkillRecordStats.CastSpeedForScaling(m.CastSpeedIncrease, Final(m.CastSpeedMore)), m.LimitAdded, m.Stat("skill_has_double_limit") != 0);
+            World.Poe2SkillRecordStats.CastSpeedForScaling(m.CastSpeedIncrease, Final(m.CastSpeedMore)), m.LimitAdded, m.Stat("skill_has_double_limit") != 0) is { } orb
+            ? orb with { Chains = ProjectileContinuationPoe2.BeamChains(m, orb.Chains) } : null;     // with the supports': its record and its bolts go by them
     }
 
     /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
     /// 8677, 7344, 7345 + 1), build 26744644.</summary>
-    public static uint VirtualBaseSpellCastTimeMsStat => Poe2Build.Is100 ? Poe2Build.Stat(0x217du) : 0x21e6u;
+    public static uint VirtualBaseSpellCastTimeMsStat => 0x217eu;
     /// <summary>total_cast_time_+_ms (1.0; the client's spell_cast_time_ms, 0x14275a540, adds it after the speed).</summary>
-    public static uint TotalCastTimeAddedStat => Poe2Build.Stat(0x4378u);
-    public static uint CombinedCastSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1c58u) : 0x1cb1u;
-    public static uint CombinedCastSpeedFinalStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1c59u) : 0x1cb2u;
+    public static uint TotalCastTimeAddedStat => 0x4379u;
+    public static uint CombinedCastSpeedStat => 0x1c59u;
+    public static uint CombinedCastSpeedFinalStat => 0x1c5au;
 
     /// <summary>virtual_warcry_speed_+% (1.0): all that a warcry's action divides its time by, but the action speed (0x141d98460); its value has
     /// warcry_speed_+%, virtual_skill_speed_+% and the finals (0x1428037d0). virtual_skill_speed_+%: that of a skill that is neither an attack
     /// nor a spell (0x141d862e4), a mark's with mark_use_speed_+% (0x1428024b0).</summary>
-    public static uint WarcrySpeedStat => Poe2Build.Stat(0x4dbc);
-    public static uint SkillSpeedStat => Poe2Build.Stat(0x4ca9);
+    public static uint WarcrySpeedStat => 0x4dbeu;
+    public static uint SkillSpeedStat => 0x4cabu;
 
-    /// <summary>virtual_totem_placement_speed_+% on 1.0 (Stats row 19900 + 1): the ShockwaveTotem action (0x141c2c6f0) times
+    /// <summary>virtual_totem_placement_speed_+% (Stats row 19902 + 1): the ShockwaveTotem action (0x141c2c6f0) times
     /// the placing with it.</summary>
-    public static uint TotemPlacementSpeedStat => Poe2Build.Stat(0x4dbd);
+    public static uint TotemPlacementSpeedStat => 0x4dbfu;
 
     /// <summary>virtual_totem_placement_speed_+% (1.0 client 0x142803ae0): summon_totem_cast_speed_+% and the skill speed's
     /// increases add up, times the skill speed's "more". An attack's speed does not count.</summary>
@@ -808,13 +844,13 @@ public static class InstanceGemsPoe2
     {
         // Cries and marks take their time from the game's table, and only the speed from the record. Without it the client's cry took its whole
         // 0.8 s, and what it does came here before it was heard (lab, 2026-12-27: the cry at 107 ms here, at 331 ms there).
-        if (Poe2Build.Is100 && !effect.Is("Spell") && !effect.Is("Attack") && (effect.Is("Warcry") || effect.Is("Mark")))
+        if (!effect.Is("Spell") && !effect.Is("Attack") && (effect.Is("Warcry") || effect.Is("Mark")))
         {
             int faster = (int)Math.Round((1 / m.ActionTimeMultiplier(attack: true) - 1) * 100, MidpointRounding.AwayFromZero);
             return faster == 0 ? [] : [(effect.Is("Warcry") ? WarcrySpeedStat : SkillSpeedStat, faster)];
         }
         // A Command is timed by the same stat (the CommandMinion action's vt+0x820 is true, 0x141d85b99 reads it): without it 1.0 s for its 0.4.
-        if (!effect.Is("Spell") && !(Poe2Build.Is100 && effect.Is("CommandsMinions")) || effect.Is("Attack")) return [];
+        if (!effect.Is("Spell") && !effect.Is("CommandsMinions") || effect.Is("Attack")) return [];
         int ms = InstanceSessionPoe2.BaseCastMs(effect, combat);
         if (ms <= 0) return [];
         var stats = new List<(uint Key, int Value)> { (VirtualBaseSpellCastTimeMsStat, ms) };
@@ -823,7 +859,7 @@ public static class InstanceGemsPoe2
         // rounded: the server's own factor is the unrounded product, which differs by under 0.5 %).
         int final = (int)Math.Round((m.CastSpeedMore - 1) * 100, MidpointRounding.AwayFromZero);
         if (final != 0) stats.Add((CombinedCastSpeedFinalStat, final));
-        if (m.AddedCastMs != 0 && Poe2Build.Is100) stats.Add((TotalCastTimeAddedStat, m.AddedCastMs));
+        if (m.AddedCastMs != 0) stats.Add((TotalCastTimeAddedStat, m.AddedCastMs));
         return stats;
     }
 
@@ -958,7 +994,7 @@ public static class InstanceGemsPoe2
         if (own is { Count: > 0 })
         {
             foreach (var keys in DamageKeys.Values.Append((Poe2StartingSkills.MainHandMinimumTotalDamage, Poe2StartingSkills.MainHandMaximumTotalDamage)))
-                foreach (uint key in new[] { keys.Item1, keys.Item2 }) { stats.Remove(key); if (Poe2Build.Is100) stats.Remove(key + OffHandDamageKey); }
+                foreach (uint key in new[] { keys.Item1, keys.Item2 }) { stats.Remove(key); stats.Remove(key + OffHandDamageKey); }
             foreach (var (type, keys) in DamageKeys)
                 if (own.TryGetValue(type.ToString().ToLowerInvariant(), out var range)) (stats[keys.Min], stats[keys.Max]) = range;
             int min = own.Values.Sum(v => v.Min), max = own.Values.Sum(v => v.Max);

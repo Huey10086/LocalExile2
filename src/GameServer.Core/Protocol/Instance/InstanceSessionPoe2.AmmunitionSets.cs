@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly LoadedAmmo[] _loaded = [new(), new(), new()];
 
-    private static bool PerSet => AmmoPerSet && Poe2Build.Is100 && InstanceGemsPoe2.LocationSkillIds;
+    private static bool PerSet => AmmoPerSet && InstanceGemsPoe2.LocationSkillIds;
     private LoadedAmmo Loaded => _loaded[PerSet ? _weaponSet : 0];
 
     // Runs with a weapon set's hands, passives and ammunition.
@@ -97,6 +97,7 @@ public sealed partial class InstanceSessionPoe2
     // 2026-12-27: a crossbow's key stayed grey over a bow's skill and sent nothing).
     internal byte[] SkillsUpdate(IReadOnlyList<GrantedSkillPoe2> added, IReadOnlyList<uint>? removed = null)
     {
+        GloryEmptied(added);
         if (!PerSet) return InstanceGemsPoe2.ActorSkills(PlayerId, added, removed);
         List<GrantedSkillPoe2> plain = [.. added.Where(s => !IsAmmunition(AmmoOfShot(s.Id)))];
         List<uint> gone = [.. (removed ?? []).Union(added.Select(s => s.Id).Where(id => IsAmmunition(AmmoOfShot(id)) && _plainRecords.Contains(id)))];

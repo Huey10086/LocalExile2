@@ -98,7 +98,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The Characters row whose start each stat opens (0x1422ceeb0).
-    private static readonly (string Stat, int Character)[] StartJewels =
+    internal static readonly (string Stat, int Character)[] StartJewels =
     [
         ("local_jewel_can_allocate_passives_from_str_start", 0), ("local_jewel_can_allocate_passives_from_int_start", 1),
         ("local_jewel_can_allocate_passives_from_dex_start", 2), ("local_jewel_can_allocate_passives_from_strdex_start", 3),
@@ -145,7 +145,7 @@ public sealed partial class InstanceSessionPoe2
 
     // "Increases and Reductions to Cold and Fire Damage in Radius are transformed to apply to Lightning Damage". No code of the client reads
     // these, only its text; that they turn the plain increases alone, not those with a condition of their own, is inferred.
-    private static readonly (string Stat, string[] From, string To)[] Transformed =
+    internal static readonly (string Stat, string[] From, string To)[] Transformed =
     [
         ("local_jewel_transform_damage_increases_from_cold_lightning_to_fire", ["cold_damage_+%", "lightning_damage_+%"], "fire_damage_+%"),
         ("local_jewel_transform_damage_increases_from_fire_lightning_to_cold", ["fire_damage_+%", "lightning_damage_+%"], "cold_damage_+%"),
@@ -166,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
         var own = jewels.Select(j => JewelStats(j.Item with { Mods = [.. j.Mods.Where(m => m.Kind == 0).Select(m => m.Mod)] }, j.Type)).ToList();
         const string raises = "local_unique_jewel_passive_jewel_socket_mod_effect_+%_with_corrupted_";
         int magic = own.Sum(s => S(s, raises + "magic_jewel_socketed")), rare = own.Sum(s => S(s, raises + "rare_jewel_socketed"));
-        int wider = _passiveNodes.Modifiers(ActiveAllocations(), grantedBy: GrantedBy).Where(m => m.Id == "ascendancy_non_unique_jewel_radius_+%").Sum(m => m.Value);
+        int wider = _passiveNodes.Modifiers(ActiveAllocations()).Where(m => m.Id == "ascendancy_non_unique_jewel_radius_+%").Sum(m => m.Value);
         var told = new HashSet<int>();
         var conquered = new HashSet<ushort>();
         foreach (var ((item, _, slot, mods, values), stats) in jewels.Zip(own))
@@ -232,7 +232,7 @@ public sealed partial class InstanceSessionPoe2
                 if (distance < reach.Inner || _passiveNodes.Find(node) is not { Keystone: false, Notable: false, JewelSocket: false }) continue;
                 if (_passives.ContainsKey(node)) { if (silences) made.Nothing.Add(node); }
                 else if (copies)
-                    foreach (var (id, key, value) in _passiveNodes.Modifiers([(node, 0)], _passiveTree, made, GrantedBy).ToList()) made.Add(slot.Node, id, key, value);
+                    foreach (var (id, key, value) in _passiveNodes.Modifiers([_passiveTree.Counting(node, 0, _player.ClassRow, _ascendancyClass)], _passiveTree, made).ToList()) made.Add(slot.Node, id, key, value);
             }
         }
         // Grand Spectrum, "per socketed Grand Spectrum": each jewel is one, and its bonus counts once for every one. The increases that

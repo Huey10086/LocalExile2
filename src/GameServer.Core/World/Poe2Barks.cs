@@ -32,13 +32,21 @@ public static class Poe2Barks
     /// The client tests a trigger in grid cells around the object's grid position (Positioned +0x444/+0x448;
     /// <c>0x141dbb8c0</c> builds the box position ± radius, <c>0x141dbae20</c> tests dx² + dy² ≤ radius² at
     /// <c>0x141dbb164</c>). The bark is sent on that same approach: that the real server uses this trigger for it, and
-    /// which of the three lines it picks (here a uniform pick), are not in the client files; the log of play on the official
-    /// 1.0 server (2026-12-11 to 12-20) enters G1_4 eight times and has none of the three, so it may not play them at all.</para>
+    /// which of the three lines it picks (here a uniform pick), are not in the client files. The official server does not play
+    /// them: none of the three in 9 approaches recorded on 28 Dec (1.0.1), nor in the 8 visits of the 1.0 log (2026-12-11 to
+    /// 12-20). So they are only sent with <see cref="TreeCries"/>.</para>
     /// </summary>
     public static readonly ProximityBark HoodedOneInTree = new("Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",
-        Poe2Build.Is100 ? (ushort)299 : (ushort)300, Poe2Build.Is100 ? [7624, 7625, 7626] : [7704, 7705, 7706], 50, "TreeOfSoulsMentorReleased");
+        (ushort)299, [7624, 7625, 7626], 50, "TreeOfSoulsMentorReleased");
 
-    public static readonly IReadOnlyList<ProximityBark> Proximity = [HoodedOneInTree];
+    /// <summary><c>Game_POE2_TREE_CRIES=1</c> sends <see cref="HoodedOneInTree"/>'s lines, as until 28 Dec 2026.</summary>
+    public static bool TreeCries { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_TREE_CRIES") == "1";
+
+    /// <summary>The Riverbank's wounded man calls her over (<see cref="Poe2WoundedMan.CallLine"/>), until his scene.</summary>
+    public static readonly ProximityBark WoundedMan = new(Poe2QuestObjects.WoundedMan, Poe2WoundedMan.NpcRow, [Poe2WoundedMan.CallLine],
+        Poe2WoundedMan.CallReach, Poe2WoundedMan.Attacked);
+
+    public static IReadOnlyList<ProximityBark> Proximity => [.. TreeCries ? [HoodedOneInTree] : (ProximityBark[])[], .. Poe2WoundedMan.Speaks ? [WoundedMan] : (ProximityBark[])[]];
 
     /// <summary>The proximity bark of an object type, or null.</summary>
     public static ProximityBark? Of(string typePath) =>

@@ -130,7 +130,7 @@ public sealed partial class InstanceSessionPoe2
         if (part > 0)
         {
             _playerMana = Math.Max(0, _playerMana - part);
-            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+            sent = [.. sent, .. TellCost(InstanceCombatPoe2.ManaPool, part)];
         }
         if (rage > 0)
         {
@@ -160,7 +160,7 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private bool SpendPools(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, int percent = 100, bool ask = false)
+    internal bool SpendPools(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, int percent = 100, bool ask = false)
     {
         sent = [];
         if ((cost ?? ShotCombat(skillId) ?? GemCombat(skillId)) is not { } combat || combat is { Mana: <= 0, TotalMana: <= 0, Ward: <= 0, EnergyShield: <= 0, AddedLife: <= 0 }) return true;
@@ -192,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
             measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "cost", before = _playerLife + life,
                 after = _playerLife, maximum = _maximumLife, cost = life }, skillId);
             GloryOfLife(life, skillId, observationTime);
-            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife));
+            pools.AddRange(TellCost(InstanceCombatPoe2.LifePool, life));
             pools.AddRange(FlaskChargesOfLifeCost(life));
             SpentLife(life, observationTime);
         }
@@ -201,7 +201,7 @@ public sealed partial class InstanceSessionPoe2
             _playerEnergyShield -= shield;
             measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "es", cause = "cost", before = _playerEnergyShield + shield,
                 after = _playerEnergyShield, maximum = _maximumEnergyShield, cost = shield }, skillId);
-            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
+            pools.AddRange(TellCost(InstanceCombatPoe2.EnergyShieldPool, shield));
         }
         if (mana > 0)
         {
@@ -213,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
             if (_novaAt is not null) _novaMana += mana;
             measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + mana,
                 after = _playerMana, maximum = _maximumMana, cost = mana }, skillId);
-            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
+            pools.AddRange(TellCost(InstanceCombatPoe2.ManaPool, mana));
             PainOfCosts(skillId, mana, observationTime);
             pools.AddRange(GainFuel(mana));
             pools.AddRange(ArchonOnMana(mana, observationTime));
@@ -222,6 +222,52 @@ public sealed partial class InstanceSessionPoe2
         SpentInTempest(skillId, inTempest);
         sent = [.. pools];
         return true;
+    }
+
+    // What uses have cost and the client is not told yet. Left: the messages of the call that took the cost, the action among them, are out.
+    private sealed class UntoldCost(byte pool, int amount)
+    {
+        public byte Pool { get; } = pool;
+        public int Amount { get; } = amount;
+        public bool Left;
+    }
+
+    private readonly List<UntoldCost> _untold = [];
+
+    // The client reads a whole server frame before it starts the frame's actions, and asks then whether the player can pay (1.0.1: 0x141c24f50;
+    // it drops the action without a word, 0x1422202da). So the frame that carries an action must not carry its cost: with it, the last swing
+    // the mana pays for hit and cost without being played. The Gateway ends a frame after the messages of every call (Poe2FrameClock), so the
+    // cost goes first in the next call that sends, a tick at the latest.
+    private byte[][] TellCost(byte pool, int amount)
+    {
+        _untold.Add(new(pool, amount));
+        return [];
+    }
+
+    // The costs whose action has left, before what this call sends; or by its own messages of the pool (the regeneration's come some thirty times
+    // a second), which leave out only what is not told yet. A death goes out as it is.
+    private IReadOnlyList<byte[]> TellingCosts(IReadOnlyList<byte[]> sent)
+    {
+        if (_untold.Count == 0) return sent;
+        if (!InWorld || LeavingTo is not null) { _untold.Clear(); return sent; }
+        int Owed(byte pool) => _untold.Where(c => c.Pool == pool).Sum(c => c.Amount);
+        var own = sent.Select(InstanceCombatPoe2.ReadLifeUpdate).Where(u => u?.ObjectId == PlayerId).Select(u => u!.Value.Pool).ToHashSet();
+        var told = _untold.Where(c => c.Left && !own.Contains(c.Pool)).Select(c => c.Pool).Distinct().ToList();
+        _untold.RemoveAll(c => c.Left);
+        var left = _playerLife > 0 ? told.Select(pool => InstanceCombatPoe2.LifeUpdate(PlayerId, Owed(pool) + pool switch
+        {
+            InstanceCombatPoe2.ManaPool => _playerMana, InstanceCombatPoe2.EnergyShieldPool => _playerEnergyShield, _ => _playerLife,
+        }, pool)) : [];
+        return [.. left, .. sent.Select(m => InstanceCombatPoe2.ReadLifeUpdate(m) is { Current: > 0 } u && u.ObjectId == PlayerId && Owed(u.Pool) is > 0 and var owed
+            ? InstanceCombatPoe2.LifeUpdate(PlayerId, u.Current + owed, u.Pool, u.Reason, u.Fraction) : m)];
+    }
+
+    // The call's messages leave now, unless some still wait behind a start (InstanceSessionPoe2.NamedTargets.cs): the costs wait with them.
+    private void CostsLeft()
+    {
+        if (_heldBack.Count > 0) return;
+        foreach (var cost in _untold) cost.Left = true;
+        foreach (var held in _glory.Values) if (held.Owed > 0) held.OwedLeft = true;
     }
 
     // The mana's regeneration since the last tick, in whole points.
@@ -311,6 +357,7 @@ public sealed partial class InstanceSessionPoe2
         EndFullRecoveries(now);   // wave 95: at full life (mana) the flask's effect ends
         foreach (var r in were.Except(_recoveries))
             foreach (var m in WardWhenFlaskEnds(r, now).Concat(LifeFlaskEnded(r, now)).Concat(ManaFlaskEnded(r, now))) yield return m;
+        foreach (var m in FlaskChangesWindow()) yield return m;
         if (life) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (mana) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
     }
@@ -344,9 +391,9 @@ public sealed partial class InstanceSessionPoe2
     // The flask bar as an inventory the player moves items into and out of.
     private Poe2Inventory? FlaskBarOf(uint id) => id == _flasks.InventoryId ? _flasks : null;
 
-    /// <summary>The most charm cells the client draws: 1.0 cuts virtual_num_charm_slots at 6 (0x142798440, the panels
-    /// 0x14048b4e2 and 0x140a2dd3e) and its flask bar is 8 wide; 0.5.5's is 5 wide.</summary>
-    public static int MaximumCharmSlots => Poe2Build.Is100 ? 6 : 3;
+    /// <summary>The most charm cells the client draws: it cuts virtual_num_charm_slots at 6 (0x142798440, the panels
+    /// 0x14048b4e2 and 0x140a2dd3e) and its flask bar is 8 wide.</summary>
+    public const int MaximumCharmSlots = 6;
 
     /// <summary>The open charm cells, by the client's own rules: a belt gives its local_charm_slots, 1 without the stat,
     /// and its local_additional_charm_slots (0x142b9dd30); to it num_charm_slots and, from 100 tribute on,
@@ -379,7 +426,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The slots as the stat the client's flask bar unlocks its charm cells with: a virtual one, so the total is sent.
     private IEnumerable<(string Id, uint Key, int Value)> CharmSlotModifier() =>
-        Poe2Build.Is100 && CharmSlots() is > 0 and var slots ? [("virtual_num_charm_slots", Poe2CharacterStats.CharmSlots, slots)] : [];
+        CharmSlots() is > 0 and var slots ? [("virtual_num_charm_slots", Poe2CharacterStats.CharmSlots, slots)] : [];
 
     // An item as it leaves an inventory for another: off the flask bar it has no charges (KeywordPopups row 132 Flask:
     // "Flasks can only hold charges while in a Flask slot"; ClientStrings 885 and 886 say it of flasks and charms).

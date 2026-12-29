@@ -84,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
     {
         for (int i = 0; i < _emerge.Length; i++)
         {
-            if (_emerge[i] != EmergePhase.Waiting) continue;
+            if (_emerge[i] != EmergePhase.Waiting || IsAway(i)) continue;
             var e = _monsters[i].Emerge!;
             var s = _monsterStates[i];
             // A pose ends when it notices her (InstanceSessionPoe2.Stances.cs: WaitEnds); one of a spawner at its own distance.
@@ -128,7 +128,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var cell = StandingCell(i, (_monsters[i].Object.GridX, _monsters[i].Object.GridY), now);
             s.Walk.Place(cell, now);
-            foreach (var m in MonsterCreated(i, cell)) yield return m;
+            foreach (var m in MonsterCreated(i, CurrentObject(i) with { GridX = cell.X, GridY = cell.Y })) yield return m;
         }
         s.Aggro = true;
         var (sequence, seconds) = RiseRoll(i, e) ?? (0xffff, e.RiseSeconds);

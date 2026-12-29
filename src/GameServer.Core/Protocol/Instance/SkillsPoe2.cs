@@ -24,6 +24,9 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
     bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0,
     IReadOnlyList<(uint Key, int Value)>? SkillStats = null)
 {
+    /// <summary>What lets a use of the skill past its cooldown (GrantedEffectsPerLevel CooldownBypassType, <see cref="SkillCooldownPoe2.BypassOf"/>).</summary>
+    public byte CooldownBypass { get; init; } = SkillCooldownPoe2.NoBypass;
+
     /// <summary>The main hand's stats before the supports changed them in <see cref="Stats"/> (a gem's skill; not sent):
     /// the skill's own conversion comes before the supports' damage, so a hit needs the weapon's damage without it.</summary>
     public IReadOnlyList<(uint Key, int Value)>? HandStats { get; init; }
@@ -109,7 +112,8 @@ public static class ActorSkillsPoe2
     ///     the skill's +0x158 list, read by the same GEPL reference reader 0x142696040 as the skill's, so a support
     ///     with additional stat sets sends one more stat-set reference each; the u32 lands at the element's +0x58,
     ///     meaning unknown, 0 sent)
-    /// u32, u32, u32, u8                                  → skill +0xe0, +0xe4, +0xe8 (cooldown ms), +0xec (16 bytes copied
+    /// u32, u32, u32, u8                                  → skill +0xe0, +0xe4 (stored uses on the official server, sent 0 here),
+    ///     +0xe8 (cooldown ms), +0xec (what bypasses the cooldown, <see cref="SkillCooldownPoe2.BypassOf"/>) (16 bytes copied
     ///     by the skill constructor 0x141e92eb0; PoE1's +0xc0 … +0xcc). +0xe0 is also part of the cooldown record's key
     ///     (0x141e98f40 compares it with the record's +4), sent 0
     /// compact stats list (count × (compact key, compact value)): the skill's own stats
@@ -132,7 +136,7 @@ public static class ActorSkillsPoe2
             foreach (uint row in support.StatSetRows) w.U8(0).U32(row);
             w.U32(0);
         }
-        w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
+        w.U32(0).U32(0).U32(s.CooldownMs).U8(SkillCooldownPoe2.TellsTheBypass ? s.CooldownBypass : (byte)0)
          .Stats(s.Shown(0));
         for (int k = 0; k < (s.AdditionalStatSetRows?.Count ?? 0); k++) w.Stats(s.Shown(k + 1));
         if (s.Minion)

@@ -40,8 +40,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
 
     /// <summary>A logged-in client's login connection. Writes go through <see cref="SendAsync"/> (the reply loop and the
     /// control server both write).</summary>
-    public sealed class LoginLink(NetworkStream stream, ConnectionCiphers ciphers, LoginServerSession session, string peer,
-        LoginDialect dialect)
+    public sealed class LoginLink(NetworkStream stream, ConnectionCiphers ciphers, LoginServerSession session, string peer)
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         public LoginServerSession Session => session;
@@ -59,7 +58,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     _ => message,
                 };
                 Console.WriteLine($"[auth] {peer} => {LoginMessageFormat.Describe(logged)}");
-                byte[] wire = LoginMessage.Encode(message, dialect);
+                byte[] wire = LoginMessage.Encode(message);
                 ciphers.Send.Process(wire);
                 await stream.WriteAsync(wire);
             }

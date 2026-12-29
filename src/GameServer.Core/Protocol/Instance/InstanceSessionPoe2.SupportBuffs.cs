@@ -14,14 +14,14 @@ public sealed partial class InstanceSessionPoe2
         ("support_clarity_mana_regeneration_rate_+%", "mana_regeneration_rate_+%", 125),
         ("support_vitality_life_regeneration_rate_per_minute_%", "life_regeneration_rate_per_minute_%", 441),
         ("support_herbalism_life_recovery_+%_from_life_flasks", "flask_life_to_recover_+%", 391),
-        ("support_cannibalism_recover_%_maximum_life_on_kill", "recover_%_maximum_life_on_kill", Poe2Build.Stat(3166)),
-        ("support_thorns_spirit_cost_thorns_damage_+%", "thorns_damage_+%", Poe2Build.Stat(19771)),
+        ("support_cannibalism_recover_%_maximum_life_on_kill", "recover_%_maximum_life_on_kill", 3167u),
+        ("support_thorns_spirit_cost_thorns_damage_+%", "thorns_damage_+%", 19773u),
         ("support_attack_damage_spirit_cost_attack_damage_+%_on_low_life", LowLifeAttackDamage, 20954),
         ("support_minion_damage_spirit_cost_minion_damage_+%_while_missing_mana", MissingManaMinionDamage, 20955),
-        ("support_freeze_protection_spirit_cost_freeze_duration_on_self_+%_final", "freeze_duration_on_self_+%_final_from_warm_blooded", Poe2Build.Stat(20956)),
-        ("support_shock_protection_spirit_cost_shock_duration_on_self_+%_final", "shock_duration_on_self_+%_final_from_strong_hearted", Poe2Build.Stat(20957)),
-        ("support_ignite_protection_spirit_cost_ignite_duration_on_self_+%_final", "ignite_duration_on_self_+%_final_from_cool_headed", Poe2Build.Stat(20958)),
-        ("support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%", TreatsAs90, Poe2Build.Stat(0x64f7)),
+        ("support_freeze_protection_spirit_cost_freeze_duration_on_self_+%_final", "freeze_duration_on_self_+%_final_from_warm_blooded", 20958u),
+        ("support_shock_protection_spirit_cost_shock_duration_on_self_+%_final", "shock_duration_on_self_+%_final_from_strong_hearted", 20959u),
+        ("support_ignite_protection_spirit_cost_ignite_duration_on_self_+%_final", "ignite_duration_on_self_+%_final_from_cool_headed", 20960u),
+        ("support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%", TreatsAs90, 0x64fbu),
     ];
 
     private const string LowLifeAttackDamage = "attack_damage_+%_on_low_life", MissingManaMinionDamage = "minion_damage_+%_while_missing_mana";
@@ -96,7 +96,7 @@ public sealed partial class InstanceSessionPoe2
         bool had = HasBuff(PlayerId, ArcaneSurgeBuff, now);
         _surgeGiven = gives;
         return [.. had ? [] : ApplyBuff(PlayerId, ArcaneSurgeBuff, EndlessSeconds, now),
-            .. GiveSpiritStats(ArcaneSurgeBuff, now, (ArcaneSurgeRegeneration, Poe2Build.Stat(19896), gives.Regeneration), ("base_cast_speed_+%", 215, gives.CastSpeed))];
+            .. GiveSpiritStats(ArcaneSurgeBuff, now, (ArcaneSurgeRegeneration, 19898u, gives.Regeneration), ("base_cast_speed_+%", 215, gives.CastSpeed))];
     }
 
     // A supported skill's hit froze, shocked or electrocuted the i-th monster ("UsedByProxy" is excluded: only the player's own).
@@ -165,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
             _mysticismUntil = now + active.Max(m => m.Stat("skill_mysticism_lingers_x_ms")) / 1000.0;
         bool on = active.Count > 0 && _playerLife > 0 && now <= _mysticismUntil;
         int more = on ? MysticismSpellDamage * (100 + active.Max(m => m.Stat("skill_mysticism_effect_+%"))) / 100 : 0;   // whole
-        var stats = GiveSpiritStats("mysticism", now, more == 0 ? [] : [("spell_damage_+%_final_from_mysticism", Poe2Build.Stat(27625), more)]);
+        var stats = GiveSpiritStats("mysticism", now, more == 0 ? [] : [("spell_damage_+%_final_from_mysticism", 27629u, more)]);
         if (on == _mysticism) return stats;
         _mysticism = on;
         return [.. on ? ApplyBuff(PlayerId, "mysticism", double.PositiveInfinity, now) : RemoveBuff(PlayerId, "mysticism"), .. stats];
@@ -178,21 +178,21 @@ public sealed partial class InstanceSessionPoe2
         var m = GemModifiers(skillId);
         return m.Stat("support_blazing_crits_gain_%_fire_damage_with_attacks_on_critical_hit") is > 0 and var fire
             ? GrantSupportBuff(skillId, "blazing_crits", m.Stat("support_blazing_crits_base_duration_ms") / 1000.0 * m.DurationMultiplier, now,
-                ("non_skill_base_all_damage_%_to_gain_as_fire_with_attacks", Poe2Build.Stat(17465), fire)) : [];
+                ("non_skill_base_all_damage_%_to_gain_as_fire_with_attacks", 17466u, fire)) : [];
     }
 
     // Overpowering Fury: "Gain {0}% of Damage as Physical Damage for {1} seconds on Heavy Stunning an enemy with Supported Skills".
     private IEnumerable<byte[]> OverpoweringFury(int i, double now) =>
         HitSkillModifiers(i) is { } m && m.Stat("support_fury_buff_grant_%_added_physical_damage") is > 0 and var physical
             ? GrantSupportBuff(_lastHitSkill[i], "fury", m.Stat("support_fury_base_buff_duration") / 1000.0 * m.DurationMultiplier, now,
-                ("non_skill_base_all_damage_%_to_gain_as_physical", Poe2Build.Stat(17448), physical)) : [];
+                ("non_skill_base_all_damage_%_to_gain_as_physical", 17449u, physical)) : [];
 
     // A supported hit culled a shocked or electrocuted monster.
     private IEnumerable<byte[]> ThrillOfTheKill(SkillModifiers m, int i, double now) =>
         _hitBy is null && m.Stat("support_thrill_of_the_kill_buff_grant_%_added_lightning_damage") is > 0 and var lightning
             ? GrantSupportBuff(_lastHitSkill.GetValueOrDefault(i), "support_thrill_of_the_kill_buff",
                 m.Stat("support_thrill_of_the_kill_buff_base_duration_ms") / 1000.0 * m.DurationMultiplier, now,
-                (LightningGain, 17451, lightning), ("shock_chance_+%", Poe2Build.Stat(17573), m.Stat("support_thrill_of_the_kill_buff_shock_chance_+%"))) : [];
+                (LightningGain, 17451, lightning), ("shock_chance_+%", 17574u, m.Stat("support_thrill_of_the_kill_buff_shock_chance_+%"))) : [];
 
     // The mana each skill supported by Arcane Surge has cost since it last gave the buff.
     private readonly Dictionary<uint, long> _surgeMana = [];
@@ -214,7 +214,7 @@ public sealed partial class InstanceSessionPoe2
         if (PassiveStatBag().GetValueOrDefault("base_should_have_arcane_surge_from_stat") != 0) return [];
         _surgeGiven = ArcaneSurgeValues();
         return GrantSupportBuff(skillId, ArcaneSurgeBuff, seconds, now,
-            (ArcaneSurgeRegeneration, Poe2Build.Stat(19896), _surgeGiven.Regeneration), ("base_cast_speed_+%", 215, _surgeGiven.CastSpeed));
+            (ArcaneSurgeRegeneration, 19898u, _surgeGiven.Regeneration), ("base_cast_speed_+%", 215, _surgeGiven.CastSpeed));
     }
 
     /// <summary>KeywordPopups ArcaneSurge: "It lasts for 8 seconds by default."</summary>

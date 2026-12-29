@@ -13,7 +13,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private readonly SkillChargesPoe2 _charges = new();
+    internal readonly SkillChargesPoe2 _charges = new();
     private readonly int[] _consumedCharges = new int[3];
 
     /// <summary>The player's charges of a type at <paramref name="now"/>.</summary>
@@ -32,6 +32,13 @@ public sealed partial class InstanceSessionPoe2
 
     // Wave 95: the maximum, the duration and the gain modifiers come from the player's stats (ChargeSources.cs).
     internal IEnumerable<byte[]> GainChargesNow(ChargeTypePoe2 type, int amount, double now) => GainChargesWithStats(type, amount, now, null);
+
+    /// <summary>Whether the charges of a mark, of a use that ends Parried, of a perfectly timed hit and of Blood Rage are their skill's, so that
+    /// its supports (Charge Profusion, Lunar Bombardment) and its quality count (<c>Game_POE2_SKILL_CHARGES=0</c>: nobody's).</summary>
+    public static bool SkillCharges { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SKILL_CHARGES") != "0";
+
+    private IEnumerable<byte[]> GainSkillCharges(uint skillId, ChargeTypePoe2 type, int amount, double now) =>
+        GainChargesWithStats(type, amount, now, null, SkillCharges ? SkillStatBag(skillId) : null);
 
     private const string KeepsCharges = "charge_skip_consume_chance_%", KeepsPowerCharges = "base_power_charge_skip_consume_chance_%";
 
@@ -78,6 +85,7 @@ public sealed partial class InstanceSessionPoe2
     private int ChargeBenefit(ChargeTypePoe2 type, int taken, uint skillId)
     {
         if (taken <= 0) return taken;
+        taken += ChargesCountedMore(type, skillId);
         int chance = (type == ChargeTypePoe2.Frenzy ? PassiveStatBag().GetValueOrDefault("chance_%_to_double_effect_of_removing_frenzy_charges") : 0)
             + GemModifiers(skillId).Stat("chance_%_to_double_effect_of_removing_charges");
         return chance > 0 && ChargeRandom.NextDouble() * 100 < chance ? taken * 2 : taken;
@@ -111,9 +119,9 @@ public sealed partial class InstanceSessionPoe2
     /// what it gives (the speed of the action, a critical chance the damage calculation reads).</summary>
     internal static readonly (string Stat, uint Key)[] SupportChargeStats100 =
     [
-        ("support_consume_X_endurance_charges_on_use", Poe2Build.Stat(0x4f4b)), ("skill_consume_frenzy_charge_to_gain_skill_speed_+%_final", Poe2Build.Stat(0x4e60)),
-        ("skill_consume_frenzy_charge_to_armour_break_for_%_of_physical_damage", Poe2Build.Stat(0x555b)),
-        ("skill_consume_power_charge_to_gain_critical_strike_chance_+%_final", Poe2Build.Stat(0x4e51)), ("support_consume_power_charge_to_gain_curse_duration_+%_final", Poe2Build.Stat(0x506d)),
+        ("support_consume_X_endurance_charges_on_use", 0x4f4du), ("skill_consume_frenzy_charge_to_gain_skill_speed_+%_final", 0x4e62u),
+        ("skill_consume_frenzy_charge_to_armour_break_for_%_of_physical_damage", 0x555eu),
+        ("skill_consume_power_charge_to_gain_critical_strike_chance_+%_final", 0x4e53u), ("support_consume_power_charge_to_gain_curse_duration_+%_final", 0x506fu),
     ];
 
     // With the cost of every use, an attack's as well as a spell's or a curse's: the charges its supports consume. Loading a

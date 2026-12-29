@@ -94,13 +94,13 @@ public static class Poe2ClientMessages
     /// Underflow"</c>, the client's read of a server message ran past its end.</summary>
     public const ushort ClientErrorId = 0x31e;
 
-    /// <summary>C→S wire 0x354 (code 0x351; builder 0x140f28e30, CheckPointQuickTravelTutorial's start, sent right after
+    /// <summary>C→S wire 0x381 (code 0x351; builder 0x140f28e30, CheckPointQuickTravelTutorial's start, sent right after
     /// it subscribes to the instance's checkpoint list event): route only, the request for the area's checkpoint list
-    /// (S→C wire 0x355, <see cref="InstanceCheckpointsPoe2.List"/>). Sent on entering while the tutorial is not
+    /// (S→C wire 0x382, <see cref="InstanceCheckpointsPoe2.List"/>). Sent on entering while the tutorial is not
     /// complete, and with the tutorial's 0x23d.</summary>
     public const ushort CheckpointListRequestId = InstanceCheckpointsPoe2.ListRequestId;
 
-    /// <summary>C→S wire 0x356 (code 0x353; builder 0x140d05970, a checkpoint node clicked on the area map): u8 route,
+    /// <summary>C→S wire 0x383 (code 0x353; builder 0x140d05970, a checkpoint node clicked on the area map): u8 route,
     /// u8 the node's number (<see cref="InstanceCheckpointsPoe2.ReadTravel"/>).</summary>
     public const ushort CheckpointTravelId = InstanceCheckpointsPoe2.TravelId;
 
@@ -126,13 +126,13 @@ public static class Poe2ClientMessages
     /// <summary>Commands.dat row 8, "DestroyCursorItem" (/destroy) + 1: the town popup's Destroy and the typed /destroy.</summary>
     public const byte DestroyCursorItemCommand = 9;
 
-    /// <summary>C→S wire 0x358 (code 0x355, vtable 0x1434fc758, writer slot 1 0x141f56400; builder 0x14212f340): the
+    /// <summary>C→S wire 0x385 (code 0x355, vtable 0x1434fc758, writer slot 1 0x141f56400; builder 0x14212f340): the
     /// client leaves the instance. u8 route, u16 BE n, then n bytes of a client report: u16 6 and the 0x360-byte struct
     /// 0x1411ece60 builds. Live it is always 871 bytes (<c>0358 00 0362 0600 …</c>); framed at 3 bytes before, the report
     /// was logged as "0x0362 not framed, 868 B dropped" on every area change.</summary>
     public const ushort LeavingId = InstanceProtocolPoe2.LeavingId;
 
-    /// <summary>C→S wire 0x362 (code 0x35f, vtable 0x1434fbe30, writer slot 1 0x141f56bd0; builder 0x1406f57b0): the
+    /// <summary>C→S wire 0x390 (code 0x35f, vtable 0x1434fbe30, writer slot 1 0x141f56bd0; builder 0x1406f57b0): the
     /// microtransaction shop's UI event log. The shop's buttons ("Points", "Packs", "PurchasePress", ...) append one
     /// byte each to a buffer; event 0x28 sends it: u8 route, u16 BE n, n event bytes. The builder clears its buffer
     /// after sending and waits for nothing. Live 2026-11-30 after shop purchases: <c>0362 00 0002 1018</c>,
@@ -204,7 +204,7 @@ public static class Poe2ClientMessages
             0x20b or 0x20d or 0x211 => 7,
             SprintWithMoveSettingId or CrossplaySettingId or CheckpointTravelId => 4,
             // 1.0 writes n × (u8, u16 m, m × (wstr, wstr)) in place of the event bytes (writer 0x14216f010).
-            ShopEventsId when Poe2Build.Is100 => Poe2ClientLayouts.Length(data),
+            ShopEventsId => Poe2ClientLayouts.Length(data),
             InstanceAsyncTradePoe2.WithdrawEarningsId => InstanceAsyncTradePoe2.WithdrawEarningsLength,
             ClientErrorId or LeavingId or ShopEventsId => data.Length < 5 ? More : 5 + BinaryPrimitives.ReadUInt16BigEndian(data[3..]),
             CommandId => CommandLength(data),

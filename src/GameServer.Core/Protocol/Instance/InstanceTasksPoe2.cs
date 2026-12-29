@@ -54,6 +54,40 @@ public static class InstanceTasksPoe2
     public static byte[] KeepGlory(uint objectId, uint skillId) => Message(UpdateId, objectId, Glory,
         new LoginWriter().RawU32(1).U8(1).RawU32(skillId).ToArray());
 
+    /// <summary>The CrossbowManager: the bolts of each ammunition and the active one of each weapon set (1.0.1: factory <c>0x141950350</c>, writer
+    /// <c>0x1422877f0</c>). The client finds it under this id and makes none of its own. It takes the bolts of its shots by itself, but no reload fills
+    /// its clip: the action ends before (<c>0x141c8f1c9</c>) and the filling asks not to be a client (<c>0x142287320</c>). The updates tell it.
+    /// Without it every shot of an ammunition gem is dropped before it starts (code 7, <c>0x141cf23a0</c>), while the loading action, which asks
+    /// the same task whether the clip is full, always passes (<c>0x141c8e6f0</c>).</summary>
+    public const ushort Crossbow = 0x873;
+
+    /// <summary>The manager with nothing loaded: u64 count of entries (u32 ammunition, u32 shot, u32 bolts), u64 count of weapon sets, and for each
+    /// the u32 id of its active shot, 0 for none. An active one without an entry would end the client (<c>0x1419513d0</c> reads it unasked).</summary>
+    public static byte[] AddCrossbow(uint objectId)
+    {
+        var w = new LoginWriter().RawU32(0).RawU32(0).RawU32(3).RawU32(0);
+        for (int set = 0; set < 3; set++) w.RawU32(0);
+        return Message(AddId, objectId, Crossbow, w.ToArray());
+    }
+
+    /// <summary>Update 10 (<c>0x141950ef0</c>): the bolts a shot has now, as they are. The client makes the entry when it has none yet, and does
+    /// nothing without the shot's record.</summary>
+    public static byte[] SetBolts(uint objectId, uint shotId, int bolts) => Message(UpdateId, objectId, Crossbow,
+        new LoginWriter().RawU32(10).RawU32(shotId).RawU32((uint)bolts).ToArray());
+
+    /// <summary>Update 2 (<c>0x141950672</c>): takes the entries of shots away, a u16 count and their ids; one it does not have changes nothing.</summary>
+    public static byte[] DropBolts(uint objectId, params uint[] shotIds)
+    {
+        var w = new LoginWriter().RawU32(2).U8(checked((byte)shotIds.Length)).U8(0);
+        foreach (uint id in shotIds) w.RawU32(id);
+        return Message(UpdateId, objectId, Crossbow, w.ToArray());
+    }
+
+    /// <summary>GameObjectTasks "LightningRodRainManager" on a rod in the ground (<see cref="SkillObjectPoe2.ArrowTask"/>): one byte, whether the area
+    /// lists the rod under its name (1.0.1: <c>0x142343ab0</c>, "SetVisibility"). The beams of chaining lightning look for it there, so a rod
+    /// that charges is taken off the list and put back as it bursts.</summary>
+    public static byte[] ListRod(uint rodId, bool listed) => Message(UpdateId, rodId, SkillObjectPoe2.ArrowTask, [(byte)(listed ? 1 : 0)]);
+
     /// <summary>The task with the Weaknesses of an enemy (factory <c>0x1421256f0</c>). The life bars look it up on the monster (<c>0x140435625</c>,
     /// <c>0x1404843aa</c>) and draw its first list for a player whose sheet has reveal_weakness_for_%_of_max_health, its second one always.</summary>
     public const ushort Weaknesses = 0x15c8;
@@ -81,7 +115,9 @@ public static class InstanceTasksPoe2
     /// same data: attached with a u32 count and the entries (<c>0x14193cef0</c>, <c>0x14193d660</c>, <c>0x141acd840</c>), which
     /// come later with <see cref="AddRemnant"/>. The task has no clock and no distance: a remnant is shown until the server
     /// says it was collected or is gone.</summary>
-    public static byte[] AddRemnants(uint objectId, RemnantKindPoe2 kind) => Message(AddId, objectId, (ushort)kind, [0, 0, 0, 0]);
+    public static byte[] AddRemnants(uint objectId, RemnantKindPoe2 kind, uint reveal = 0) => Message(AddId, objectId, (ushort)kind,
+        // The flames' task has one more u32, the cells within which they are revealed (0x1419553ef; "RevealBreachFlame", 0x141afab40).
+        kind == RemnantKindPoe2.Flame ? new LoginWriter().RawU32(0).RawU32(reveal).ToArray() : [0, 0, 0, 0]);
 
     /// <summary>A remnant that appears: update 0 (<c>0x14193caf0</c>, <c>0x14193d260</c>, <c>0x141acd410</c>), the grid cell as two
     /// u32 (the client adds half a cell, <c>0x1422ef6d0</c>), a u16 art variation (0: the default art; it picks the row's
@@ -92,6 +128,8 @@ public static class InstanceTasksPoe2
         var w = new LoginWriter().U8(0).RawU32((uint)cell.X).RawU32((uint)cell.Y).U8(0).U8(0);
         if (look.Kind is RemnantKindPoe2.Infusion or RemnantKindPoe2.Charge) w.U8(checked((byte)look.Extra));
         else if (look.Kind == RemnantKindPoe2.GrimFeast) w.RawU32(look.Extra);
+        // Which flame, and who collects it (0: the one whose task it is), 0x141afa9d0 and 0x141aface0.
+        else if (look.Kind == RemnantKindPoe2.Flame) w.RawU32(look.Extra).RawU32(0);
         return Message(UpdateId, objectId, (ushort)look.Kind, w.ToArray());
     }
 
@@ -151,6 +189,11 @@ public static class InstanceTasksPoe2
         foreach (uint v in values) w.RawU32(v);
         return Message(UpdateId, objectId, Swarms, w.ToArray());
     }
+
+    /// <summary>SkillRequirementIcon: a task without data that a monster gets once (<see cref="InstanceSessionPoe2.FightTask"/>). The client's class does nothing.</summary>
+    public const ushort RequirementIcon = 0x090e;
+
+    public static byte[] AddRequirementIcon(uint objectId) => Message(AddId, objectId, RequirementIcon, []);
 
     private static byte[] Message(ushort id, uint objectId, ushort task, byte[] data) =>
         new LoginWriter().U16(id).U32(objectId).U32(0).U8(0).U16(0).U16(task).Blob(data).ToArray();

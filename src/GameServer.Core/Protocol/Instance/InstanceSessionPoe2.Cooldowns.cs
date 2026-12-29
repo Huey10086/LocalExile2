@@ -121,6 +121,15 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // The 1.0.1 client keeps the cooldowns itself and drops an action while its own runs (0x141c29a1e), so it is told of every use given back.
+    private IEnumerable<byte[]> UsesGivenBack()
+    {
+        if (_skillCooldowns.GivenBack is not { Count: > 0 } back) return [];
+        uint[] skills = [.. back];
+        back.Clear();
+        return SkillCooldownPoe2.TellsTheTime ? [SkillCooldownsPoe2.UsesGivenBack(PlayerId, skills)] : [];
+    }
+
     /// <summary>When a skill's next use is free again (null: one is free now).</summary>
     public double? CooldownEnds(uint skillId)
     {

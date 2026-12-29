@@ -33,8 +33,8 @@ public sealed partial class InstanceSessionPoe2
     {
         (string, uint, int)[] given = stats is null || _shards.Count == 0 ? [] :
         [
-            (MeleeAddedMinimum, Poe2Build.Stat(0x70a1), _shards.Count * stats.GetValueOrDefault("skill_buff_grants_jagged_edge_melee_attack_minimum_added_physical_damage")),
-            (MeleeAddedMaximum, Poe2Build.Stat(0x70a4), _shards.Count * stats.GetValueOrDefault("skill_buff_grants_jagged_edge_melee_attack_maximum_added_physical_damage")),
+            (MeleeAddedMinimum, 0x70a5u, _shards.Count * stats.GetValueOrDefault("skill_buff_grants_jagged_edge_melee_attack_minimum_added_physical_damage")),
+            (MeleeAddedMaximum, 0x70a8u, _shards.Count * stats.GetValueOrDefault("skill_buff_grants_jagged_edge_melee_attack_maximum_added_physical_damage")),
         ];
         return [.. given.Length > 0 ? ApplyBuff(PlayerId, ShardBuff, _shards[^1] - now, now, skill, stacks: _shards.Count) : RemoveBuff(PlayerId, ShardBuff),
             .. GiveSpiritStats(JaggedEdgeEffect, now, given)];

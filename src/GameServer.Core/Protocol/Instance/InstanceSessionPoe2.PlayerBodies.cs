@@ -63,6 +63,26 @@ public sealed partial class InstanceSessionPoe2
     private List<Poe2Pathfinder.Body> Outside((int X, int Y) from, IReadOnlyList<Poe2Pathfinder.Body> bodies, int size = PlayerSize) =>
         [.. bodies.Where(b => !Poe2Bodies.Blocks(from, size, b) || _shieldWall.Any(o => o.Cell == (b.X, b.Y)))];
 
+    /// <summary>Whether a living monster she stands in on the server still holds her: she comes no nearer to it, and may go round it or away (env
+    /// <c>Game_POE2_HELD_AT_MONSTERS=1</c>; off). The client's step check (1.0.1 <c>0x142103880</c>) refuses every step into a body unless the walk's
+    /// search began in one, and by walking she never gets into one there: when she is inside here, the monster stands a cell or more elsewhere. Without this
+    /// the server walks her through while the client holds her (lab, 29 Dec: 312 of 324 stretches more than 6 cells apart, 180 at most). Off until the monsters stand
+    /// where the client has them: in the game a ring that had long run on with her in the client held her here for 7 s, 240 cells apart.</summary>
+    public static bool HeldAtMonsters { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_AT_MONSTERS") == "1";
+
+    // Of the living ones, those she stands in reach to where she stands.
+    private List<Poe2Pathfinder.Body> HoldingHer((int X, int Y) from, List<Poe2Pathfinder.Body> living)
+    {
+        for (int i = 0; HeldAtMonsters && i < living.Count; i++)
+        {
+            var b = living[i];
+            if (!Poe2Bodies.Blocks(from, PlayerSize, b)) continue;
+            long dx = from.X - b.X, dy = from.Y - b.Y;
+            living[i] = b with { Size = (int)Math.Sqrt(dx * dx + dy * dy) - PlayerSize };
+        }
+        return living;
+    }
+
     // What stands round the held walk, as its last search had it.
     private Poe2Pathfinder.Body[] _standingHere = [];
 
@@ -79,13 +99,23 @@ public sealed partial class InstanceSessionPoe2
     /// then slides along them on one axis.</summary>
     public bool SearchesRoundWalls { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_WALLS") != "0";
 
+    /// <summary>Whether her way in a held direction is searched in the client's frames (env <c>Game_POE2_SEARCH_IN_FRAMES</c>; on unless "0"): its timer of
+    /// 0.05 s runs out in every second frame of 33 ms, and without a way it asks in every one (its own record, 1,171 searches). A corner can have a way from all
+    /// cells but one, so a search between the client's leaves her standing on the server while the client goes on.</summary>
+    public static bool SearchInFrames { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SEARCH_IN_FRAMES") != "0";
+
     // Where a walk in a direction heads from a cell: the waypoints of the client's path to the cell 180 units ahead, none when
     // there is no way. Null: straight on.
     private IReadOnlyList<(int X, int Y)>? HeldWayFrom((int X, int Y) from, (double X, double Y)? within, (double X, double Y) way, double t)
     {
         if (_walkArea is null) return null;
         _standingHere = PlayerBodiesEnabled && StandingBodiesOn ? [.. BodiesNear(from, t, living: false)] : [];
-        var bodies = _standingHere.Concat(BodiesNear(from, t, standing: false)).ToList();
+        var living = BodiesNear(from, t, standing: false);
+        var bodies = _standingHere.Concat(living).ToList();
+        // The cell named last can lie in a body she has just walked out of: searched from there, the way led out of it again and again.
+        if (within is var (x, y) && ((int)Math.Round(x), (int)Math.Round(y)) is var here && here != from
+            && bodies.Any(b => Poe2Bodies.Blocks(from, PlayerSize, b)) && !bodies.Any(b => Poe2Bodies.Blocks(here, PlayerSize, b))) from = here;
+        bodies = [.. _standingHere, .. HoldingHer(from, living)];
         if (SearchesRoundWalls) return Poe2HeldWay.From(_walkArea, _playerWalkable, from, way, bodies, within);
         bodies = Outside(from, bodies);
         if (bodies.Count == 0) return null;

@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Every shot that is begun is released (InstanceSessionPoe2.NamedTargets.cs): the Lightning Arrow Deadeye among monsters that die at
 /// every moment before, at and after the server's answer, with Barrage, the mirage, turns, steps and slow ticks, against a client that
-/// reads its messages in frames of its own.</summary>
+/// plays the server's frames.</summary>
 [Collection(Name)]
 public class NamedTargetsPoe2Tests : SharedState
 {
@@ -25,69 +25,70 @@ public class NamedTargetsPoe2Tests : SharedState
 
     const int Foes = 30;
 
-    sealed record Result(int Shots, int Mirages, int Unreleased, int MirageUnreleased, int TakenAway, int DeadAtOnce, double LongestWait, string How);
+    sealed record Result(int Shots, int Mirages, int Unreleased, int MirageUnreleased, int TakenAway, int DeadAtOnce, int Waits, string How);
 
-    // What the client does: it reads in its own frames what has come, and an action whose target is dead at the end of the frame that
-    // begins it never comes to its contact.
-    sealed class Client(uint player, Random dice)
+    // What the client does: it applies a frame's messages and then begins its actions, and one whose target is dead by then never comes to its contact.
+    sealed class Client(uint player)
     {
-        readonly Queue<(double At, byte[] Message)> _coming = new();
+        readonly List<byte[]> _frame = [];
         readonly HashSet<uint> _dead = [];
-        double _frame;
         public int Begun, Unreleased, MirageBegun, MirageUnreleased;
+        public HashSet<uint> Monsters = [];
 
-        public void Send(double at, IEnumerable<byte[]> messages) { foreach (var m in messages) _coming.Enqueue((at, m)); }
-
-        public void Until(double t)
+        public void Read(IEnumerable<byte[]> messages)
         {
-            for (; _frame <= t; _frame += 0.007 + dice.NextDouble() * 0.026)
-            {
-                List<(bool Own, uint Target)> begun = [];
-                while (_coming.TryPeek(out var next) && next.At <= _frame)
-                {
-                    var m = _coming.Dequeue().Message;
-                    if (m.Length < 19) continue;
-                    ushort id = BinaryPrimitives.ReadUInt16BigEndian(m);
-                    uint of = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
-                    if (id == InstanceCombatPoe2.LifeUpdateId && (m[13] & 7) == InstanceCombatPoe2.LifePool && (m[13] & 0x80) != 0)
-                    {
-                        int at = 15;
-                        if (InstanceMovementPoe2.TryReadCompactInt(m, ref at, out int life) && life <= 0) _dead.Add(of);
-                    }
-                    else if (id == InstanceSkillsPoe2.ActionStartedId && (m[14] & 0x80) != 0 && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(15)) is var target && Monsters.Contains(target)
-                        && !Monsters.Contains(of))
-                        begun.Add((of == player, target));
-                    else if (id == InstanceSkillsPoe2.ActionStartedId && of == player) Begun++;
-                }
-                foreach (var (own, target) in begun)
-                {
-                    if (own) { Begun++; if (_dead.Contains(target)) Unreleased++; }
-                    else { MirageBegun++; if (_dead.Contains(target)) MirageUnreleased++; }
-                }
-            }
+            foreach (var m in messages)
+                if (BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceProtocolPoe2.FrameEndId) Play(); else _frame.Add(m);
         }
 
-        public HashSet<uint> Monsters = [];
+        void Play()
+        {
+            List<(bool Own, uint Target)> begun = [];
+            foreach (var m in _frame.Where(m => m.Length >= 19))
+            {
+                ushort id = BinaryPrimitives.ReadUInt16BigEndian(m);
+                uint of = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
+                if (id == InstanceCombatPoe2.LifeUpdateId && (m[13] & 7) == InstanceCombatPoe2.LifePool && (m[13] & 0x80) != 0)
+                {
+                    int at = 15;
+                    if (InstanceMovementPoe2.TryReadCompactInt(m, ref at, out int life) && life <= 0) _dead.Add(of);
+                }
+                else if (id == InstanceSkillsPoe2.ActionStartedId && (m[14] & 0x80) != 0 && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(15)) is var target && Monsters.Contains(target)
+                    && !Monsters.Contains(of))
+                    begun.Add((of == player, target));
+                else if (id == InstanceSkillsPoe2.ActionStartedId && of == player) Begun++;
+            }
+            _frame.Clear();
+            foreach (var (own, target) in begun)
+            {
+                if (own) { Begun++; if (_dead.Contains(target)) Unreleased++; }
+                else { MirageBegun++; if (_dead.Contains(target)) MirageUnreleased++; }
+            }
+        }
     }
 
     static byte[] Step(int dx, int dy, (int X, int Y) at) => [0x00, (byte)InstanceMovementPoe2.DirectionMoveId, 0, .. InstanceMovementPoe2.DirectionMoveEcho(0, dx, dy, at.X, at.Y).Skip(13)];
 
     static object? Read(object of, string name) => of.GetType().GetField(name)?.GetValue(of);
 
-    static Result Fight(int seed, double startSeen, int shots)
+    static Result Fight(int seed, bool behind, int shots)
     {
         var dice = new Random(seed);
         var foes = Enumerable.Range(0, Foes).Select(i => SkillsWestWorldPoe2.Still(212 + i % 10 * 3, 185 + i / 10 * 6))
             .Select(m => m with { Object = m.Object with { Life = 2_000_000_000, Rarity = MonsterRarity.Normal }, LevelStats = new(82, 1000, 0, 0, 0, 0, 0) }).ToArray();
         var s = PresetWorldPoe2.Entered(PresetWorldPoe2.Named("lightning-arrow-mana"), 100, foes);
         s.PlayerClips = PresetWorldPoe2.Clips;
-        (s.CombatRules, s.StunBar, s.GroundEffectsEnabled, s.StartSeenSeconds) = (true, true, true, startSeen);
-        double clock = 0, longest = 0;
+        (s.CombatRules, s.StunBar, s.GroundEffectsEnabled, s.DeathsBehindStarts) = (true, true, true, behind);
+        s.SightRange = false;       // of a monster that has gone out of sight nothing more is said, what waited neither (SightPoe2Tests)
+        double clock = 0;
+        int waits = 0;
         s.SentAt = () => clock;
         for (double t = 0.05; t < 1; t += 0.05) { clock = t; s.Tick(t); }
         uint Skill(string effect) => (uint)WornStats.Call(s, "SocketedSkill", effect)!;
         uint arrow = Skill("LightningArrowPlayer"), barrage = Skill("BarragePlayer");
-        var client = new Client(s.PlayerId, dice) { Monsters = [.. Enumerable.Range(0, Foes).Select(s.MonsterId)] };
+        var frames = new Poe2FrameClock(clock);
+        s.FramesReach = () => frames.WorldEnd;
+        var client = new Client(s.PlayerId) { Monsters = [.. Enumerable.Range(0, Foes).Select(s.MonsterId)] };
         var alive = Enumerable.Repeat(true, Foes).ToArray();
         int taken = 0, atOnce = 0;      // a Barrage pressed before the shot leaves cuts it, by the client's own rule (InstanceSessionPoe2.ActionQueue.cs)
         string how = "", doing = "";
@@ -95,17 +96,21 @@ public class NamedTargetsPoe2Tests : SharedState
         // The server's work at this moment; it leaves when the work is done, which may take a while.
         double Work(double now, Func<double, IReadOnlyList<byte[]>> work)
         {
+            var held = ((IEnumerable<byte[]>)WornStats.Get(s, "_heldBack")!).ToList();
             now = Math.Max(now, clock);
             double takes = dice.Next(12) == 0 ? 0.02 + dice.NextDouble() * 0.15 : 0.001;
             clock = now + takes;
             var sent = work(now);
-            if (sent.Count > 0) client.Send(clock, sent);
-            longest = Math.Max(longest, ((System.Collections.ICollection)WornStats.Get(s, "_heldBack")!).Count > 0 ? (double)WornStats.Get(s, "_heldUntil")! - clock : 0);
+            client.Read(doing == "tick" ? [.. sent, .. frames.End(clock)] : frames.Flush(clock, sent));
+            // What waited goes first, with the very next call.
+            // (But for when in the frame it is done, which its object's creation can have put off: InstanceSessionPoe2.NewObjects.cs.)
+            static string Said(byte[] m) => m.Length < 13 ? Convert.ToHexString(m) : Convert.ToHexString(m, 0, 6) + Convert.ToHexString(m, 13, m.Length - 13);
+            Assert.Equal(held.Select(Said), sent.Take(held.Count).Select(Said));
+            if (held.Count > 0) waits++;
             // Her arrows that wait for their release: one that is gone before its time was taken away.
             var there = ((System.Collections.IEnumerable)WornStats.Get(s, "_skillProjectiles")!).Cast<object>().Where(p => (bool)Read(p, "FromPlayer")!).ToHashSet(ReferenceEqualityComparer.Instance);
             if (waiting.Count(p => !there.Contains(p) && (double)Read(p, "Release")! > now) is > 0 and var gone && doing != "barrage") { taken += gone; how += $" {gone} by {doing} {waiting.Max(p => (double)Read(p, "Release")!) - now:0.000} s before;"; }
             waiting = [.. there.Where(p => (double)Read(p, "Release")! > now)];
-            client.Until(clock);
             return clock;
         }
         void Kill(int i, double at) => s.Schedule(at, _ =>
@@ -133,7 +138,7 @@ public class NamedTargetsPoe2Tests : SharedState
             {
                 // All of them again.
                 for (int i = 0; i < Foes; i++) { alive[i] = true; WornStats.SetMonsterLife(s, i, 2_000_000_000); }
-                return Merge(new(client.Begun, client.MirageBegun, client.Unreleased, client.MirageUnreleased, taken, atOnce, longest, how), Fight(seed + 1000, startSeen, shots - shot));
+                return Merge(new(client.Begun, client.MirageBegun, client.Unreleased, client.MirageUnreleased, taken, atOnce, waits, how), Fight(seed + 1000, behind, shots - shot));
             }
             int target = near[dice.Next(near.Count)];
             WornStats.Set(s, "_playerMana", 3000);
@@ -152,26 +157,29 @@ public class NamedTargetsPoe2Tests : SharedState
             time = Math.Max(time, clock);
             shot++;
         }
-        for (double end = time + 1; time < end; time += InstanceSessionPoe2.FrameMs / 1000.0) Work(time, s.Tick);
-        return new(client.Begun, client.MirageBegun, client.Unreleased, client.MirageUnreleased, taken, atOnce, longest, how);
+        for (double end = time + 1; time < end; time += InstanceSessionPoe2.FrameMs / 1000.0) { doing = "tick"; Work(time, s.Tick); }
+        return new(client.Begun, client.MirageBegun, client.Unreleased, client.MirageUnreleased, taken, atOnce, waits, how);
     }
 
     static Result Merge(Result a, Result b) => new(a.Shots + b.Shots, a.Mirages + b.Mirages, a.Unreleased + b.Unreleased, a.MirageUnreleased + b.MirageUnreleased, a.TakenAway + b.TakenAway,
-        a.DeadAtOnce + b.DeadAtOnce, Math.Max(a.LongestWait, b.LongestWait), a.How + b.How);
+        a.DeadAtOnce + b.DeadAtOnce, a.Waits + b.Waits, a.How + b.How);
 
-    [Fact]
-    public void No_shot_is_begun_and_not_released()
+    [Theory]
+    [InParts(4)]
+    public void No_shot_is_begun_and_not_released(int part, int parts)
     {
         if (!Ready.Value) return;
-        Result All(double startSeen) => Enumerable.Range(1, 4).Select(seed => Fight(seed, startSeen, 60)).Aggregate(Merge);
-        var (before, now) = (All(0), All(0.035));
+        Result All(bool behind) => InPartsAttribute.Of(Enumerable.Range(1, 4), part, parts).Select(seed => Fight(seed, behind, 60)).Aggregate(Merge);
+        var (before, now) = (All(false), All(true));
         output.WriteLine($"without the rule {before}");
         output.WriteLine($"with it {now}");
-        Assert.True(before.Shots > 150 && now.Shots > 150, $"{before} {now}");
-        Assert.True(before.Mirages > 20 && now.Mirages > 20, $"{before} {now}");
-        Assert.True(before.Unreleased > 5, $"the fault is not met: {before}");
         Assert.Equal((0, 0, 0), (now.Unreleased, now.MirageUnreleased, now.TakenAway));
-        Assert.InRange(now.LongestWait, 0.001, 0.036);
+        if (InPartsAttribute.Together(nameof(No_shot_is_begun_and_not_released), part, parts, before.Shots, now.Shots, before.Mirages, now.Mirages, before.Unreleased, now.Waits) is not { } all) return;
+        string sums = string.Join(' ', all);
+        Assert.True(all[0] > 150 && all[1] > 150, sums);
+        Assert.True(all[2] > 20 && all[3] > 20, sums);
+        Assert.True(all[4] > 5, $"the fault is not met: {sums}");
+        Assert.True(all[5] > 5, sums);
     }
 
     // Only messages wait: hits, deaths, experience and what falls are the same at every tick, and every message comes, in the same order.
@@ -179,14 +187,14 @@ public class NamedTargetsPoe2Tests : SharedState
     public void The_wait_changes_nothing_but_when_the_messages_leave()
     {
         if (!Ready.Value) return;
-        (List<string> States, List<string> Said, int Waits, int Killed) Play(double startSeen)
+        (List<string> States, List<string> Said, int Waits, int Killed) Play(bool behind)
         {
             // Far and near, for one or more hits; each gives experience.
             var foes = Enumerable.Range(0, 120).Select(i => SkillsWestWorldPoe2.Still(206 + i * 37 % 60, 170 + i * 23 % 60))
                 .Select((m, i) => m with { Level = 82, Object = m.Object with { Life = i % 3 == 0 ? 400_000u : 1u, Rarity = MonsterRarity.Normal }, LevelStats = new(82, 1000, 0, 100, 0, 0, 0) }).ToArray();
             var s = PresetWorldPoe2.Entered(PresetWorldPoe2.Named("lightning-arrow-mana"), 90, foes);
             s.PlayerClips = PresetWorldPoe2.Clips;
-            (s.CombatRules, s.StunBar, s.GroundEffectsEnabled, s.StartSeenSeconds) = (true, true, true, startSeen);
+            (s.CombatRules, s.StunBar, s.GroundEffectsEnabled, s.DeathsBehindStarts) = (true, true, true, behind);
             uint arrow = (uint)WornStats.Call(s, "SocketedSkill", "LightningArrowPlayer")!;
             var dice = new Random(5);
             List<string> states = [], said = [];
@@ -215,12 +223,14 @@ public class NamedTargetsPoe2Tests : SharedState
             for (int frame = 2000; frame < 2020; frame++) Take(s.Tick(frame / 100.0));
             return (states, said, waits, Enumerable.Range(0, foes.Length).Count(i => s.MonsterLife(i) <= 0));
         }
-        var (plain, held) = (Play(0), Play(0.035));
+        var (plain, held) = (Play(false), Play(true));
         output.WriteLine($"{held.Killed} killed, a wait at {held.Waits} moments, {held.Said.Count} messages, experience and items on the ground at last {string.Join(' ', held.States[^1].Split(' ')[..2])}");
         Assert.True(held.Killed > 20 && held.Waits > 0, $"{held.Killed} killed, {held.Waits} waits");
         Assert.NotEqual(held.States[0].Split(' ')[0], held.States[^1].Split(' ')[0]);      // there was experience
         Assert.Equal(plain.States, held.States);
-        Assert.Equal(plain.Said, held.Said);
+        // What her uses cost waits behind their starts too, so her pool's messages may stand elsewhere (InstanceSessionPoe2.Flasks.cs).
+        static IEnumerable<string> ButMana(List<string> said) => said.Where(m => InstanceCombatPoe2.ReadLifeUpdate(Convert.FromHexString(m)) is not { Pool: InstanceCombatPoe2.ManaPool });
+        Assert.Equal(ButMana(plain.Said), ButMana(held.Said));
     }
 
     // The death waits behind the start and nothing is lost or overtakes.
@@ -228,12 +238,13 @@ public class NamedTargetsPoe2Tests : SharedState
     public void A_target_that_dies_with_the_answer_dies_after_the_action_has_begun()
     {
         if (!Ready.Value) return;
-        List<byte[]> Said(double startSeen, out List<int> counts)
+        List<byte[]> Said(bool behind, out List<int> counts)
         {
             var foe = SkillsWestWorldPoe2.Still(215, 200);
             var s = PresetWorldPoe2.Entered(PresetWorldPoe2.Named("lightning-arrow-mana"), 100, [foe with { Object = foe.Object with { Life = 1000 } }]);
             s.PlayerClips = PresetWorldPoe2.Clips;
-            s.StartSeenSeconds = startSeen;
+            s.DeathsBehindStarts = behind;
+            s.FramesReach = () => null;      // the Gateway's, without its frame clock
             for (double t = 0.05; t < 1; t += 0.05) s.Tick(t);
             uint arrow = (uint)WornStats.Call(s, "SocketedSkill", "LightningArrowPlayer")!;
             List<byte[]> said = [.. s.Handle(PresetWorldPoe2.UseOn(arrow, s.MonsterId(0), 15, 0), 1)];
@@ -248,10 +259,10 @@ public class NamedTargetsPoe2Tests : SharedState
             }
             return said;
         }
-        var plain = Said(0, out var at);
-        var held = Said(0.035, out var later);
+        var plain = Said(false, out var at);
+        var held = Said(true, out var later);
         Assert.Equal([1, 0, 0, 0], at);
-        Assert.Equal([0, 0, 0, 1], later);
+        Assert.Equal([0, 1, 0, 0], later);      // no frame clock here: the first tick may share the start's frame, the next does not
         Assert.Equal(plain.Select(Convert.ToHexString), held.Select(Convert.ToHexString));
     }
 }

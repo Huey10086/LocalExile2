@@ -36,6 +36,12 @@ public sealed partial class InstanceSessionPoe2
             var types = Poe2MonsterModEffects.Types(m.Elements).Select(TypeOf).ToList();
             parts = DamagePoe2.From(t => types.Contains(t) ? damage / types.Count : 0);
         }
+        // Raging Spirits: "Converts 70% of Physical Damage to Fire" for its minions' skills, before what is gained of the parts.
+        if (parts.Physical > 0 && m.TotemRadius <= 0 && MinionGemStat(m.SkillId, "minion_skill_physical_damage_%_to_convert_to_fire") is > 0 and var burnt)
+        {
+            double turned = parts.Physical * Math.Min(burnt, 100) / 100;
+            parts = parts with { Physical = parts.Physical - turned, Fire = parts.Fire + turned };
+        }
         if (added.Total > 0) parts += added;
         if (_holyLinks.Count > 0) parts = HolyRareDamage(m, parts, now);
         double fire = parts.Total * AllyFireGain(m, now) / 100.0;
@@ -48,6 +54,7 @@ public sealed partial class InstanceSessionPoe2
             parts = parts with { Physical = parts.Physical - turned, Cold = parts.Cold + turned };
         }
         double cold = crazed ? parts.Total * m.Supports!.Stat("support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently") / 100.0 : 0;
+        cold += parts.Total * WolfCold(m, now) / 100.0;
         if (now < m.ColdGainUntil) cold += parts.Total * m.ColdGain / 100.0;
         double lightning = parts.Physical * MinionStat(m, "minion_physical_damage_%_to_gain_as_lightning") / 100.0;
         double chaos = asChaos + parts.Physical * MinionStat(m, "minions_deal_%_of_physical_damage_as_additional_chaos_damage") / 100.0
@@ -89,12 +96,16 @@ public sealed partial class InstanceSessionPoe2
     {
         // Before the damage: a hit that kills spreads it too (the debuff is on the monster as it dies).
         List<byte[]> sent = m.Contagion is null ? [] : [.. CorpseContagion(m.Contagion, i, now)];
+        int before = _monsterLife[i];
+        _minionTook = null;
         sent.AddRange(MinionImpact(m, i, damage, now, projectileIncrease));
+        if (before > 0 && _minionTook is { } took) TraceParts(i, took.Parts, took.Critical);
+        TraceMinionHit(m, i, before, now);
         return sent;
     }
 
-    private List<byte[]> MinionHitDamage(Minion m, int i, int damage, double now) =>
-        MinionImpact(m, i, damage, now, 0);
+    // Lab only: what the last hit of a minion took of each type.
+    private (DamagePoe2 Parts, bool Critical)? _minionTook;
 
     private List<byte[]> MinionImpact(Minion m, int i, int damage, double now, int projectileIncrease)
     {
@@ -109,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
         if (!CombatRules)
         {
             double whole = (damage * scale + added.Total * addedScale) * CompanionGains(m, i, now)
-                * (1 + (AllyFireGain(m, now) + AllyChaosPercent(m, now)) / 100.0);
+                * (1 + (AllyFireGain(m, now) + AllyChaosPercent(m, now) + WolfCold(m, now)) / 100.0);
             return HitWith(m.Elements, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(whole, MidpointRounding.AwayFromZero)), now, stun));
         }
         var rolled = added.Total > 0 ? MinionPartsWithAdded(m, damage * scale, now, DamagePoe2.From(t => added[t] * addedScale))
@@ -125,10 +136,14 @@ public sealed partial class InstanceSessionPoe2
         {
             var taken = DamagePoe2.From(t => t == DamageType.Physical ? PhysicalHitTaken(i, parts.Physical, now)
                 : parts[t] <= 0 ? 0 : t == DamageType.Fire && HitSupports(m)?.IgnoreFireResistance == true ? parts.Fire
-                : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: false));
+                : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: false, own: MinionPenetration(m, t)));
+            if (MonsterTrace is not null) _minionTook = (taken, critical > 1);
             int before = _monsterLife[i];
-            var sent = WithChaosShare(taken.Chaos, taken.Total, () => DamageMonster(i, WholeHit(taken.Total), now, stun, mitigated: true), taken.Physical);
+            bool bled = HasBuff(MonsterId(i), "bleeding", now);
+            var sent = WithChaosShare(taken.Chaos, taken.Total, () => WithParts(taken, () => DamageMonster(i, WholeHit(taken.Total), now, stun, mitigated: true)), taken.Physical, taken.Cold);
             sent.AddRange(AfterMinionHit(m, i, before, taken, now));
+            // A manifested sword's clones rupture a bleeding, as the player's skills with the stat (InstanceSessionPoe2.BloodyStrikes.cs).
+            if (bled && _monsterLife[i] > 0 && KitStat(m, Ruptures) is > 0 and var ruptures) sent.AddRange(RuptureBleeding(m.SkillId, i, taken.Physical * ruptures / 100, now));
             if (MonsterTargetable(i, now)) sent.AddRange(AllyAilments(m, i, parts, taken, now));
             sent.AddRange(CrushedBreaks(0, i, taken.Physical, now));
             // The player's own Impale modifiers are not the minion's.
@@ -150,18 +165,19 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- its ailments ----
 
-    private void AllyColdAilments(Minion m, int i, DamagePoe2 hit, DamagePoe2 taken, double threshold,
-        double now, SkillModifiers mods, Poe2HitTypes.Hit? own, List<byte[]> sent)
+    // The chill and the freeze of a minion's hit: `cold` before the monster's defences, `freezing` what of the hit builds up to a freeze.
+    private List<byte[]> AllyChillsAndFreezes(Minion m, int i, double cold, double freezing, double now, int least = 0)
     {
+        var sent = new List<byte[]>();
+        var own = OwnHit(m);
+        var mods = (IsSquire(m) ? SquireSupports(m) : m.Supports) ?? new SkillModifiers();
         int Stat(string id) => (own?.Stat(id) ?? 0) + SquireStat(m, id);
+        double threshold = MonsterAilmentThreshold(i) * OverwhelmingFactor(i, "ailment", now);
         var a = SpellAilmentOf(i);
         uint id = MonsterId(i);
-        double chilling = InheritedHitStat(m, now, "all_damage_can_chill") > 0 ? hit.Total : hit.Cold;
-        if (chilling > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Chill))
+        if (cold > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Chill))
         {
-            // The beast's minimum applies even to a small hit, as it did against the player before capture.
-            int least = InheritedHitStat(m, now, "chill_minimum_slow_%");
-            double slow = Math.Max(least, Poe2CombatRules.ChillEffect(chilling, threshold, mods.AilmentEffectOf(AilmentPoe2.Chill))) / 100.0;
+            double slow = Math.Max(least, Poe2CombatRules.ChillEffect(cold, threshold, mods.AilmentEffectOf(AilmentPoe2.Chill))) / 100;   // `least`: a beast's own
             if (least > 0 || slow * 100 >= Poe2AilmentConstants.ChillMinimumEffect - 1e-9)
             {
                 if (now >= a.ChillUntil || slow >= a.Slow) a.Slow = slow;
@@ -169,15 +185,15 @@ public sealed partial class InstanceSessionPoe2
                 sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, m.SkillId, values: [-(int)Math.Round(a.Slow * 100)]));
             }
         }
-        double freezing = MinionStat(m, "minion_all_damage_can_freeze") > 0 ? taken.Total : taken.Cold;
         if (StunBar && freezing > 0 && !ConsumedLately(i, "frozen", now) && !mods.NeverInflicts.Contains(AilmentPoe2.Freeze))
         {
             double more = (1 + Stat("active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0)
-                * (1 + (MinionStat(m, "minion_hit_damage_immobilisation_multiplier_+%") + mods.Stat("hit_damage_freeze_multiplier_+%")) / 100.0) * (1 + mods.Stat(SupportFreezeMore) / 100.0)
+                * (1 + (MinionStat(m, "minion_hit_damage_immobilisation_multiplier_+%") + mods.Stat("hit_damage_freeze_multiplier_+%") + (now < _allyCold.Until ? _allyFreeze : 0)) / 100.0) * (1 + mods.Stat(SupportFreezeMore) / 100.0)
                 * (RevivedRecently(m, now) ? 1 + mods.Stat("support_crazed_minions_minion_hit_damage_freeze_multiplier_+%_final_if_revived_recently") / 100.0 : 1);
             if (MinionArchon(m, now)) more *= 2;   // "Hits with Spells cause 100% more Freeze Buildup", and the two below
             sent.AddRange(BarColdLightning(i, Math.Round(freezing), 0, more, false, 0, 0, now));
         }
+        return sent;
     }
 
     // Project only eligible damage into the shock calculation. Keep the original hit for
@@ -231,7 +247,8 @@ public sealed partial class InstanceSessionPoe2
         }
         double threshold = MonsterAilmentThreshold(i) * OverwhelmingFactor(i, "ailment", now);
         double damaging = 1 + MinionStat(m, "minion_base_damaging_ailment_effect_+%") / 100.0;
-        AllyColdAilments(m, i, hit, taken, threshold, now, mods, own, sent);
+        sent.AddRange(AllyChillsAndFreezes(m, i, InheritedHitStat(m, now, "all_damage_can_chill") > 0 ? hit.Total : hit.Cold,
+            MinionStat(m, "minion_all_damage_can_freeze") > 0 ? taken.Total : taken.Cold, now, InheritedHitStat(m, now, "chill_minimum_slow_%")));
         AllyShock(m, i, taken, threshold, now, mods, own, sent);
         var a = SpellAilmentOf(i);
         double igniting = InheritedHitStat(m, now, "all_damage_can_ignite") > 0 ? hit.Total : hit.Fire;
@@ -244,8 +261,8 @@ public sealed partial class InstanceSessionPoe2
                     now + IgniteSeconds * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
         }
         var admixture = AdmixtureOn(mods, i, now);
-        if (hit.Physical + hit.Chaos > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Poison) && Rolled(mods.AilmentChanceOf(AilmentPoe2.Poison, Stat("global_poison_on_hit") > 0 ? 100 : Stat("base_chance_to_poison_on_hit_%")) / 100))
-            sent.AddRange(AddPoison(i, "poison", (hit.Physical + hit.Chaos) * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Poison) * damaging * admixture.Poison,
+        if (hit.Physical + hit.Chaos > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Poison) && Rolled(mods.AilmentChanceOf(AilmentPoe2.Poison, _coat is not null || Stat("global_poison_on_hit") > 0 ? 100 : Stat("base_chance_to_poison_on_hit_%")) / 100))
+            sent.AddRange(AddPoison(i, "poison", (hit.Physical + hit.Chaos) * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Poison) * damaging * admixture.Poison * (1 + (_coat ?? 0) / 100.0),
                 Poe2AilmentConstants.PoisonSeconds * mods.AilmentDurationOf(AilmentPoe2.Poison), 1 + Math.Max(0, mods.AdditionalPoisonStacks), null, now));
         if (hit.Physical > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Bleed) && Rolled(mods.AilmentChanceOf(AilmentPoe2.Bleed, Stat("base_chance_to_inflict_bleeding_%") + Stat("bleed_on_hit_with_attacks_%")) / 100))
             sent.AddRange(SpellAddDot(i, "bleeding", BleedMore * hit.Physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Bleed) * damaging * admixture.Bleed,
@@ -283,7 +300,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (i == struck || !MonsterAlive(i) || !InArea(i, centre, AreaCells(SplashRadius) * MinionReach(m), now)) continue;
             Provoke(i, m.Id);
-            foreach (var msg in MinionDamagesMonster(m, i, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
+            foreach (var msg in MinionDamagesMonster(m, i, MinionRoll(attack.MinimumDamage, attack.MaximumDamage), now)) yield return msg;
         }
     }
 
@@ -301,7 +318,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (!MonsterAlive(i) || !InArea(i, cell, AreaCells(bomb.Radius) * MinionReach(m), at)) continue;
                 Provoke(i, m.Id);
-                sent.AddRange(MinionDamagesMonster(m, i, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), at));
+                sent.AddRange(MinionDamagesMonster(m, i, MinionRoll(attack.MinimumDamage, attack.MaximumDamage), at));
             }
             return sent;
         });
@@ -309,7 +326,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The factor of its areas' radius.
     private double MinionReach(Minion m) => Math.Sqrt(Math.Max(0, 1 + (MinionStat(m, "minion_skill_area_of_effect_+%") + MinionStat(m, "minion_area_of_effect_+%")
-        + CompanionStat(m, "companion_area_of_effect_+%")) / 100.0)) * (HitSupports(m, area: true)?.RadiusMultiplier ?? 1)
+        + CompanionStat(m, "companion_area_of_effect_+%") + PerAttribute(m, "minion_1%_area_of_effect_+%_per_X_player_dexterity", sheet => sheet.Dexterity)) / 100.0)) * (HitSupports(m, area: true)?.RadiusMultiplier ?? 1)
         * (AllyAreaModifier(m, observationTime) is not 0 and var area ? 1 + Poe2SkillRecordStats.RadiusOfArea(area) / 100.0 : 1);
 
     // ---- Command skills ----
@@ -382,6 +399,7 @@ public sealed partial class InstanceSessionPoe2
         {
             double life = m.MaximumLife * (MinionStat(m, "minion_life_regeneration_rate_per_minute_%") +
                 HolyRareStat(m, now, "life_regeneration_rate_per_minute_%")) / 100.0 / 60 * dt;
+            life += StolenHealing(m, now) * dt;
             for (int k = 0; k < m.Recoups.Count; k++)
             {
                 var (perSecond, left) = m.Recoups[k];

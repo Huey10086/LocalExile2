@@ -18,27 +18,33 @@ public sealed partial class InstanceSessionPoe2
     private Poe2TrialRoom CurrentRoom => TrialRooms[_roomIndex];
     private int[] CurrentGuards => _roomEnemies[_roomIndex];
 
+    /// <summary>Why a floor of the Trial of the Sekhemas could not be played: the run ends at its first room.</summary>
+    public Action<string>? TrialLog { get; set; }
+
     private bool PrepareTrialRooms()
     {
+        bool Refused(string why) { TrialLog?.Invoke($"{_area?.Id} REFUSED, the run ends: {why}"); return false; }
         bool Accessible(Cell point) => _playerWalkable?.Invoke(point.X, point.Y) != false;
-        if (TrialBossEntry is not { } boss || !Accessible(boss) || TrialRooms.Count != 7 ||
+        if (TrialBossEntry is not { } boss || !Accessible(boss)) return Refused($"the guardian's room, its entry {TrialBossEntry} is closed ground");
+        if (TrialRooms.Count != 7 ||
             !TrialRooms.Select(r => r.Kind).SequenceEqual(["endure", "reach", "ritual", "lair", "gauntlet", "endure", "ritual"]))
-            return false;
+            return Refused($"its rooms are {string.Join(", ", TrialRooms.Select(r => r.Kind))}");
         var groups = new int[TrialRooms.Count][];
         for (int room = 0; room < TrialRooms.Count; room++)
         {
             var r = TrialRooms[room];
             var cells = r.Guards;
-            if (!Accessible(r.Entry) || r.Objectives.Count < 2 || !r.Objectives.All(Accessible) ||
-                cells.Count == 0 || !cells.All(Accessible)) return false;
+            if (r.Objectives.Count < 2 || cells.Count == 0) return Refused($"room {room + 1} ({r.Kind}) has {r.Objectives.Count} objectives and {cells.Count} guards");
+            if (r.Objectives.Prepend(r.Entry).Concat(cells).Where(c => !Accessible(c)).Distinct().ToList() is { Count: > 0 } shut)
+                return Refused($"room {room + 1} ({r.Kind}), closed ground at {string.Join(" ", shut)}; entry {r.Entry}");
             groups[room] = new int[cells.Count];
             for (int j = 0; j < cells.Count; j++)
             {
                 string slot = Poe2TrialRoom.Slot(room, j);
                 var matches = Enumerable.Range(0, _monsters.Count).Where(k => _monsters[k].Placement == slot).ToArray();
-                if (matches is not [var k] || !_dormant[k] || _monsters[k].Object.Life == 0) return false;
+                if (matches is not [var k] || !_dormant[k] || _monsters[k].Object.Life == 0) return Refused($"room {room + 1} ({r.Kind}), {matches.Length} guards for its place {j} at {cells[j]}, or one that does not wait");
                 var obj = _monsters[k].Object;
-                if ((obj.GridX, obj.GridY) != cells[j]) return false;
+                if ((obj.GridX, obj.GridY) != cells[j]) return Refused($"room {room + 1} ({r.Kind}), its guard {j} is at ({obj.GridX}, {obj.GridY}), not at {cells[j]}");
                 groups[room][j] = k;
             }
         }

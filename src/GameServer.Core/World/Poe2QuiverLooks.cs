@@ -61,7 +61,7 @@ public sealed class Poe2QuiverLooks(ushort defaultArrow, IReadOnlyDictionary<ush
     /// slots the client gives them; the same list when there is neither a bow nor a quiver.</summary>
     public IReadOnlyList<VisibleItem> Place(IReadOnlyList<VisibleItem> looks)
     {
-        if (!Poe2Build.Is100 || !looks.Any(v => v.Slot <= 3 && v.VisualIdentity != 0 && v.Type is BowType or QuiverType)) return looks;
+        if (!looks.Any(v => v.Slot <= 3 && v.VisualIdentity != 0 && v.Type is BowType or QuiverType)) return looks;
         var placed = looks.ToList();
         foreach (var (main, off, back) in new (byte, byte, byte)[] { (0, 1, QuiverSlot), (2, 3, Quiver2Slot) })
         {

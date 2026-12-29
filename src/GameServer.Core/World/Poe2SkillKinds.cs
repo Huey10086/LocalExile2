@@ -71,7 +71,11 @@ public static class Poe2SkillKinds
     public const string UpwardBallista = "Metadata/Monsters/Totems/UpwardBallista";
 
     /// <summary>The one companion that "does not count toward your Companion limit".</summary>
+    public const string ManifestedWeapon = "Metadata/Monsters/AnimatedItem/AnimatedWeaponPlayerSummoned";   // the variety of Manifest Weapon
     public const string WildProtector = "WildProtectorPlayer", ManifestWeapon = "ManifestWeaponPlayer", DemonMagus = "DemonMagusPlayer", KeeperOfTheFlame = "ChayulaClonePlayer";
+
+    /// <summary>The Tactician's artillery and the variety of its one squad (InstanceSessionPoe2.SupportingFire.cs).</summary>
+    public const string SupportingFire = "SupportingFirePlayer", ArtillerySquad = "Metadata/Monsters/Daemon/ArtilleryPlayer/SummonArtilleryDaemon";
 
     const string Skeletons = "Metadata/Monsters/Skeletons/PlayerSummoned/";
 
@@ -103,10 +107,11 @@ public static class Poe2SkillKinds
         [WildProtector] = new(Kind.PersistentMinion, "Metadata/Monsters/CompanionBear/CompanionBearPlayerSummoned"),
         ["SummonMistRavenPlayer"] = new(Kind.PersistentMinion, "Metadata/Monsters/UniqueItemMonsters/MistRavenCompanion/MistRavenCompanion"),
         ["SummonSpiralingConspiracyPlayer"] = new(Kind.PersistentMinion, "Metadata/Monsters/Daemon/TangmazuRavensDaemon/TangmazuRavensDaemon"),   // InstanceSessionPoe2.RavenFlock.cs
+        [SupportingFire] = new(Kind.PersistentMinion, ArtillerySquad),
         ["RhoaMountPlayer"] = new(Kind.PersistentMinion, "Metadata/Monsters/RhoaPlayerSummoned/RhoaPlayerSummoned"),   // beside the player; ridden: InstanceSessionPoe2.RhoaRide.cs
         [DemonMagus] = new(Kind.PersistentMinion, "Metadata/Monsters/Companions/DemonMagusPlayerSummoned"),   // InstanceSessionPoe2.DemonMagus.cs
         [KeeperOfTheFlame] = new(Kind.PersistentMinion, "Metadata/Monsters/SummonedChayulaClone"),   // the same
-        [ManifestWeapon] = new(Kind.PersistentMinion, "Metadata/Monsters/AnimatedItem/AnimatedWeaponPlayerSummoned"),   // InstanceSessionPoe2.ManifestWeapon.cs
+        [ManifestWeapon] = new(Kind.PersistentMinion, ManifestedWeapon),   // InstanceSessionPoe2.ManifestWeapon.cs
         [Poe2Squire.Effect] = new(Kind.PersistentMinion, Poe2Squire.Variety),   // InstanceSessionPoe2.Squire.cs
         ["RavenousSwarmPlayer"] = new(Kind.Persistent, "Metadata/Monsters/Daemon/RavenousSwarmPlayer/RavenousSwarmPlayerSummoned", Buff: "ravenous_swarm_reservation"),   // InstanceSessionPoe2.RavenousSwarm.cs
         ["RagingSpiritsPlayer"] = new(Kind.RagingSpirits, RagingSpirit, Elements: Element.Fire),
@@ -147,11 +152,12 @@ public static class Poe2SkillKinds
         ["VoltaicMarkPlayer"] = new(Kind.Mark, Buff: "voltaic_mark"),
         ["BloodhoundsMarkPlayer"] = new(Kind.Mark, Buff: "hunters_mark"),
         ["AssassinsMarkPlayer"] = new(Kind.Mark, Buff: "assassins_mark"),
+        ["WolfPounceMarkPlayer"] = new(Kind.Mark, Buff: "cross_slash_mark"),
         ["CadigansMasterworkPlayer"] = new(Kind.Persistent),
         ["HeraldOfAshPlayer"] = new(Kind.Persistent, Buff: "herald_of_ash", Elements: Element.Fire),
         ["HeraldOfIcePlayer"] = new(Kind.Persistent, Buff: "herald_of_ice"),
         ["HeraldOfThunderPlayer"] = new(Kind.Persistent, Buff: "herald_of_thunder"),
-        ["HeraldOfPlaguePlayer"] = new(Kind.Persistent, Buff: "herald_of_agony"),
+        ["HeraldOfPlaguePlayer"] = new(Kind.Persistent, Buff: "herald_of_agony_reservation"),
         ["HeraldOfBloodPlayer"] = new(Kind.Persistent, Buff: "herald_of_blood"),
         ["HeraldOfChayulaPlayer"] = new(Kind.Persistent, Buff: "herald_of_chayula"),
         ["WeaponmasterBloodLossReservationPlayer"] = new(Kind.Persistent, Buff: "weaponmaster_blood_loss_reservation"),
@@ -172,9 +178,10 @@ public static class Poe2SkillKinds
         ["ArcticTombPlayer"] = new(Kind.Persistent, Buff: "arctic_tomb_reservation"),
         ["BastionOfLightPlayer"] = new(Kind.Persistent, Buff: "bastion_of_light_reservation"),
         ["ArchmagePlayer"] = new(Kind.Persistent, Buff: "archmage_reservation"),
+        ["QueensProcessionReservationPlayer"] = new(Kind.Persistent, Buff: "queens_procession_reservation"),
         ["BlinkReservationPlayer"] = new(Kind.Persistent, Buff: "blink_reservation"),
         ["BlackPowderBlitzReservationPlayer"] = new(Kind.Persistent, Buff: "black_powder_blitz_reservation"),
-        ["GhostDancePlayer"] = new(Kind.Persistent, Buff: "ghost_dance"),
+        ["GhostDancePlayer"] = new(Kind.Persistent, Buff: "ghost_dance_reserve"),
         ["MetaMirageDeadeyePlayer"] = new(Kind.Persistent, Buff: "lingering_mirage_deadeye_reservation"),
         ["MetaDeadeyeMarksPlayer"] = new(Kind.Persistent, Buff: "ascendancy_deadeye_marks_reservation"),
         ["SpiritsOfSoleraiPlayer"] = new(Kind.Persistent, SpiritOfSolerai, Buff: "summon_spirits_of_solerai_buff", Elements: Element.Fire),
@@ -254,6 +261,8 @@ public static class Poe2SkillKinds
         ["MetaCastOnCritPlayer"] = new(Kind.Persistent, Buff: "cast_on_crit_reserve"),
         ["MetaCastOnElementalAilmentPlayer"] = new(Kind.Persistent, Buff: "cast_on_ailments_reserve"),
         ["MetaCastOnMinionDeathPlayer"] = new(Kind.Persistent, Buff: "cast_on_minion_death_reserve"),
+        ["MetaCastOnBlockPlayer"] = new(Kind.Persistent, Buff: "cast_on_block_reserve"),
+        ["MetaCastOnCharmUsePlayer"] = new(Kind.Persistent, Buff: "cast_on_using_charm_reserve"),       // Bijouborne
         ["MetaCastOnDodgePlayer"] = new(Kind.Persistent, Buff: "cast_on_dodge_roll_reserve"),
         ["MetaElementalInvocationPlayer"] = new(Kind.Persistent, Buff: "elemental_invocation_reserve"),
         ["AlignFatePlayer"] = new(Kind.Persistent, Buff: "spell_flux_reservation"),
@@ -305,8 +314,8 @@ public static class Poe2SkillKinds
     /// aura there, and all 304 gems with the skill type Attack have 14, all 63 with Minion 9, also in 1.0.1. The other
     /// numbers are build 26744644's.</summary>
     public const int FireTag = 0, SpellTag = 4, SlamTag = 35;
-    public static int MinionTag => Protocol.Poe2Build.Is100 ? 9 : 8;
-    public static int AttackTag => Protocol.Poe2Build.Is100 ? 14 : 13;
+    public static int MinionTag => 9;
+    public static int AttackTag => 14;
 
     // GemTags Ids of the rows a "+N to Level of all ... Skills" stat can name (1.0, build 27491293).
     static readonly Dictionary<string, int> LevelTags100 = new(StringComparer.Ordinal)
@@ -323,7 +332,6 @@ public static class Poe2SkillKinds
     /// elemental_skill_gem_level_+. A stat naming anything else (corrupted, sword) adds nothing here.</summary>
     public static int GemLevelsAdded(IEnumerable<KeyValuePair<string, int>> stats, IReadOnlyCollection<int> tags)
     {
-        if (!Protocol.Poe2Build.Is100) return 0;
         int added = 0;
         foreach (var (id, value) in stats)
             if (id.EndsWith(LevelStat, StringComparison.Ordinal)
@@ -333,7 +341,7 @@ public static class Poe2SkillKinds
     }
 
     /// <summary>Whether a player's minion of this variety carries its variety's skills (<see cref="Poe2MonsterSkills.Equip"/>): those of <see cref="NeedsSkills"/>,
-    /// the companions, the raven flock and monsters which can be tamed or bound.</summary>
+    /// the companions, the raven flock, the artillery and monsters which can be tamed or bound.</summary>
     public static bool CarriesItsSkills(string varietyId, Poe2Monsters.Variety? variety) => CarriesAnyway(varietyId, variety)
         || (variety is { Spectre: not 0 } && !DedicatedMinions.Contains(varietyId));
 
@@ -347,7 +355,7 @@ public static class Poe2SkillKinds
     static readonly HashSet<string> DedicatedMinions = [.. Varieties, Poe2Monsters.UnearthMinion, Poe2Squire.Variety];
 
     static readonly HashSet<string> CompanionVarieties = [.. new[] { "SummonAzmerianWolfPlayer", "WolfPackPlayer", "HyenaCacklePlayer", "WerewolfPackPlayer", WildProtector,
-        "SummonMistRavenPlayer", "RhoaMountPlayer", "SummonSpiralingConspiracyPlayer" }.Select(id => ById[id].Variety).OfType<string>()];
+        "SummonMistRavenPlayer", "RhoaMountPlayer", "SummonSpiralingConspiracyPlayer", SupportingFire, ManifestWeapon }.Select(id => ById[id].Variety).OfType<string>()];
 
     /// <summary>A Skeleton minion (the offerings impale one).</summary>
     public static bool IsSkeleton(string varietyId) => varietyId.StartsWith(Skeletons, StringComparison.Ordinal);

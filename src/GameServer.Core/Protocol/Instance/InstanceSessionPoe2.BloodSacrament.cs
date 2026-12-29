@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private IEnumerable<(string Id, uint Key, int Value)> SacramentModifiers() =>
-        _sacrament is null ? [] : [("attacks_inflict_bleeding_on_hit", Poe2Build.Stat(2291), 1)];
+        _sacrament is null ? [] : [("attacks_inflict_bleeding_on_hit", 2292u, 1)];
 
     private IEnumerable<byte[]> SacramentTick(double now)
     {

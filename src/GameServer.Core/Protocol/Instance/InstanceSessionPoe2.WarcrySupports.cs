@@ -58,9 +58,9 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Echoing Cry -------------------------------------------------------------------------------------------------
 
-    internal static uint WarcryEchoCountStat => Poe2Build.Stat(0x5eed);
-    internal static uint WarcryEchoDelayStat => Poe2Build.Stat(0x5eee);
-    internal static uint WarcryEchoAreaStat => Poe2Build.Stat(0x5e8f);   // 1.0 keys
+    internal static uint WarcryEchoCountStat => 0x5ef0u;
+    internal static uint WarcryEchoDelayStat => 0x5ef1u;
+    internal static uint WarcryEchoAreaStat => 0x5e90u;   // 1.0 keys
 
     /// <summary>How often a warcry echoes and after how many ms each time (warcry_echo_count 0x14277b860, warcry_echo_delay_ms
     /// 0x14277b8d0: the support's 1300, 500 without one; the support's text says 0.5 seconds all the same).</summary>
@@ -80,8 +80,6 @@ public sealed partial class InstanceSessionPoe2
             Schedule(now + n * delay / 1000.0, t => _playerLife > 0 ? Warcry(skillId, gem, info, c, t, echo, place) : []);
         }
         PactUsed(skillId, now);
-        // Only the original use arms Kaom's Blessing. Echoes and socketed cries go directly to Warcry.
-        _kaomFireReady = BagStat(KaomsBlessing) > 0;
         return Warcry(skillId, gem, info, c, now, place: place);
     }
 
@@ -114,7 +112,8 @@ public sealed partial class InstanceSessionPoe2
     private void CorruptedCry(uint skillId, IReadOnlyList<int> inRange)
     {
         if (inRange.Count == 0 || GemOf(skillId) is not { } cry
-            || SupportsOf((byte)InstanceGemsPoe2.SlotOf(skillId)).FirstOrDefault(s => s.Gem.Effect.Id.StartsWith("SupportCorruptingCryPlayer", StringComparison.Ordinal)).Gem is not { } support) return;
+            || SupportsOf((byte)InstanceGemsPoe2.SlotOf(skillId)).FirstOrDefault(s => s.Gem.Effect.Id.StartsWith("SupportCorruptingCryPlayer", StringComparison.Ordinal)
+                && s.Gem.Effect.Sets?.Any(set => set.Flags.Any(f => f is "warcry_triggers_corrupting_cry" or "warcry_triggers_paquates_pact")) == true).Gem is not { } support) return;
         string effect = support.Effect.Id["SupportCorruptingCryPlayer".Length..] switch
         {
             "Two" => "TriggeredCorruptingCryTwoPlayer", "Three" => "TriggeredCorruptingCryThreePlayer", _ => "TriggeredCorruptingCryPlayer",
@@ -142,14 +141,14 @@ public sealed partial class InstanceSessionPoe2
     public static double ExposureShare(MonsterRarity rarity) =>
         rarity switch { MonsterRarity.Magic => 0.85, MonsterRarity.Rare => 0.7, MonsterRarity.Unique => 0.5, _ => 1 };
 
-    private static readonly (Poe2DamageType Type, string Buff)[] ExposureBuffs =
+    internal static readonly (Poe2DamageType Type, string Buff)[] ExposureBuffs =
     [
         (Poe2DamageType.Fire, "exposure_fire"), (Poe2DamageType.Cold, "exposure_cold"), (Poe2DamageType.Lightning, "exposure_lightning"),
     ];
 
     // An exposure of one element and Elemental Exposure are two stats that the client takes off one after the other (0x14271f680), so both
     // are kept and add up; of each only the stronger.
-    private readonly Dictionary<(int Monster, Poe2DamageType Type, bool Elemental), (double Percent, double Until)> _exposed = [];
+    internal readonly Dictionary<(int Monster, Poe2DamageType Type, bool Elemental), (double Percent, double Until)> _exposed = [];
 
     /// <summary>What Exposure takes off the i-th monster's resistance to a type now (percent).</summary>
     public int MonsterExposure(int i, Poe2DamageType type, double now)
@@ -172,6 +171,7 @@ public sealed partial class InstanceSessionPoe2
     // while that lasts; of two alike the one lying longer stays.
     internal IEnumerable<byte[]> ExposeMonster(int i, double seconds, double now, double percent = ExposurePercent, string? elemental = null, uint skillId = 0, int effect = 0)
     {
+        if (skillId != 0) effect += GemModifiers(skillId).Stat("exposure_effect_+%");      // Potent Exposure: what the supported skill itself lays, Frost Bomb's too
         percent *= Longer("exposure_effect_+%") + effect / 100.0;      // "{0}% increased Exposure Effect": no calculator of the client reads it; the player's, as it is put on (inferred)
         // "Exposure you inflict lowers Resistances by an additional {0}%".
         if (percent > 0 && Poe2PassiveStats.Enabled) percent += S(PassiveStatBag(), "exposure_you_inflict_lowers_affected_resistance_by_extra_%");
@@ -192,7 +192,16 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A warcry's own hit on the i-th monster (Seismic Cry, Arctic Howl). Exposing Cry: "Supported Skills apply Exposure on Hit for {0}
-    // second"; the hit itself meets the resistance as it was.
-    private IEnumerable<byte[]> WarcryHit(uint skillId, int i, double now) =>
-        MonsterTargetable(i, now) && GemModifiers(skillId).Stat("all_exposure_on_hit_for_duration_ms") is > 0 and var ms ? ExposeMonster(i, ms / 1000.0, now, effect: GemModifiers(skillId).Stat("exposure_effect_+%")) : [];
+    // second"; the hit itself meets the resistance as it was. What a support does after a hit (Armour Implosion) it does after this one too.
+    // Its Physical damage breaks armour as an attack's or a spell's does (BreakByDamage, AnvilsWeight), which Battershout forbids.
+    private IEnumerable<byte[]> WarcryHit(uint skillId, int i, BeforeHit was, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now) =>
+        [.. CryBreaksArmour ? CryBreaks(skillId, i, rolled, now) : [], .. TriggersAfterHit(skillId, GemModifiers(skillId), i, was, critical: false, now), .. MonsterTargetable(i, now) && GemModifiers(skillId).Stat("all_exposure_on_hit_for_duration_ms") is > 0 and var ms ? ExposeMonster(i, ms / 1000.0, now, effect: GemModifiers(skillId).Stat("exposure_effect_+%")) : []];
+
+    /// <summary>Whether a warcry's own hit breaks armour by the player's "Break Armour equal to {0}% of Physical Damage dealt" and of Hit Damage: on unless
+    /// <c>Game_POE2_CRY_BREAKS_ARMOUR=0</c>. Neither text names attacks or spells, and Battershout's cannot_break_armour is a warcry's.</summary>
+    public static bool CryBreaksArmour { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CRY_BREAKS_ARMOUR") != "0";
+
+    private List<byte[]> CryBreaks(uint skillId, int i, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now) =>
+        [.. AnvilsWeight(skillId, i, rolled.Sum(r => r.Amount), now),
+            .. MonsterTargetable(i, now) ? BreakByDamage(skillId, i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => r.Amount), now) : []];
 }

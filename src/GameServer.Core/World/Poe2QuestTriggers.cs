@@ -229,6 +229,13 @@ public static class Poe2QuestTriggers
         ["IronCountKilled"] = ["IronCountSeen", "IronCountArenaEntered"],
     };
 
+    /// <summary>The waypoint a boss's death opens, by his kill flag (InstanceSessionPoe2.KillWaypoints).</summary>
+    public static readonly IReadOnlyDictionary<string, string> KillWaypoints = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["BitterGuyDestroyed"] = "G1_11",
+        ["ExecutionerSlain"] = "G1_14",
+    };
+
     /// <summary>The flag a quest item sets when it falls to the ground, by its BaseItemTypes Id. No table names the setter;
     /// QuestStates do say when: 48 "Pick up Count Lachlann's Ring" (RingOfTheCountDropped, before 47's
     /// RingOfTheCountHeld), and 36 "Loot the Runes of Power" / 28–34 "Collect ... Runes of Power", which need
@@ -297,6 +304,10 @@ public static class Poe2QuestTriggers
         // Una leaves the Tree of Souls for good when the Hooded One is released, and only this flag ends her blocking there (Positioned
         // unblock_quest_flag). No client file sets it. Ours.
         if (flags.Contains("TreeOfSoulsMentorReleased")) follow = [.. follow, "UnaWalkUnblock"];
+        // Risu's talk in the caravan comes after the one at his cage. A save from before 2026-12-29 may have it without: his cage could not be
+        // finished any more. Ours.
+        if (Poe2QuestObjects.RisuFreedFirst && (flags.Contains("DefectorQuestGiveSeen") || flags.Contains("RisuRevealedTraitorsPassage")))
+            follow = [.. follow, Poe2QuestObjects.RisuFreed];
         // The busts of the High Templar's Estate, found or already on their plinths.
         int busts = Enumerable.Range(1, 4).Count(n => flags.Contains($"DominusBustHeldBefore{n}"));
         for (int n = 1; n <= busts; n++) follow = [.. follow, $"DominusBustsHeldOrPlacedTotal{n}"];

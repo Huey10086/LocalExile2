@@ -73,6 +73,11 @@ public sealed partial class InstanceSessionPoe2
     // A triggered skill's own: SkillStatBag knows only the gem's.
     private static int TriggeredImpales(AttackUse? use, int set) => use is not null && use.Gem.Is("Triggered") ? use.Value(set, "inflict_impale_X_times_on_hit") : 0;
 
+    // And its magnitude ("active_skill_impale_magnitude_+%_final"), where the skill it belongs to is another one: Cluster Trap's explosion.
+    private Func<string, int>? TriggeredMagnitude(AttackUse? use, int set, uint skillId, Func<string, int>? stat) =>
+        stat is null || use is null || !use.Gem.Is("Triggered") || GemOf(skillId)?.Gem.Effect.Id == use.Gem.Effect.Id ? stat
+            : id => id == "active_skill_impale_magnitude_+%_final" ? stat(id) + use.Value(set, id) : stat(id);
+
     /// <summary>A hit's Impales: <paramref name="physical"/> is its physical damage before mitigation, without what it extracted.</summary>
     internal IEnumerable<byte[]> ImpaleMonster(int i, double physical, int count, uint skillId, double now, bool spell = false, Func<string, int>? stats = null, bool weapon = false)
     {
@@ -80,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
         var stat = stats ?? ImpaleStats(skillId, now);
         double stored = physical * ImpalePercent / 100
             * Math.Max(0, 1 + (stat("impale_magnitude_+%") + (spell ? stat("spell_impale_magnitude_+%") : 0)
-                + (PinOf(i, now) is not null ? S(CombatStatsLocked(now), "pinned_enemies_have_impale_magnitude_on_self_+%") : 0)) / 100.0)   // the pinned one's by its text
+                + (PinOf(i, now) is not null ? S(CombatStatsLocked(now), "pinned_enemies_have_impale_magnitude_on_self_+%") : 0) + NecroticImpale(i, stat, now)) / 100.0)   // the pinned one's by its text
             * Math.Max(0, 1 + stat("active_skill_impale_magnitude_+%_final") / 100.0);
         if (stored <= 0) return [];
         double until = stat("impale_lasts_X_ms_instead") is > 0 and var ms ? now + ms / 1000.0 : double.PositiveInfinity;
@@ -160,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
                 {
                     double chaos = taken.Chaos * SpectralExplosionPercent / 100 * MonsterTakenMore(k, Poe2SkillKinds.Element.Chaos, now);
                     int before = _monsterLife[k];
-                    foreach (var m in WithChaosShare(chaos, chaos, () => DamageMonster(k, WholeHit(chaos), now, mitigated: true))) yield return m;
+                    foreach (var m in WithChaosShare(chaos, chaos, () => WithParts(DamagePoe2.Of(DamageType.Chaos, chaos), () => DamageMonster(k, WholeHit(chaos), now, mitigated: true)))) yield return m;
                     if (BagStat("your_impale_explosions_apply_paralysis") != 0) foreach (var m in GainNeurotoxin(k, before - _monsterLife[k], now)) yield return m;
                 }
         if (taken.Lightning > 0)
@@ -171,7 +176,7 @@ public sealed partial class InstanceSessionPoe2
                 if (MonsterAlive(k) && (k == i || InArea(k, at, ImpaleAreaRadius * CellsPerRadiusUnit, now)))
                 {
                     double lightning = burst * MonsterTakenMore(k, Poe2SkillKinds.Element.Lightning, now);
-                    foreach (var m in WithChaosShare(0, lightning, () => DamageMonster(k, WholeHit(lightning), now, mitigated: true))) yield return m;
+                    foreach (var m in WithChaosShare(0, lightning, () => WithParts(DamagePoe2.Of(DamageType.Lightning, lightning), () => DamageMonster(k, WholeHit(lightning), now, mitigated: true)))) yield return m;
                     if (StunBar) foreach (var m in BarColdLightning(k, 0, WholeHit(burst), 0, true, more * MarkedImmobilisation(k, now), skillId, now)) yield return m;
                 }
         }

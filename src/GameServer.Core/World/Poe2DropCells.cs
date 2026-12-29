@@ -5,7 +5,9 @@ namespace GameServer.Core.World;
 /// (poe2-items-crafting.md, "The cells of the drops"). The client draws an item, its loot filter's beam and the foot of its name's column
 /// at the item's own cell, and moves none of them for others on the same cell: ten items on one had ten beams in one line. Names that
 /// cover each other the client stacks; that is the game's own way (the user, from the official servers), and nothing here avoids it.
-/// <para>How the official server spreads the drops is not known: the small scatter and its distances are OUR CHOICE.</para>
+/// <para>On the official server the items of one source lie on ONE cell and its gold up to 4.5 cells round it (<see cref="Together"/>):
+/// recorded there on 28 Dec, 1.0.1, in 41 of 47 sources with two or more items. So the client's one beam under a column of names is the
+/// game's own look. The small scatter of <see cref="Find"/> is OUR CHOICE, from before that was recorded.</para>
 /// Nothing here draws from a random generator: what drops, and every later roll, stays as it is.
 /// </summary>
 public static class Poe2DropCells
@@ -16,6 +18,41 @@ public static class Poe2DropCells
 
     /// <summary>Drops lie more than so many cells apart, as long as there is room: a small scatter, ten of them within six cells (ours).</summary>
     public const int Apart = 2;
+
+    /// <summary>Env <c>Game_POE2_DROP_ONE_CELL</c>, on unless "0": the drops lie as recorded (<see cref="Together"/>), else scattered (<see cref="Find"/>).</summary>
+    public static bool OneCell { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_DROP_ONE_CELL") != "0";
+
+    /// <summary>The farthest gold lay from the items of its source (cells, recorded).</summary>
+    public const double GoldRadius = 4.5;
+
+    // How far 50 heaps of gold lay from the one cell of their source's items, the longer way first (recorded on the official server, 28 Dec, 1.0.1):
+    // none at one cell, 11 on the items' own. What rule makes them so is not known.
+    static readonly (int Long, int Short)[] GoldLies = [.. new (int Long, int Short, int Times)[]
+        { (0, 0, 11), (2, 0, 1), (2, 1, 12), (2, 2, 2), (3, 0, 2), (3, 1, 3), (3, 2, 7), (3, 3, 11), (4, 2, 1) }
+        .SelectMany(g => Enumerable.Repeat((g.Long, g.Short), g.Times))];
+
+    /// <summary>The cells as the official server's: every item on the place itself, whatever lies there, and gold as far from it as recorded, on an
+    /// open cell with a straight way to it, else on the place too (ours). Which heap lies where is ours: an order that looks like none.</summary>
+    public static IReadOnlyList<(int X, int Y)> Together((int X, int Y) place, IReadOnlyList<bool> gold,
+        Func<int, int, bool>? open = null, Func<(int X, int Y), (int X, int Y), bool>? clear = null)
+    {
+        return [.. gold.Select((g, i) => g ? Heap(i) : place)];
+
+        (int X, int Y) Heap(int i)
+        {
+            uint mixed = Mixed(place.X + 31 * i, place.Y + 17 * i), turn = Mixed(place.Y + 13 * i, place.X + 7 * i);
+            var (x, y) = GoldLies[(int)(mixed % (uint)GoldLies.Length)];
+            // The eight ways round the place; the first that is open.
+            for (uint k = 0; k < 8; k++)
+            {
+                uint t = turn + k;
+                var (a, b) = (t & 1) != 0 ? (y, x) : (x, y);
+                (int X, int Y) at = (place.X + ((t & 2) != 0 ? -a : a), place.Y + ((t & 4) != 0 ? -b : b));
+                if (at == place || open?.Invoke(at.X, at.Y) != false && clear?.Invoke(place, at) != false) return at;
+            }
+            return place;
+        }
+    }
 
     static readonly (int X, int Y)[] Around = [.. from y in Enumerable.Range(-Radius, 2 * Radius + 1)
                                                   from x in Enumerable.Range(-Radius, 2 * Radius + 1)

@@ -22,6 +22,9 @@ public sealed partial class InstanceSessionPoe2
     /// Game_POE2_PLAYER_CLIENT_REACH=0 goes back to the weapon range in world units plus <see cref="ReachSlack"/>).</summary>
     public bool PlayerClientReach { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_CLIENT_REACH") != "0";
 
+    /// <summary>Whether a skill that is neither an attack nor a spell takes its own time (<c>Game_POE2_OWN_USE_TIME=0</c>: the weapon's).</summary>
+    public static bool OwnUseTime { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_OWN_USE_TIME") != "0";
+
     /// <summary>The time of a player attack and the duration its clip parts ask for by the hand they name.</summary>
     internal sealed record AttackClock(double Seconds, Func<Poe2AttackTime.HandTag, double> ByHand);
 
@@ -49,6 +52,9 @@ public sealed partial class InstanceSessionPoe2
             double cast = ActionSeconds(effect, combat, null);
             return new(cast, _ => cast);
         }
+        // Nor is one that is neither an attack nor a spell timed by the hand (0x141d86980): Blood Rage.
+        if (OwnUseTime && GemOf(skillId)?.Gem.Effect is { CastMs: > 0 } other && !other.Is("Spell") && !other.Is("Attack") && CastSeconds(skillId, combat) is > 0 and var own)
+            return new(own, _ => own);
         combat ??= PlainAttackSpeed(skillId) is var plain && (plain != 0 || PlayerActionSpeed is not 1)
             ? new Poe2Gems.Combat(0, 0, []) { ActionTimeMultiplier = 100.0 / (100 + plain) / PlayerActionSpeed } : null;
         bool main = MainHandUsable, off = OffHandUsable(skillId);
@@ -64,10 +70,10 @@ public sealed partial class InstanceSessionPoe2
     // How long a crossbow skill loads, by the client's calculators: the crossbow's own reload time (main_hand_base_reload_time
     // 0x4bd3, its local attack and reload speed in it) over main_hand_reload_speed_+% (0x142711c53: the increases of attack and
     // reload speed together, times the "more" of attack speed, of the skill's active_skill_reload_speed_+%_final and of the
-    // supports 0x142711e30), rounded to nearest (0x142711b30). A weapon without a reload time: the load effect's CastTime (ours).
+    // supports 0x142711e30), rounded to nearest (0x142711b30). A weapon without a reload time (the first crossbow): the load effect's CastTime in its place (ours).
     private double ReloadSeconds(uint skillId, Poe2Gems.Gem gem, Poe2Gems.Shot shot)
     {
-        if (MainHand?.Weapon?.ReloadMs is not (> 0 and var own)) return Math.Max(1, shot.LoadMs) / 1000.0;
+        int own = MainHand?.Weapon?.ReloadMs is > 0 and var weapon ? weapon : Math.Max(1, shot.LoadMs);
         var m = LoadingModifiers(skillId);
         int increased = m.AttackSpeedIncrease + m.ReloadSpeedIncrease + PlayerStatBag().GetValueOrDefault("reload_speed_+%");
         int skill = gem.Effect.Sets is [var main, ..] ? main.Stats.GetValueOrDefault("active_skill_reload_speed_+%_final") : 0;
@@ -86,9 +92,9 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<(uint Key, int Value)> WeaponProjectileStats()
     {
         // By the bow worn, not by the records: they are being made for it here.
-        if (WeaponAttackGem is not { } own || !own.Effect.Is("Bow") || MainHand?.Attack is not { } attack) return [];
+        if (WeaponAttackGem is not { } own || !own.Effect.Is("Bow") || MainHand?.Attack is null) return [];
         var modifiers = SupportsPoe2.Modifiers(own, [], SkillPlayerStats());
-        var stats = Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(own, own.Levels.First(l => l.EffectsPerLevelRow == attack.EffectsPerLevelRow).GemLevel),
+        var stats = Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(own, Poe2StartingSkills.PlainLevel(own, _level).GemLevel),
             own.Effect.Sets is [var set, ..] ? set.Flags : null, own.Effect.Types, modifiers.AdditionalProjectiles,
             Poe2ProjectileCount.ExtraChance(SkillPlayerStats(), bow: true));
         return stats.Count == 0 ? [] : [.. stats, .. InstanceGemsPoe2.ProjectileSpeedStats(modifiers), .. InstanceGemsPoe2.RolledStats(modifiers)];
@@ -138,7 +144,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>1.0 stat keys main_hand_accuracy_rating and virtual_accuracy_rating_+%_final_at_max_distance_scaled.</summary>
     public const uint MainHandAccuracyStat = 0x11b;
-    public static uint AccuracyFalloffStat => Poe2Build.Stat(0x3d4e);
+    public static uint AccuracyFalloffStat => 0x3d4fu;
 
     /// <summary>Whether the attacks' records carry the player's accuracy: on unless <c>Game_POE2_RECORD_ACCURACY=0</c>. The
     /// client rolls each attack projectile's hit itself (0x142315ac0) with the accuracy of the skill's record
@@ -151,7 +157,7 @@ public sealed partial class InstanceSessionPoe2
     // The hand's accuracy in the hand's own stats, so every gem's attack takes it with them (InstanceGemsPoe2.HandOf).
     internal GrantedSkillPoe2 WithAccuracy(GrantedSkillPoe2 skill)
     {
-        if (!AccuracyInRecord || !Poe2Build.Is100) return skill;
+        if (!AccuracyInRecord) return skill;
         // The time of the cached stats, which stay as they are: a record's writing must not decide when they are renewed.
         double at = double.IsFinite(_combatStatsAt) ? _combatStatsAt : 0;
         var kept = BorrowStats();
@@ -270,7 +276,7 @@ public sealed partial class InstanceSessionPoe2
     // Whether the client begins the strike of a standing player with its stepping animation (its slot +0xd0, 0x141c20aa0 on 27643583): the
     // distance less the target's size is more than the maximum less the step (+0x280, 0x1415e9610).
     private bool StepsWhileStanding(uint skillId, AttackPoe2 weapon, Poe2Gems.Combat? combat, double distance, int? monster) =>
-        Poe2Build.Is101 && !weapon.Projectile && PlayerMeleeStep(skillId, combat) is > 0 and var step
+        !weapon.Projectile && PlayerMeleeStep(skillId, combat) is > 0 and var step
         && distance - (monster is int i ? MonsterBody(i).TargetingSize : 0) > ActionMaximum(skillId, weapon, combat) - step;
 
     // The gem's melee_conditional_step_distance (its main stat set's constant, else the level's), 0 without. The hands' own attacks' is what

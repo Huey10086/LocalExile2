@@ -13,6 +13,14 @@ public sealed class Poe2Bosses
 {
     public const string DefaultPath = "data/poe2/bosses.json";
 
+    /// <summary>Whether Lachlann has his recorded level (env <c>Game_POE2_LACHLANN_LEVEL</c>, on unless "0": his area's).</summary>
+    public static bool LachlannLevel { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_LACHLANN_LEVEL") != "0";
+
+    /// <summary>The level of a monster in an area of a level: the area's, but Lachlann is 9 in his area of 7, with a life of 2813; his wife's ghost, the surge and
+    /// the children are 7 there. Recorded once on the official server, 28 Dec, 1.0.1; no table read so far names it (36 other uniques of 11 areas have their area's).</summary>
+    public static byte RecordedLevel(string variety, byte area) =>
+        LachlannLevel && area == 7 && string.Equals(variety, Act1BossScripts.Lachlann, StringComparison.OrdinalIgnoreCase) ? (byte)9 : area;
+
     /// <summary>Whether the boss framework runs (env <c>Game_POE2_BOSSES=1</c>; off by default: nothing about bosses is
     /// placed or sent, and the generic monster AI runs as before).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSSES") == "1";
@@ -422,14 +430,27 @@ public sealed class Poe2Bosses
     /// (27 Dec 2026, six charges of the Bloated Miller): 57.3 cells a second = 16 x (1.16 + 2.42), enraged 51.3 = 16 x (1.16 x 2.2 + 0.65), 2.2 being his
     /// second stance. The increase counts before the stance's share, which is final; the enraged charge is only ever run in that stance.</summary>
     public static int ChargeMove(Skill skill) => !ChargeMoves || skill.Active != "table_charge" ? 0
-        : (int)Math.Round(skill.Stat(Protocol.Instance.BossBodyMovesPoe2.BaseMovementPercent) * 100 * (skill.Id == "TCSwollenMillerChargeEnraged" ? 2.2 : 1));
+        : (int)Math.Round(skill.Stat(Protocol.Instance.BossBodyMovesPoe2.BaseMovementPercent) * 100 * (skill.Id == EnragedCharge ? SecondStance : 1));
+
+    /// <summary>Whether the enraged charge's record carries the whole of his movement speed, the second stance's with it (env <c>Game_POE2_CHARGE_STANCE_TOLD</c>,
+    /// on unless "0").</summary>
+    public static bool ChargeStanceTold { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHARGE_STANCE_TOLD") != "0";
+
+    /// <summary>The movement_velocity_+permyriad a table_charge's record is sent with. The client runs the charge by the skill's value in place of the body's, not
+    /// by both: with 3520 beside the body's 12000 it ran 31.7 cells a second = 16 x (1 + 0.352 + 0.65) (our client, 29 Dec 2026), where the official one ran 48.3 to 51.3
+    /// (four enraged charges). So the enraged charge is told 1.16 x 2.2 - 1.</summary>
+    public static int ToldChargeMove(Skill skill) => ChargeMove(skill) is var more && more != 0 && ChargeStanceTold && skill.Id == EnragedCharge
+        ? more + (int)Math.Round((SecondStance - 1) * 10000) : more;
+
+    const string EnragedCharge = "TCSwollenMillerChargeEnraged";
+    const double SecondStance = 2.2;
 
     // A ShieldCharge's own stats only with Game_POE2_SHIELD_CHARGE=1: with them the client's run goes on to the player's cell and
     // up to 58 cells past it, without them it stops before him (measured on build 27491293, Agents/docs/poe2-act1-bosses.md).
     static IReadOnlyList<(uint Key, int Value)> SentStats(Skill skill)
     {
         var stats = skill.RecordStats();
-        if (ChargeMove(skill) is var more and not 0 && Poe2SkillStatKeys.ByName.TryGetValue(Protocol.Instance.BossBodyMovesPoe2.MovementPermyriad, out uint moves)
+        if (ToldChargeMove(skill) is var more and not 0 && Poe2SkillStatKeys.ByName.TryGetValue(Protocol.Instance.BossBodyMovesPoe2.MovementPermyriad, out uint moves)
             && stats.All(s => s.Key != moves)) stats = [.. stats.Append((Key: moves, Value: more)).OrderBy(s => s.Key)];
         if (Protocol.Instance.BossBodyMovesPoe2.ShieldChargeStarts
             || Protocol.Instance.BossBodyMovesPoe2.KindOf(skill.Active) != Protocol.Instance.BossBodyMoveKind.ShieldCharge) return stats;

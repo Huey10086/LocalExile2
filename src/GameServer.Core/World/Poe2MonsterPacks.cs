@@ -30,9 +30,38 @@ public static class Poe2MonsterPacks
     /// <summary>Walkable cells per pack, and the bounds of the count (ours; Clearfell gets about 20).</summary>
     public const int CellsPerPack = 12000, MinimumPacks = 4, MaximumPacks = 40;
 
+    /// <summary>
+    /// Whether the packs keep out of the rooms whose file says so (env <c>Game_POE2_QUIET_ROOMS</c>, on unless "0"): the .arm header's random monster
+    /// flag, 0 in entrances, bosses' arenas and the like. Recorded on the official server, 27 and 28 Dec, 1.0.1: of 2412 monsters in packs of 20 levels
+    /// of Act 1 29 stood in such rooms, where their share of the ground would have had 299. A graph node's "killzone=N" is not such a rule: packs stood
+    /// 8 to 50 cells from rooms whose N tiles would be 92 or 138.
+    /// </summary>
+    public static bool QuietRooms { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_QUIET_ROOMS") != "0";
+
+    /// <summary>
+    /// The number of monsters in an area's packs, by its row's <paramref name="number"/>. The Riverbank (G1_1) has 27, not 60: seen once, in 18 packs,
+    /// 28 Dec, 1.0.1, and exact, as the server numbers a pack's members one after another. Why is not known: 13 other levels had 0.85 to 1.11 of theirs,
+    /// and the rooms its packs keep out of are less than a quarter of its ground.
+    /// </summary>
+    public static int MonstersOf(string? area, int number) => RiverbankPacks && area == "G1_1" && number > 0 ? Math.Min(27, number) : number;
+
+    /// <summary>Env <c>Game_POE2_RIVERBANK_PACKS</c>, on unless "0": <see cref="MonstersOf"/>.</summary>
+    public static bool RiverbankPacks { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RIVERBANK_PACKS") != "0";
+
     /// <summary>How far a pack starts from the arrival and the exits, from another pack, and how far its members
     /// stand from its centre (cells).</summary>
     public const int ClearOfArrival = 60, ClearOfPacks = 35, PackRadius = 6;
+
+    /// <summary>Whether the packs lie as the official server's do (env <c>Game_POE2_PACK_SPREAD</c>, on unless "0": within <see cref="PackRadius"/>
+    /// cells to each side, <see cref="ClearOfPacks"/> from each other).</summary>
+    public static bool Spread { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PACK_SPREAD") != "0";
+
+    /// <summary>Each member's distance from the middle of its pack is even between 0 and <see cref="SpreadRadius"/> cells, in any direction, with
+    /// <see cref="MembersApart"/> cells or more between any two. Fitted to 398 whole packs of two to ten recorded on the official server (28 and
+    /// 27 Dec, 1.0.1, area levels 2 to 13): 2,619 distances between two members differ from it by 0.04 at most (Kolmogorov-Smirnov; the
+    /// next best, evenly over a disc of 21 cells, 0.07), and the least of them is 6.0. The middles of 607 packs were 16 cells apart or more in
+    /// 99 of 100. No table of the client has the numbers; packs with a PackFormation were not among those.</summary>
+    public const int SpreadRadius = 26, MembersApart = 6, SpreadClearOfPacks = 16;
 
     /// <summary>Whether an area has as many monsters as its row says (<see cref="Poe2MonsterRarity.AreaRules.Monsters"/>; env
     /// <c>Game_POE2_PACK_NUMBER</c>, on unless "0": by its size alone).</summary>
@@ -146,18 +175,28 @@ public static class Poe2MonsterPacks
         for (int tries = 0; (monsters > 0 ? there < monsters : centres.Count < count) && tries < count * 400; tries++)
         {
             var c = (X: random.Next(width), Y: random.Next(height));
-            if (!Open(walkable, c, 3) || clear.Any(p => Near(p, c, ClearOfArrival)) || centres.Any(p => Near(p, c, ClearOfPacks))
+            if (!Open(walkable, c, 3) || clear.Any(p => Near(p, c, ClearOfArrival)) || centres.Any(p => Near(p, c, Spread ? SpreadClearOfPacks : ClearOfPacks))
                 || keepOut?.Invoke(c.X, c.Y) == true)
                 continue;
             centres.Add(c);
             var pack = PickRow(packs, random);
             rows?.Add(pack);
             var members = Everyone(pack, random, out int own);
-            int drawn = Drawn(pack, own, Salt(c));
+            int drawn = Drawn(pack, own, Salt(c)), before = placed.Count;
             for (int m = 0, spots = 0; m < members.Count && spots < members.Count * 30; spots++)
             {
-                int radius = PackRadius + (sizeOf is null ? 0 : spots / 10), size = sizeOf?.Invoke(members[m]) ?? 0;
-                var at = (X: c.X + random.Next(-radius, radius + 1), Y: c.Y + random.Next(-radius, radius + 1));
+                int radius = (Spread ? SpreadRadius : PackRadius) + (sizeOf is null ? 0 : spots / 10), size = sizeOf?.Invoke(members[m]) ?? 0;
+                (int X, int Y) at;
+                if (Spread)
+                {
+                    double far = random.NextDouble() * radius, angle = random.NextDouble() * Math.Tau;
+                    at = (c.X + (int)Math.Round(Math.Cos(angle) * far), c.Y + (int)Math.Round(Math.Sin(angle) * far));
+                    // The centre keeps its distance from the arrival and from closed ground for a pack of PackRadius: a farther member does itself.
+                    if (clear.Any(p => Near(p, at, ClearOfArrival - PackRadius)) || keepOut?.Invoke(at.X, at.Y) == true) continue;
+                    // On narrow ground, where no such place is found, only the bodies count.
+                    if (spots < members.Count * 20 && placed.Skip(before).Any(o => Near((o.X, o.Y), at, MembersApart))) continue;
+                }
+                else at = (c.X + random.Next(-radius, radius + 1), c.Y + random.Next(-radius, radius + 1));
                 if (!Open(walkable, at, 1) || placed.Any(o => o.X == at.X && o.Y == at.Y
                     || sizeOf is not null && Poe2Bodies.Blocks(at, size, new(o.X, o.Y, sizeOf(o.Type))))) continue;
                 placed.Add(new(members[m], null, null, at.X, at.Y, (float)(random.NextDouble() * Math.Tau)));

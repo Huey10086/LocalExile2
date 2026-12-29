@@ -38,14 +38,15 @@ public sealed partial class InstanceSessionPoe2
         int speed = !leaps ? attack.Value(0, "wyvern_devour_near_target_attack_speed_+%_final")
             : far >= DevourFarFrom ? attack.Value(0, "wyvern_devour_far_target_attack_speed_+%_final") : 0;
         // The near or far speed divides the way's time too (0x141ec0b80), not the times that come after the speed (0x141d863a0); 1.0's added attack time is in the base (AttacksPoe2.WithAddedTime).
-        double after = (FormChangeMs(use.SkillId) + (Poe2Build.Is100 ? 0 : attack.Combat?.AddedAttackMs ?? 0)) / 1000.0;
+        double after = FormChangeMs(use.SkillId) / 1000.0;
         double seconds = (PlayerAttackClock(use.SkillId, weapon, attack.Combat).Seconds - after
             + WayTime(attack, Distance(from, DevourStop(from, target, far)), Math.Round(DevourRange))) / (1 + speed / 100.0) + after;
         CancelAttack(now);
         if (enemy is int provoked) Provoke(provoked);
         var action = BeginCast(use.SkillId, seconds, now);
         Schedule(action.Start + seconds * ContactPoint, t => Devour(attack, enemy, corpse, target, leaps ? landing : null, t), cancellable: true);
-        return [StartPlayerAction(from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags, use.TargetId ?? (enemy is int k ? MonsterId(k) : corpse!.Id)), .. spent, .. GainTailwind(use.SkillId, now)];
+        // What is eaten, not what was clicked: the client's action does not start on a healthy enemy beside the corpse (1.0.1: 0x141ed0100).
+        return [StartPlayerAction(from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags, enemy is int k ? MonsterId(k) : corpse!.Id), .. spent, .. GainTailwind(use.SkillId, now)];
     }
 
     // Where the client's action ends, a leap or not: 70 units before the target, so behind her when it is nearer (0x141ebf810).

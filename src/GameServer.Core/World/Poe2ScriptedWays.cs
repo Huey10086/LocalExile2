@@ -35,7 +35,7 @@ public static class Poe2ScriptedWays
     /// 50 to 300 cells off. On the boss's death the client deletes the sector (BossBase.ot, arena_sector_destruction).</summary>
     public static readonly IReadOnlyDictionary<(string Area, string Way), string> HiddenInArena = new Dictionary<(string, string), string>
     {
-        [("G1_13_2", "G1_14")] = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner",       // 1_13 exit_manor_*.arm (three)
+        [("G1_13_2", "G1_14")] = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner",       // 1_13 exit_manor_*.arm (three); open from Leitis' release on (Captive)
         [("G2_3", "OpenTheDesertGatesKilledBoss")] = "Metadata/Monsters/PerennialKingHumanBoss",         // 2_3 boss_endcap.arm, into the canyon
         [("G3_5", "G3_6_1")] = "Metadata/Monsters/ChimeraWetlandsBoss/ChimeraWetlandsBoss",              // 3_5 exit_01.arm
         [("G3_12", LiftFlag)] = "Metadata/Monsters/VaalSunWorshipper/VaalSunWorshipperBoss",             // 3_12 boss_01 to 04.arm, the lift
@@ -44,7 +44,7 @@ public static class Poe2ScriptedWays
 
     /// <summary>The boss in whose arena the client hides this way on, or null.</summary>
     public static string? ArenaBoss(string area, AreaTransitionObjectPoe2 exit) =>
-        (exit.OpenFlag ?? exit.OpenedBy ?? Poe2Areas.ByHash(exit.DestinationHash16)?.Id) is { } way ? HiddenInArena.GetValueOrDefault((area, way)) : null;
+        (exit.OpenFlag is { } flag && flag != Captive.Flag ? flag : exit.OpenedBy ?? Poe2Areas.ByHash(exit.DestinationHash16)?.Id) is { } way ? HiddenInArena.GetValueOrDefault((area, way)) : null;
 
     /// <summary>What opens a way: a quest flag, or (<paramref name="By"/>) this object's use or this monster variety's death
     /// in the same instance.</summary>
@@ -95,6 +95,17 @@ public static class Poe2ScriptedWays
     static bool BehindTheSeaGate(string area, Poe2Areas.PlacedObject o) =>
         area == "G5_15" && o.Way == "entrance2disabled" && o.Type == Misc + "AreaTransition_Animate";
 
+    /// <summary>On unless <c>Game_POE2_CAPTIVES_WAY=0</c>: the way on from Ogham Village is open from the start then, as before.</summary>
+    public static bool CaptivesWay { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CAPTIVES_WAY") != "0";
+
+    /// <summary>The way on from Ogham Village, behind the Executioner ("entrance2disabled"; the area's way in is of the same type).</summary>
+    static readonly Opener Captive = new("ExecutionerFemaleNPCFreed", null,
+        "recorded on the official server, 28 Dec, 1.0.1, once: created in the frame Leitis was released (6588.071), 30 s after his death; before that it was not sent "
+        + "to a character who stood 41 cells from it for 7 s");
+
+    static bool BehindTheExecutioner(string area, Poe2Areas.PlacedObject o) =>
+        CaptivesWay && area == "G1_13_2" && o.Way == "entrance2disabled" && o.Type == Misc + "AreaTransition_Animate";
+
     /// <summary>The opening in the watchtower of Plunder's Point, down to the Deserted Post. The wall before it (ExpeditionPlundersPointDoor:
     /// TriggerableBlockage start_blocked, state expedition_detonated) goes with the expedition's detonation.</summary>
     static readonly Opener Watchtower = new("Act4TreasureDestinationExpeditionEncounterDetonated", null,
@@ -120,6 +131,17 @@ public static class Poe2ScriptedWays
 
     static bool UnderTheTomb(string area, Poe2Areas.PlacedObject o) =>
         area == "G1_8" && o.Way == "teleport1disabled" && o.Type == Misc + "AreaTransition_Animate";
+
+    /// <summary>The portals behind Draven and Asinia: their .ot's show_flag. Recorded on the official server, 28 Dec, 1.0.1: the flag and the
+    /// opening 3.16 s after his death and 3.50 s after hers (once each).</summary>
+    public static readonly IReadOnlyDictionary<string, (string Killed, string Flag, double Seconds)> Portals = new Dictionary<string, (string, string, double)>
+    {
+        ["G1_8"] = ("BitterGuyHusbandDefeated", "BitterGuyWifeDestroyedOpenPortal", 3.16),
+        ["G1_9"] = ("BitterGuyWifeDefeated", "BitterGuyChildrenDestroyedPortalOpen", 3.50),
+    };
+
+    static bool IsPortal(string area, Poe2Areas.PlacedObject o) => AreaTransitionObjectPoe2.PortalExits && Portals.ContainsKey(area)
+        && (string.Equals(o.Type, AreaTransitionObjectPoe2.MausoleumPortal, StringComparison.OrdinalIgnoreCase) || string.Equals(o.Type, AreaTransitionObjectPoe2.TombPortal, StringComparison.OrdinalIgnoreCase));
 
     const string LeaveDream = "its name (the boss' exit) and its place in the arena; QuestStates \"Open the Cocoon\" needs the boss' kill flag, and the cocoon stands behind it";
 
@@ -171,6 +193,7 @@ public static class Poe2ScriptedWays
         exit is { OpenFlag: null, OpenedBy: null } ? null
         : area == "G3_12" && exit.OpenFlag == Lift.Flag ? Lift
         : area == "G5_15" && exit.OpenFlag == SeaGate.Flag ? SeaGate
+        : area == "G1_13_2" && exit.OpenFlag == Captive.Flag ? Captive
         : area == "G4_13" && exit.OpenFlag == Watchtower.Flag ? Watchtower
         : area == "G2_3" && exit.OpenFlag == Canyon.Flag ? Canyon
         : area == "G1_8" && exit.OpenedBy == SecretTomb.By ? SecretTomb
@@ -181,7 +204,9 @@ public static class Poe2ScriptedWays
         IReadOnlyDictionary<int, (int X, int Y)>? telepads = null) =>
         InKetzulisArena(area, o)
             ? o.Model?.EndsWith("/generic_cylinder_vert.ao", StringComparison.OrdinalIgnoreCase) == true ? o with { OpenFlag = Lift.Flag } : o with { Scripted = true }
+        : IsPortal(area, o) ? o with { Scripted = false, OpenFlag = Portals[area].Flag, Way = o.Way?.Replace("disabled", "", StringComparison.Ordinal) }
         : BehindTheSeaGate(area, o) ? o with { OpenFlag = SeaGate.Flag }
+        : BehindTheExecutioner(area, o) ? o with { OpenFlag = Captive.Flag }
         : BehindTheWatchtowersWall(area, o) ? o with { OpenFlag = Watchtower.Flag }
         : o is { Way: not null } && (IntoTheCanyon(area, o) ? Canyon : UnderTheTomb(area, o) ? SecretTomb : Of(area, o.Type)) is { Telepad: { } pad } door
             ? telepads is not null && telepads.TryGetValue(pad, out var inside) ? o with { OpenFlag = door.Flag, OpenedBy = door.By, Target = inside } : o

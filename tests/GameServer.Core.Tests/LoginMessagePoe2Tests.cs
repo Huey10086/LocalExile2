@@ -30,13 +30,13 @@ public class LoginMessagePoe2Tests
         var (dir, msg) = Samples[index];
         byte[] wire = LoginMessage.Encode(msg);
 
-        Assert.True(LoginCodec.TryDecode(dir, wire, out var decoded, out int consumed, LoginDialect.Poe2));
+        Assert.True(LoginCodec.TryDecode(dir, wire, out var decoded, out int consumed));
         Assert.Equal(wire.Length, consumed);
         Assert.Equal(msg.GetType(), decoded!.GetType());
         Assert.Equal(wire, LoginMessage.Encode(decoded));
 
         for (int n = 0; n < wire.Length; n++)
-            Assert.False(LoginCodec.TryDecode(dir, wire.AsSpan(0, n), out _, out _, LoginDialect.Poe2), $"decoded from {n} of {wire.Length} bytes");
+            Assert.False(LoginCodec.TryDecode(dir, wire.AsSpan(0, n), out _, out _), $"decoded from {n} of {wire.Length} bytes");
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class LoginMessagePoe2Tests
         // Same sizes as the live capture of 2026-11-03 (229 bytes, 159-byte token), synthetic contents.
         byte[] wire = [0x00, 0x05, 0x00, 0x9f, 0x40, .. B(32, 0xbb), .. B(32, 0xaa), 0x00, .. B(159, 7)];
 
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, wire, out var m, out int consumed, LoginDialect.Poe2));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, wire, out var m, out int consumed));
         var login = Assert.IsType<TokenLoginPoe2>(m);
         Assert.Equal(229, consumed);
         Assert.Equal(0x40, login.Realm);
@@ -59,16 +59,16 @@ public class LoginMessagePoe2Tests
     [Fact]
     public void Login_result_starts_with_a_u32_before_the_result()
     {
-        // Reader 0x14214dbe0: u32 +0x10, u16 +0x14 (the result the dispatch checks), wstr, bytes[32], u8, u8, blob.
+        // Reader 0x14214dbe0: u32 +0x10, u16 +0x14 (the result the dispatch checks), wstr, bytes[32], u8, u8, blob, and u8 since 1.0.
         byte[] wire = LoginMessage.Encode(new LoginResultPoe2(7, 0, "a", B(32, 0xdd), 0x20, 1, [1, 2]));
-        Assert.Equal("0004" + "00000007" + "0000" + "000161" + new string('D', 64) + "20" + "01" + "00020102", Convert.ToHexString(wire));
+        Assert.Equal("0004" + "00000007" + "0000" + "000161" + new string('D', 64) + "20" + "01" + "00020102" + "00", Convert.ToHexString(wire));
     }
 
     [Fact]
     public void Character_list_request_carries_a_u32()
     {
-        // Captured 2026-11-03 right after 0x04 (U32_10 = 0) and an empty 0x1b: 0018 00000000.
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("001800000000"), out var m, out int n, LoginDialect.Poe2));
+        // Captured 2026-11-03 right after 0x04 (U32_10 = 0) and an empty 0x1b, the id is the client's now.
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("001A00000000"), out var m, out int n));
         Assert.Equal(new U32Message(0x18, 0), m);
         Assert.Equal(6, n);
     }
@@ -81,8 +81,8 @@ public class LoginMessagePoe2Tests
         var entry = new CharacterEntryPoe2("a", "b", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
         byte[] wire = LoginMessage.Encode(new CharacterListPoe2(0x77, [entry], 0, 3, 0x74, 0x76, [0xee], [new(0x10, -5)], 0x68, 0x6c));
 
-        string expectedEntry = "000161" + "000162" + "01" + "02" + "03" + "00000004" + "05" + "0006" + "0007" + "0008" + "0009" + "0A" + "0B";
-        Assert.Equal("0015" + "00000077" + "01" + expectedEntry + "00" + "03" + "0074" + "0076" + "0001EE" + "01" + "0010" + "7B"
+        string expectedEntry = "000161" + "000162" + "01" + "02" + "00" + "03" + "00000004" + "05" + "0006" + "0007" + "0008" + "0009" + "0A" + "0B";
+        Assert.Equal("0017" + "00000077" + "01" + expectedEntry + "00" + "03" + "0074" + "0076" + "0001EE" + "01" + "0010" + "7B"
             + "00000068" + "0000006C", Convert.ToHexString(wire));
     }
 
@@ -90,7 +90,7 @@ public class LoginMessagePoe2Tests
     public void Play_sends_a_flag_byte_and_a_compact_list_of_u32_pairs()
     {
         // Captured 2026-11-03 after Play on the one-character list: flag byte 0, one pair (0, 0).
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("000E00010000000000000000"), out var m, out int n, LoginDialect.Poe2));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("001000010000000000000000"), out var m, out int n));
         var play = Assert.IsType<PlayPoe2>(m);
         Assert.Equal(12, n);
         Assert.Equal(0, play.Flags);
@@ -124,30 +124,30 @@ public class LoginMessagePoe2Tests
     [Fact]
     public void Character_detail_request_sends_the_record_id_then_the_character_index()
     {
-        // Captured 2026-11-03 right after 0x15: 0010 00000000 00. Writer 0x1420e4b70: u32 +0x10, then u8 +0x14.
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("00100000000000"), out var m, out int n, LoginDialect.Poe2));
+        // Captured 2026-11-03 right after 0x15. Writer 0x1420e4b70: u32 +0x10, then u8 +0x14; one u8 more since 1.0.
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, Convert.FromHexString("0012000000000000"), out var m, out int n));
         Assert.Equal(new CharacterDetailRequestPoe2(0, 0), m);
-        Assert.Equal(7, n);
-        Assert.Equal("0010" + "00000007" + "02", Convert.ToHexString(LoginMessage.Encode(new CharacterDetailRequestPoe2(7, 2))));
+        Assert.Equal(8, n);
+        Assert.Equal("0012" + "00000007" + "02" + "00", Convert.ToHexString(LoginMessage.Encode(new CharacterDetailRequestPoe2(7, 2))));
     }
 
     [Fact]
     public void Message_0x16_is_a_u32_and_two_u16s()
     {
         // Reader 0x14214de80: u32 +0x10, u16 +0x14, u16 +0x16.
-        Assert.Equal("0016" + "00000007" + "1234" + "5678", Convert.ToHexString(LoginMessage.Encode(new U32U16U16(0x16, 7, 0x1234, 0x5678))));
+        Assert.Equal("0018" + "00000007" + "1234" + "5678", Convert.ToHexString(LoginMessage.Encode(new U32U16U16(0x16, 7, 0x1234, 0x5678))));
     }
 
     [Fact]
     public void Instance_info_has_a_length_prefixed_field_between_the_area_and_the_ticket()
     {
-        // 0.5.5f (PORTING-POE2.md, wave 35): str host, u16 port, u32, u16 area hash, u16 length + bytes, u32 ticket,
-        // bytes[64], bytes[8], u8. The length-prefixed field was introduced in 0.5.5f.
+        // PORTING-POE2.md, wave 35: str host, u16 port, u32, u16 area hash, u16 length + bytes, u32 ticket,
+        // bytes[64], bytes[8], u8.
         byte[] wire = LoginMessage.Encode(new InstanceInfoPoe2("h", 6112, 1, 0xabcd, [], 2, B(64, 0x11), B(8, 0x22), 3));
 
-        Assert.Equal("0014" + "0001" + "68" + "17E0" + "00000001" + "ABCD" + "0000" + "00000002" +
+        Assert.Equal("0016" + "0001" + "68" + "17E0" + "00000001" + "ABCD" + "0000" + "00000002" +
             Convert.ToHexString(B(64, 0x11)) + Convert.ToHexString(B(8, 0x22)) + "03", Convert.ToHexString(wire));
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, wire, out var m, out _, LoginDialect.Poe2));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, wire, out var m, out _));
         var info = Assert.IsType<InstanceInfoPoe2>(m);
         Assert.Equal(0xabcd, info.AreaHash);
         Assert.Equal(2u, info.U32_38);
@@ -160,7 +160,7 @@ public class LoginMessagePoe2Tests
         byte[] first = LoginMessage.Encode(assignment);
         byte[] wire = [.. first, 0, 1];
 
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, wire, out var m, out int consumed, LoginDialect.Poe2));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, wire, out var m, out int consumed));
         var info = Assert.IsType<InstanceInfoPoe2>(m);
         Assert.Equal(assignment.Blob, info.Blob);
         Assert.Equal(assignment.U32_38, info.U32_38);
@@ -173,14 +173,14 @@ public class LoginMessagePoe2Tests
     public void Character_requests_and_replies_are_directional(LoginDirection direction, ushort id)
     {
         var other = direction == LoginDirection.ClientToServer ? LoginDirection.ServerToClient : LoginDirection.ClientToServer;
-        Assert.True(LoginCodec.IsKnown(direction, id, LoginDialect.Poe2));
-        Assert.False(LoginCodec.IsKnown(other, id, LoginDialect.Poe2));
+        Assert.True(LoginCodec.IsKnown(direction, id));
+        Assert.False(LoginCodec.IsKnown(other, id));
     }
 
     [Fact]
     public void Stream_decodes_a_poe2_token_login_then_the_keepalive()
     {
-        var s = new LoginMessageStream(LoginDirection.ClientToServer, LoginDialect.Poe2);
+        var s = new LoginMessageStream(LoginDirection.ClientToServer);
         byte[] wire = [.. LoginMessage.Encode(Samples[0].Msg), 0x00, 0x01];
 
         var got = s.Push(wire);

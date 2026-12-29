@@ -10,9 +10,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>base_get_sprinting_benefits and base_move_speed_+%_from_agility (Stats rows 28367 and 28369, from one).</summary>
-    public static uint SprintBenefitsStat => Poe2Build.Stat(28368);
-    public static uint MoveSpeedFromAgilityStat => Poe2Build.Stat(28370);
+    /// <summary>base_get_sprinting_benefits and base_move_speed_+%_from_agility (Stats rows 28371 and 28373, + 1).</summary>
+    public static uint SprintBenefitsStat => 28372u;
+    public static uint MoveSpeedFromAgilityStat => 28374u;
     private const string AgilityBuff = "agility", AgilityStat = "grant_agility_for_X_units_travelled_on_landing";
 
     private double _agilityLeft;   // cells still to move

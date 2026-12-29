@@ -12,12 +12,13 @@ namespace GameServer.Core.World;
 /// <param name="Pulses">What it gives the rare's allies (MonsterImmuneAura1 / 2), or null.</param>
 /// <param name="Clones">What comes when the rare is hit (MonsterLightningMirage1 / 2), or null.</param>
 /// <param name="Ring">The ring round the rare that drains the player (MonsterManaSiphonAura1), or null.</param>
+/// <param name="Orbs">What it does for the monster out of an essence (<see cref="OfEssences"/>), or null.</param>
 /// <param name="Bursts">The skill it explodes corpses with (MonsterCorpseExploder1), or null.</param>
 public sealed record Poe2ModHelper(string Mod, Poe2Monster Monster, Poe2ModHelper.FireSet? Fires, MonsterMove? Bursts = null, Poe2ModHelper.PulsePart? Pulses = null,
-    Poe2ModHelper.ClonePart? Clones = null, Poe2ModHelper.RingPart? Ring = null)
+    Poe2ModHelper.ClonePart? Clones = null, Poe2ModHelper.RingPart? Ring = null, Poe2ModHelper.OrbPart? Orbs = null)
 {
     /// <summary>From one use to the next.</summary>
-    public double CooldownSeconds => Fires?.CooldownSeconds ?? Bursts?.CooldownSeconds ?? Pulses?.CooldownSeconds ?? Clones?.CooldownSeconds ?? RingPart.StepSeconds;
+    public double CooldownSeconds => Fires?.CooldownSeconds ?? Bursts?.CooldownSeconds ?? Pulses?.CooldownSeconds ?? Clones?.CooldownSeconds ?? (Orbs is null ? RingPart.StepSeconds : OrbPart.FirstSeconds);
 
     /// <summary>A GeometryTrigger skill and what comes at each of its points: a <paramref name="Strike"/>, or a <paramref name="Plant"/>.</summary>
     public sealed record FireSet(uint TriggerId, GeometryTriggerData Trigger, string TriggerKey, int CastMs, double CooldownSeconds,
@@ -140,6 +141,41 @@ public sealed record Poe2ModHelper(string Mod, Poe2Monster Monster, Poe2ModHelpe
         ["Metadata/Monsters/MonsterMods/VolatilePlantsVolatile"] = ["Emerge"],
         ["Metadata/Monsters/MonsterMods/VolatilePlantsVolatile2"] = ["Emerge"],
     };
+
+    /// <summary>
+    /// The cold essence's helper (MonsterEssenceModCold1). Recorded once on the official server (28 Dec 2026, 1.0.1; a Lesser Essence of Ice): it comes with the
+    /// crystal's breaking on the rare's cell and is set there anew in every frame; after <see cref="FirstSeconds"/> its trigger (0x1f9, at its own cell), a frame later and half a
+    /// second after that an orb each (GeometryTrigger row 609: two waves in a second, 40 to 45 cells round it, any way; recorded 44 and 41), and from the first orb
+    /// <see cref="NovaAfter"/> after it came thirty shots (GeometryProjectiles 1057: 29 more, 12 degrees apart), told with the rare's cell as their aim. The rare died before the second's. Each orb
+    /// went on after that: its clips and state at the times below, and gone at <see cref="Stays"/>.
+    /// <para>Ours: that it does this again after as long a wait (the recording ended 1.3 s after the first), and that the ring hits once.</para>
+    /// </summary>
+    public sealed record OrbPart(uint NovaId, string Nova, uint SpawnId, SpawnedObjectType Orb, uint TriggerId, GeometryTriggerData Trigger, (int Min, int Max) Damage)
+    {
+        public const double FirstSeconds = 3.405, NovaAfter = 0.861, Shown = 0.13, Again = 1.12, Explodes = 2.01, Stays = 3.035;
+        public const int Shots = 30;
+        /// <summary>Projectiles row 1887: 460 units a second (250 are 23 cells), its CollisionRadius.</summary>
+        public const double CellsPerSecond = 460 * 23 / 250.0, ShotRadius = 2;
+    }
+
+    /// <summary>Whether an essence's modifier brings its helper (env <c>Game_POE2_ESSENCE_DAEMONS</c>, on unless "0"). Only the cold one's was recorded.</summary>
+    public static bool Essences { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ESSENCE_DAEMONS") != "0";
+
+    // Mods MonsterMetadata of the two essence modifiers that name the recorded monster.
+    private const string ColdEssenceHelper = "Metadata/Monsters/EssenceModDaemons/MonsterEssenceModCold1";
+    private static readonly string[] ColdEssences = ["MonsterLesserEssenceModCold1", "MonsterEssenceModCold1"];
+
+    /// <summary>The helpers the essences' modifiers bring to the monster out of the crystal.</summary>
+    public static IReadOnlyList<Poe2ModHelper> OfEssences(IReadOnlyList<string> mods, byte level, IReadOnlyDictionary<string, Poe2Monsters.Variety> varieties, Poe2MonsterSkills skills)
+    {
+        if (!Essences || !mods.Any(ColdEssences.Contains) || !varieties.TryGetValue(ColdEssenceHelper, out var variety) || !MonsterObjectPoe2.CanSerialize(variety.Components)
+            || skills.Find(ColdEssenceHelper) is not { } e || e.Skills.FirstOrDefault(s => s.Trigger is { Supported: true }) is not { Trigger: { } trigger } fires
+            || e.Skills.FirstOrDefault(s => s.Effect == trigger.Effect) is not { Spawn.Objects: [{ Components: { } parts } orb] } spawns || !ServerObjectPoe2.CanSerialize(parts)
+            || e.Skills.FirstOrDefault(s => s.Id == "GPSColdEssenceProjectileNova") is not { Spell: { } spell } nova
+            || skills.Equip(new(ColdEssenceHelper, variety.Row, level, new MonsterObjectPoe2(0, 0, 1, variety.Components, SharedStates: variety.SharedStates), variety)) is not { } monster) return [];
+        uint Id(Poe2MonsterSkills.Skill s) => ActorSkillsPoe2.FirstSkillId + (uint)Poe2MonsterSkills.IndexOf(e, s);
+        return [new(mods.First(ColdEssences.Contains), monster, null, Orbs: new(Id(nova), nova.Id, Id(spawns), orb, Id(fires), trigger, Poe2MonsterSkills.SpellHit(spell, nova.Multiplier, level)))];
+    }
 
     /// <summary>The helpers of a rare monster's modifiers; none for a modifier whose helper is not built.</summary>
     public static IReadOnlyList<Poe2ModHelper> Of(Poe2MonsterRarity.Rolled? rolled, byte level,

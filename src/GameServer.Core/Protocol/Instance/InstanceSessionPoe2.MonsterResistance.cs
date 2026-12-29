@@ -44,7 +44,7 @@ public sealed partial class InstanceSessionPoe2
     // fire_, cold_, lightning_ and chaos_damage_resistance_% (1.0's Stats rows + 1). The icons under a monster's life bar go by them, read
     // from the monster's own stats (1.0: 0x140478aa0): from 40 % the strong one, above 0 the plain one, below 0 the weak one, none at 0. The
     // client does not know a monster's resistances by itself (it only loads the table), so without these it shows none.
-    private static readonly (Poe2DamageType Type, uint Key)[] ShownResistanceStats =
+    internal static readonly (Poe2DamageType Type, uint Key)[] ShownResistanceStats =
         [(Poe2DamageType.Fire, 0x12c), (Poe2DamageType.Cold, 0x12b), (Poe2DamageType.Lightning, 0x12d), (Poe2DamageType.Chaos, 0x12e)];
 
     /// <summary>The client is told the monsters' resistances (default on; env <c>Game_POE2_MONSTER_RESISTANCE_ICONS=0</c>: no icon, as before).
@@ -57,7 +57,7 @@ public sealed partial class InstanceSessionPoe2
     // this kind and nothing lies on it yet.
     private IEnumerable<byte[]> ShowResistances(int i, double? now)
     {
-        if (!ShowsResistances || !CombatRules || !Poe2Build.Is100) yield break;
+        if (!ShowsResistances || !CombatRules) yield break;
         if (now is null) _shownResistances.Remove(i);
         int[] had = _shownResistances.GetValueOrDefault(i) ?? [0, 0, 0, 0];
         int[] has = [.. ShownResistanceStats.Select(s => MonsterResistance(i, s.Type, now ?? double.PositiveInfinity))];
@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
     // Curses, exposures and auras come and go: those monsters are looked at each tick, and once more after the last of it ended.
     private IEnumerable<byte[]> ShownResistancesTick(double now)
     {
-        if (!ShowsResistances || !CombatRules || !Poe2Build.Is100) yield break;
+        if (!ShowsResistances || !CombatRules) yield break;
         var moved = _debuffs.Where(d => d.Value.Count > 0).Select(d => d.Key).Concat(_exposed.Where(e => now < e.Value.Until).Select(e => e.Key.Monster)).Concat(_auraOn.Keys).Concat(_exposedInPresence).ToHashSet();
         // A storm and an ignite leave no trace in those lists.
         var stats = CombatStatsLocked(now);

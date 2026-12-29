@@ -9,8 +9,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// WolfLunarBlessingBeamAttackPlayer on the enemy hit and on up to N others within its secondary radius, each
 /// wolf_lunar_blessing_beam_attack_delay_ms after it was called and called ..._delay_between_beams_ms after the one before.
 /// <para>Ours: the others are the nearest, a beam comes down where its enemy stood when it was called, and the Rage's part of the
-/// duration is not increased with the skill's own (the text gives it apart from the increased duration). Open: the bonus for the
-/// wolves of Wolf Pack and Predator's Mark, which the server does not have.</para>
+/// duration is not increased with the skill's own (the text gives it apart from the increased duration). Wolf Pack's
+/// wolves gain the same, and Werewolf Pack's by that skill's text ("Werewolves can be Buffed by Lunar Blessing"); inferred: as long as it works for
+/// the player. Those Pounce's mark calls gain nothing: no text and no stat of theirs speaks of it.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -30,6 +31,9 @@ public sealed partial class InstanceSessionPoe2
         && (_form == Poe2ShapeShiftForm.Wolf || Shapeshifted && S(PassiveStatBag(), "lunar_blessing_is_allowed_in_wyvern_and_bear_form") != 0);
 
     private int BlessingCold(double now) => BlessedNow(now) ? _blessing.Cold : 0;
+
+    // What the blessing gives a minion: damage gained as cold, in percent.
+    private int WolfCold(Minion m, double now) => now < _blessing.Until && GemOf(m.SkillId)?.Gem.Effect.Id is "WolfPackPlayer" or "WerewolfPackPlayer" ? BlessingCold(now) : 0;
 
     private List<byte[]> OfferToTheMoon(uint skillId, Poe2Gems.Gem gem, Poe2Gems.Combat c, SkillModifiers m, IReadOnlyList<int> near, double now)
     {

@@ -18,8 +18,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Stats key life_lost_per_minute_nonlethal; 0 (nothing is sent) before 1.0, where it is not known.</summary>
-    public static uint LifeLostPerMinuteNonlethal => Poe2Build.Is100 ? Poe2Build.Stat(0x4d7du) : 0;
+    /// <summary>Stats key life_lost_per_minute_nonlethal.</summary>
+    public static uint LifeLostPerMinuteNonlethal => 0x4d7fu;
 
     // 0x1cf's reason byte: damage over time (a hit is 0).
     private const byte DegenerationReason = 1;
@@ -128,7 +128,7 @@ public sealed partial class InstanceSessionPoe2
     private static bool DrainOver(SpellDot d, double at) => d.Until <= (IsGroundDot(d) ? at : at + DrainFrame + 1e-9);
 
     // What DamageMonster makes of a hit's damage and leaves out for damage over time (_dotDamage), which has it in its rate.
-    private double DotFactor(int i, double now) => MonsterDamageTaken(i, now)
+    private double DotFactor(int i, double now) => MonsterDamageTaken(i, now) * BossTaper(i, now)
         * (MonsterEffectiveness(i) is int toughness and not 0 ? World.Poe2MonsterEffectiveness.DamageTaken(toughness) : 1);
 
     // Takes no damage for now: BossAdjustDamage's cases.

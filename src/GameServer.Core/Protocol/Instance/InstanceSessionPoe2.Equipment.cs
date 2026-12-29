@@ -45,15 +45,15 @@ public sealed partial class InstanceSessionPoe2
 
     // A craft or a swap between two copies of the same base can change the attack's values.
     private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon, bool Reflection, int SwordLevels, Item? InherentSkill,
-        Poe2Items.WeaponValues? OffWeapon, string? Blocking, byte Set, int Triggers, (bool, int, int)? Unarmed, int UnarmedRange) _handsWorn;
+        Poe2Items.WeaponValues? OffWeapon, (string? Effect, Item? Gem) Blocking, byte Set, int Triggers, (bool, int, int)? Unarmed, int UnarmedRange, int Form) _handsWorn;
 
     private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon, bool Reflection, int SwordLevels, Item? InherentSkill,
-        Poe2Items.WeaponValues? OffWeapon, string? Blocking, byte Set, int Triggers, (bool, int, int)? Unarmed, int UnarmedRange) EquippedHands()
+        Poe2Items.WeaponValues? OffWeapon, (string? Effect, Item? Gem) Blocking, byte Set, int Triggers, (bool, int, int)? Unarmed, int UnarmedRange, int Form) EquippedHands()
     {
         var main = MainHand;
         int swordLevels = main?.Wieldable is 3 or 8 ? MainHandLocal("sword_skill_gem_level_+") : 0;
         return (main?.Hash, OffHand?.Hash, main?.Weapon, HasReflection, swordLevels, MainHandInventory.Items.FirstOrDefault()?.Item.InherentSkill,
-            OffHandWeapon?.Weapon, BlockingEffect(), _weaponSet, unchecked((((ItemSkillsHeld() * 31 + ModSkillsHeld()) * 31 + (main?.Grants?.Levels[0][0] ?? 0)) * 31 + BlockingSkillLevel) * 31 + ThrowLevel), FacebreakerDamage(), UnarmedRange);   // the set: its number is in the skills' source byte
+            OffHandWeapon?.Weapon, (BlockingEffect(), BlockingItem?.InherentSkill), _weaponSet, unchecked((((ItemSkillsHeld() * 31 + ModSkillsHeld()) * 31 + (main?.Grants?.Levels[0][0] ?? 0)) * 31 + BlockingSkillLevel) * 31 + ThrowLevel), FacebreakerDamage(), UnarmedRange, TalismanForm);   // the set: its number is in the skills' source byte
     }
 
     // The Actor's hand records as last sent (0x324): the active set, weapon set I's hands, weapon set II's.
@@ -173,9 +173,14 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Three with Manifold Master ("Gain a Third Weapon Set"). Read from the passives alone: the rest of the stats depends on the set in hand.
-    private int WeaponSetCount => Poe2Build.Is100 && PassiveModifiers().Any(m => m.Id == "enable_third_weapon_set" && m.Value != 0) ? 3 : Poe2Equipment.WeaponSets;
+    private int WeaponSetCount => PassiveModifiers().Any(m => m.Id == "enable_third_weapon_set" && m.Value != 0) ? 3 : Poe2Equipment.WeaponSets;
 
-    private IEnumerable<byte> RowsInUse => Poe2Equipment.Rows.Where(row => Poe2Equipment.SetOf(row) is not byte set || set == _weaponSet);
+    // Unfurled Finger, "+1 Ring Slot". Without it a ring that lies there counts for nothing, as in the client (0x14211a320).
+    // Of the allocated nodes themselves: the sum of the nodes' stats asks for the rows in use.
+    private bool ThirdRing => NodesGive("enable_ring_slot_3") != 0;
+
+    private IEnumerable<byte> RowsInUse => Poe2Equipment.Rows.Where(row => row == Poe2Equipment.Ring3Row ? Equipment[row].Items.Count > 0 && ThirdRing
+        : Poe2Equipment.SetOf(row) is not byte set || set == _weaponSet);
 
     private HashSet<byte> _unmetRows = [];
     private (int Level, byte Set, int Passives, int Quests, int Bonus, Poe2CraftingData Limits)? _unmetOf;
@@ -269,6 +274,7 @@ public sealed partial class InstanceSessionPoe2
             && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
             && !EquipmentModifiers().Any(m => m.Key == 0) && !WornGemLevels().Any() && _weaponSet == 0 && CharmSlots() == 0   // no mod the sheet counts
             && MainHand?.Grants?.Levels[0][0] == _startingWeapon?.Grants?.Levels[0][0]
+            && (MainHandBase?.Wieldable != Poe2Items.TalismanWieldable || TalismanForm == 0)
             && ThrowGem is null && ModSkillPlaces.All(place => ModSkillOf(place) is null);   // the builder does not know the skill a spear gives
         if (asBuilt) return;
         _recordsBeforeGems = true;
@@ -307,7 +313,7 @@ public sealed partial class InstanceSessionPoe2
         // were fixed, an empty hand record hid both hands live (2026-11-29); with them fixed the hands clear per slot.
         var looks = _quiverLooks.Place(DressLooks(
         [
-            .. Poe2Equipment.Rows.Where(row => !empty || SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))
+            .. Poe2Equipment.Rows.Where(row => Poe2Equipment.VisualSlot(row) != Poe2Equipment.NotShown).Where(row => !empty || SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))
                 .Select(row => WornType(row) is { } type
                     ? Poe2Equipment.Visible(type, row) with { VisualIdentity = WornVisual(row, type) }
                     : null)
@@ -340,7 +346,7 @@ public sealed partial class InstanceSessionPoe2
     internal readonly HashSet<uint> _clientSkills = [];
 
     // num_socketed_runes: those in the worn items.
-    private int SocketedRunes() => WornItems().Sum(item => item?.Sockets.Count(s => s.Gem is { } g && _itemTypesByHash.GetValueOrDefault(g.TypeHash)?.Socketable?.Type == "Rune") ?? 0);
+    private int SocketedRunes() => WornItems().Sum(item => item?.Sockets.Count(s => s.Gem is { } g && _itemTypesByHash.GetValueOrDefault(g.TypeHash)?.Socketable?.Type == "Rune") ?? 0) + (TattooSockets ? _tattoos.Items.Count : 0);
 
     // "Gain maximum Runic Ward equal to {0}% of this Weapon's maximum damage": of all its types together, cut to a whole number (ours).
     private int WardOfWeapon(Item worn, Poe2Items.ItemType type, byte row) =>
@@ -410,7 +416,7 @@ public sealed partial class InstanceSessionPoe2
                         { if (kind == "Idol") idols++; else otherAugments++; if (kind == "Rune") runes++; }
                 if (worn.Item.Corrupted) corrupted++;
                 var (item, of) = (worn.Item, type);
-                if (row is Poe2Equipment.Ring1Row or Poe2Equipment.Ring2Row)
+                if (row is Poe2Equipment.Ring1Row or Poe2Equipment.Ring2Row or Poe2Equipment.Ring3Row)
                 {
                     if (RingOf(row) is not { } ring) continue;
                     (item, of) = ring;
@@ -424,6 +430,8 @@ public sealed partial class InstanceSessionPoe2
                     else if (PerFilledSocket.TryGetValue(id, out string? each)) all.Add((row, each, v * worn.Item.Sockets.Count(s => s.Gem is not null)));
                 if (Poe2PassiveStats.Enabled) all.AddRange(LegacyStats(stats).Select(s => (row, s.Id, s.Value)));
             }
+        foreach (var (id, v) in TattooStats(bonded)) all.Add((TattooRow, id, v));
+        if (TattooSockets) (runes, otherAugments) = (runes + _tattoos.Items.Count, otherAugments + _tattoos.Items.Count);
         if (Poe2PassiveStats.Enabled && all.Any(s => s.Id == WildwoodPerCharm && s.Value != 0))
             all.AddRange(CharmBonuses().SelectMany(e => e.Stats).Select(s => (Poe2Equipment.BodyArmourRow, s.Key, s.Value)));
         if (Poe2PassiveStats.Enabled && (all.Any(s => s.Id == BoarPossesses && s.Value != 0) ? "Boar" : _charmSpirit ?? _drawnSpirit) is { } spirit)
@@ -440,7 +448,7 @@ public sealed partial class InstanceSessionPoe2
         var sum = new List<(string, int)>(all.Count);
         foreach (var (row, id, v) in all)
         {
-            int more = row == Poe2Equipment.Ring1Row ? left + jewellery : row == Poe2Equipment.Ring2Row ? right + jewellery : row == Poe2Equipment.AmuletRow ? amulet + jewellery
+            int more = row == Poe2Equipment.Ring1Row ? left + jewellery : row == Poe2Equipment.Ring2Row ? right + jewellery : row == Poe2Equipment.Ring3Row ? jewellery : row == Poe2Equipment.AmuletRow ? amulet + jewellery
                 : row is Poe2Equipment.Offhand1Row or Poe2Equipment.Offhand2Row or Poe2Equipment.Offhand3Row && OffHand?.ClassName == "Quiver" ? quiver
                 : row is Poe2Equipment.Offhand1Row or Poe2Equipment.Offhand2Row or Poe2Equipment.Offhand3Row && OffHand?.ClassName == "Focus" ? focus : 0;
             sum.Add((id, v + v * more / 100));
@@ -489,11 +497,11 @@ public sealed partial class InstanceSessionPoe2
     // the new equipment no longer gives.
     private static readonly uint[] HandKeys =
         [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandTotalBaseAttackDurationMs,
-            Poe2StartingSkills.MainHandWeaponType, .. Poe2Build.Is100 ? new[] { MaceAttacksUnarmedKey } : [], .. Shown.Keys, .. Poe2StartingSkills.OffHandKeys,
+            Poe2StartingSkills.MainHandWeaponType, MaceAttacksUnarmedKey, .. Shown.Keys, .. Poe2StartingSkills.OffHandKeys,
             .. InstanceGemsPoe2.DamageKeys.Where(d => d.Key != DamageType.Physical).SelectMany(d => new[] { d.Value.Min, d.Value.Max })];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
         BaseSpiritKey, SpiritKey, Poe2CharacterStats.MovementVelocityPermyriad,
-        .. Poe2Build.Is100 ? new[] { Poe2CharacterStats.CharmSlots, Poe2CharacterStats.LightRadius, Poe2CharacterStats.MaximumWard, Poe2CharacterStats.WardRecoveryPerMinute } : []];
+        Poe2CharacterStats.CharmSlots, Poe2CharacterStats.LightRadius, Poe2CharacterStats.MaximumWard, Poe2CharacterStats.WardRecoveryPerMinute];
 
     // InitEquipment made the skills' records, before InitGems had the gems.
     private bool _recordsBeforeGems;
@@ -505,7 +513,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<GrantedSkillPoe2> MakeHandSkills()
     {
-        IReadOnlyList<GrantedSkillPoe2> starting = [.. Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable, _weaponSet, OffHand?.Wieldable ?? 0).Select(WithUnarmed).Select(WithPlainSpeed)];
+        IReadOnlyList<GrantedSkillPoe2> starting = [.. Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable, _weaponSet, OffHand?.Wieldable ?? 0, TalismanForm, _level).Select(WithUnarmed).Select(WithPlainSpeed)];
         var hand = HandOf(starting);
         var reflection = ReflectionGrant(hand);
         var blocking = BlockingGrant(hand);
@@ -541,14 +549,14 @@ public sealed partial class InstanceSessionPoe2
         CancelUnequippedBodach();
         ForgetUnequippedCompanions();
         if (WrapGloves() is { } wrapped) return [wrapped, .. EquipmentChanged()];
-        _player = _player with { WeaponSetStats = HandWieldables() };   // before any stats go out: EquipmentStatsMessages
+        var forms = NewTalismanForms();   // before any stats go out: EquipmentStatsMessages
         ForgetReplacedWeaponPresses();
         var hands = EquippedHands();
         if (hands == _handsWorn)
         {
             WeaponModsChanged(); // same wand base, possibly a different spell damage roll
             _player = _player with { Visible = WornLooks(empty: false) };
-            var statsOnly = new List<byte[]>();
+            var statsOnly = new List<byte[]>(forms);
             // A change in the inactive weapon set: its hand record only.
             if (HandRecords() is { } records) statsOnly.Add(records);
             if (SendEquipmentLook) statsOnly.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true), []));
@@ -559,7 +567,7 @@ public sealed partial class InstanceSessionPoe2
         }
         _handsWorn = hands;
         GemsAtQuality();
-        var messages = new List<byte[]> { HandRecords(always: true)! };
+        var messages = new List<byte[]>([.. forms, HandRecords(always: true)!]);
         var before = (_player.Skills ?? []).ToDictionary(s => s.Id);
         var after = HandSkills();
         var changed = after.Where(s => !before.TryGetValue(s.Id, out var old) || !SameRecord(old, s)).ToList();
@@ -591,9 +599,18 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // What each weapon set's hands hold, for that set's stat list (1.0 only: the stats are new there).
-    private IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? HandWieldables() => !Poe2Build.Is100 ? null :
-        [.. Enumerable.Range(0, WeaponSetCount).Select(set => Poe2Equipment.WieldableStats(
-            WornType(Poe2Equipment.MainRow((byte)set)), WornType(Poe2Equipment.OffRow((byte)set))))];
+    private IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? HandWieldables() => [.. Enumerable.Range(0, WeaponSetCount).Select(set => (IReadOnlyList<(uint Key, int Value)>)[.. Poe2Equipment.WieldableStats(
+            WornType(Poe2Equipment.MainRow((byte)set)), WornType(Poe2Equipment.OffRow((byte)set))),
+            .. SetForm(set) is not Poe2ShapeShiftForm.Human and var form ? [(TalismanFormStat, (int)form)] : Array.Empty<(uint, int)>()])];
+
+    // The client judges each skill by the talisman's form as its record or the look comes: a new form goes out before them.
+    private IReadOnlyList<byte[]> NewTalismanForms()
+    {
+        static IEnumerable<int> Forms(PlayerObjectPoe2 p) => (p.WeaponSetStats ?? []).Select(set => set.FirstOrDefault(s => s.Key == TalismanFormStat).Value);
+        var before = Forms(_player).ToList();
+        _player = _player with { WeaponSetStats = HandWieldables() };
+        return Forms(_player).SequenceEqual(before) ? [] : [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [], _player.WeaponSetStats, _weaponSet)];
+    }
 
     // The skill a weapon gives: its own attack (Mace Strike, Bow Shot ...), else the spell it grants (a wand's).
     private static uint? WeaponSkillOf(IEnumerable<GrantedSkillPoe2> skills)
@@ -615,7 +632,7 @@ public sealed partial class InstanceSessionPoe2
         var ids = skills.Select(s => s.Id).ToHashSet();
         bool Lost(uint id) => id is Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.WeaponGrantedSkillId && !ids.Contains(id);
         uint left = _slots.GetValueOrDefault((byte)0);
-        bool Free(uint skill) => Poe2Build.Is101 && !_slots.ContainsValue(skill);
+        bool Free(uint skill) => !_slots.ContainsValue(skill);
         var moved = new List<uint>();
         void Set(byte slot, uint skill)
         {
@@ -627,27 +644,25 @@ public sealed partial class InstanceSessionPoe2
         {
             foreach (byte slot in _slots.Where(s => Lost(s.Value)).Select(s => s.Key).ToList()) Set(slot, own);
             foreach (byte slot in HandSlots.Where(s => _slots.GetValueOrDefault(s) == Poe2StartingSkills.PunchId).ToList()) Set(slot, own);
-            if (left == 0 && !Poe2Build.Is101 && !_slots.ContainsValue(own)) Set(0, own);
             if (Free(own) && EmptyHandSlot() is { } key) Set(key, own);
         }
         else if (ids.Contains(Poe2StartingSkills.PunchId))
         {
             foreach (byte slot in HandSlots.Where(s => Lost(_slots.GetValueOrDefault(s))).ToList()) Set(slot, Poe2StartingSkills.PunchId);
-            if (left == 0 && !Poe2Build.Is101) Set(0, Poe2StartingSkills.PunchId);
             if (Free(Poe2StartingSkills.PunchId) && EmptyHandSlot() is { } key) Set(key, Poe2StartingSkills.PunchId);
         }
         return moved;
     }
 
     // The keys that follow the hands: the left button, and on 1.0.1 the right one and the gamepad's X and RT (DefaultSkillBar).
-    private static readonly byte[] HandSlots = Poe2Build.Is101 ? [0, 2, PadSlot(PadButton.RT), PadSlot(PadButton.X)] : [0];
+    private static readonly byte[] HandSlots = [0, 2, PadSlot(PadButton.RT), PadSlot(PadButton.X)];
 
     // The mouse button free for the hands' skill on 1.0.1: the right one, else the left.
     private byte? EmptyHandSlot() => !_slots.ContainsKey(2) ? (byte)2 : !_slots.ContainsKey(0) ? (byte)0 : null;
 
     // A weapon set's hand types for the Actor's records: an empty main hand is a bare one (Unarmed), what the client puts there
     // itself (Punch needs it).
-    private (byte, byte) HandTypes(byte set)
+    internal (byte, byte) HandTypes(byte set)
     {
         var main = WornType(Poe2Equipment.MainRow(set));
         return (main is null ? InstanceSkillsPoe2.UnarmedType : Poe2Equipment.HandType(main),
@@ -676,7 +691,7 @@ public sealed partial class InstanceSessionPoe2
         // Stance(null, null) is "Unarmed" in every player ACT in build 27491293.
         bool sword = InstanceSkillsPoe2.UsesSwordStance(HandTypes(_weaponSet));
         var main = WornType(Poe2Equipment.MainRow(_weaponSet));
-        bool mace = Poe2Build.Is100 && main is { Wieldable: 5 or 10, Stance: not null };
+        bool mace = main is { Wieldable: 5 or 10, Stance: not null };
         _usesExplicitStance |= sword || mace;
         string? stance = null;
         if (_usesExplicitStance && !sword)
@@ -767,7 +782,7 @@ public sealed partial class InstanceSessionPoe2
     // another only: the client's rule for an empty main hand is not known.
     internal bool CanWear(Item item, Poe2Items.ItemType type, byte row)
     {
-        if (!Poe2Equipment.Fits(type, row)) return false;
+        if (!Poe2Equipment.Fits(type, row) || row == Poe2Equipment.Ring3Row && !ThirdRing) return false;
         // Smith's Masterwork, "Can only use a Normal Body Armour".
         if (row == Poe2Equipment.BodyArmourRow && item.Rarity != ItemRarity.Normal && Keystone(OnlyNormalBodyArmour)) return false;
         var stats = PlayerStatBag();

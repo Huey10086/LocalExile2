@@ -32,6 +32,20 @@ partial class Program
         return [.. monsters, .. made];
     }
 
+    /// <summary>The burning pigs of a level's spawners, kept back (<see cref="Poe2RoomSpawners.Pigs"/>).</summary>
+    internal static IReadOnlyList<Poe2Monster> Poe2WithPigs(string remote, string area, IReadOnlyList<Poe2Monster> monsters, IEnumerable<Poe2Areas.PlacedObject> objects, byte level)
+    {
+        var pigs = Poe2RoomSpawners.Pigs(objects);
+        if (pigs.Count == 0) return monsters;
+        var notes = new List<string>();
+        var made = Poe2SkilledMonsters(remote, area, Poe2Monsters.InArea(pigs, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes))
+            .Select(m => m with { Dormant = true, ComesAt = (Poe2RoomSpawners.PigComesAt, Poe2RoomSpawners.PigActsAfter),
+                ComesWith = Poe2MonsterSkills.Enabled ? Poe2MonsterSkillTable.Value.WalksInWith(m.VarietyId) : null }).ToList();
+        foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {area}: spawner {note}");
+        Console.WriteLine($"[gateway] {remote} {area}: {made.Count} burning pigs kept back at {pigs.Count} spawners");
+        return [.. monsters, .. made];
+    }
+
     /// <summary>The area's monsters with those of its rooms' spawners (<see cref="Poe2RoomSpawners"/>).</summary>
     internal static IReadOnlyList<Poe2Monster> Poe2WithSpawned(string remote, string area, IReadOnlyList<Poe2Monster> monsters,
         IEnumerable<Poe2Areas.PlacedObject> objects, byte level)
