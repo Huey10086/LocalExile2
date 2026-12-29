@@ -10,7 +10,7 @@ public class TimedSupportsPoe2Tests
 {
     const string Cold = "non_skill_base_all_damage_%_to_gain_as_cold", Lightning = "non_skill_base_all_damage_%_to_gain_as_lightning";
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static uint Hash(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name).Hash;
 

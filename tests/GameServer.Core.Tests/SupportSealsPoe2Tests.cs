@@ -147,7 +147,7 @@ public class SupportSealsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         Assert.Equal(5, Salvo("Multishot I", 0.55, out _));
         var s = Equipped("Freezing Salvo", "Multishot I", []);
         Assert.Equal(1, s.RecordStat(First, InstanceSessionPoe2.CountIsRepeatsStat));
-        Assert.Equal(1, s.RecordStat(First, Protocol.Poe2Build.Stat(0x5d7d)));   // number_of_projectiles_does_not_get_modified
+        Assert.Equal(1, s.RecordStat(First, 0x5d7eu));   // number_of_projectiles_does_not_get_modified
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<uint, int> _comboSpent = [];     // by the skill's last use
 
     // The most Combo a skill gathers: what it needs, else what its support lets it have (the client's 0x1427c09d0 asks for both).
-    private int ComboMost(uint skillId) => ComboNeeded(skillId) is > 0 and var needed ? needed
+    internal int ComboMost(uint skillId) => ComboNeeded(skillId) is > 0 and var needed ? needed
         : HitDebuffs ? GemModifiers(skillId).Stat("skill_maximum_number_of_combo_stacks") : 0;
 
     private void ExpendCombo(uint skillId, double now)

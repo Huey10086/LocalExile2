@@ -57,10 +57,10 @@ public class GemSupportsPoe2Tests
         Convert.FromHexString("002A00" + MainInventory.ToString("X8") + s.MainInventory.Single(e => e.Item.TypeHash == hash).Id.ToString("X8") + "000000");
 
     static byte[] Put(uint inventory, uint item, uint socket) =>
-        Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000" : "003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
+        Convert.FromHexString("003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000");
 
     static byte[] Take(uint inventory, uint item, uint socket) =>
-        Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000" : "003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000");
+        Convert.FromHexString("003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
 
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
@@ -83,7 +83,7 @@ public class GemSupportsPoe2Tests
         // 14 × 120 % = 16.8, cut to 16 as the client's total_base_mana_cost (0x1427cf400) does; base_mana_cost the gem's 14.
         var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(6113).U8(0).U32(7797).U8(0).U32(7837).U8(0).U32(7877)
             .U8(0).U8(1).U8(0).U32(19917).U8(0).U32(25133).U32(0)
-            .U32(0).U32(0).U32(0).U8(0)
+            .U32(0).U32(0).U32(0).U8(SkillCooldownPoe2.NoBypass)
             .Stats([(InstanceGemsPoe2.BaseManaCostStat, 14), (InstanceGemsPoe2.ManaCostStat, 16)]).Stats(null).Stats(null).U8(0);
         Assert.Equal(expected.ToArray(), w.ToArray());
         Assert.Equal([(InstanceGemsPoe2.BaseManaCostStat, 14), (InstanceGemsPoe2.ManaCostStat, 14)], InstanceGemsPoe2.Skill(RollingSlam, 1, 0)!.Stats);
@@ -146,7 +146,7 @@ public class GemSupportsPoe2Tests
     {
         // The Sockets component: count << 2 | link groups << 5, then code << 1 | has gem for each socket. The 1.0 client puts a
         // support gem only in code 1 (build 27491293, tried live); 0.5.5 had PoE1's white, 4.
-        byte empty = (byte)(GameServer.Core.Protocol.Poe2Build.Is100 ? 1 << 1 : 4 << 1);
+        byte empty = (byte)(1 << 1);
         var session = InWorld(null, null, Brutality.Hash);
         byte[] none = [2 << 2 | 2 << 5, empty, empty, 1, 1];
         Assert.NotEqual(-1, session.SkillSlots.Single().Item.Wire().AsSpan().IndexOf(none));

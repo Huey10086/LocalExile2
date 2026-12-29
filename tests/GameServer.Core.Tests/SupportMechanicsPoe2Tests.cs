@@ -64,7 +64,6 @@ public class SupportMechanicsPoe2Tests
         {
             var b = Budget(Mods(("projectiles_fork", 1), ("chance_to_fork_extra_projectile_%", chance)), roll: roll);
             Assert.Equal((made, made), (b.ForkCount, b.Child().ForkCount));
-            if (!Protocol.Poe2Build.Is100) return;
             var record = ProjectileContinuationPoe2.RecordStats(Mods(("projectiles_fork", 1), ("chance_to_fork_extra_projectile_%", chance)), _ => 0, _ => false);
             Assert.Equal(chance, record.FirstOrDefault(s => s.Key == ProjectileContinuationPoe2.ForkExtraStat).Value);
         }
@@ -536,7 +535,7 @@ public class SupportMechanicsPoe2Tests
         [Fact]
         public void A_normal_enemy_is_culled_at_35_percent_on_1_0()
         {
-            Assert.Equal(GameServer.Core.Protocol.Poe2Build.Is100, SkillModifiers.InCullRange(0, 0.35));
+            Assert.True(SkillModifiers.InCullRange(0, 0.35));
             Assert.False(SkillModifiers.InCullRange(0, 0.36));
             Assert.True(SkillModifiers.InCullRange(1, 0.20));
             Assert.False(SkillModifiers.InCullRange(1, 0.21));

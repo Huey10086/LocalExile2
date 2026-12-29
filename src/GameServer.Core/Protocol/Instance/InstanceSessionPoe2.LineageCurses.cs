@@ -90,7 +90,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Hayoxi's Fulmination ----
 
-    private static readonly (string Word, Poe2DamageType Type)[] AnnihilationTypes =
+    internal static readonly (string Word, Poe2DamageType Type)[] AnnihilationTypes =
         [("Fire", Poe2DamageType.Fire), ("Cold", Poe2DamageType.Cold), ("Lightning", Poe2DamageType.Lightning), ("Chaos", Poe2DamageType.Chaos)];
 
     private IEnumerable<byte[]> Annihilation(uint skillId, CurseZone zone, double now)

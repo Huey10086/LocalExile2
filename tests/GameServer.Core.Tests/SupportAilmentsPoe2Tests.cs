@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit;
@@ -122,7 +123,71 @@ public class SupportAilmentsPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
         SupportProof.Of("Chaotic Freeze", "support_chaotic_freeze_dots_allow_enemies_to_be_frozen_by_chaos_damage");
     }
 
+    // The same by real uses, against the game's own thresholds: Contagion with the support lies on a monster of level 20, two or three hits of
+    // Essence Drain freeze it (each more than 138 x 2.1 of 542). Without the support, or without its debuff there, none does.
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void Essence_Drain_freezes_what_a_Contagion_with_Chaotic_Freeze_is_on(bool supported, bool infected, bool freezes)
+    {
+        if (!HitSupports) return;
+        List<SavedGem> gems = [new(GemNamed("Contagion").Hash, 20, 0), new(GemNamed("Essence Drain").Hash, 20, 1)];
+        if (supported) gems.Add(new(GemNamed("Chaotic Freeze").Hash, 1, 0, 0));
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Witch, gems, [Still(220, 200, Many) with { Level = 20 }]);
+        (s.CombatRules, s.StunBar, s.CombatRandom, s.PlayerClips) = (true, true, new Middle(0.5), PresetWorldPoe2.Clips);
+        s.HitTypes = Poe2HitTypes.Load(PresetWorldPoe2.Table("monster-hit-types.json"));
+        s.Arrange("mana", 0.01, "on");
+        if (infected) SkillsWestWorldPoe2.Use(s, 1, 2, 20);
+        bool frozen = false;
+        int life = s.MonsterLife(0);
+        for (int k = 0; k < 3; k++)
+        {
+            SkillsWestWorldPoe2.Use(s, 2 + k, 3 + k, 20, slot: 1);
+            frozen |= s.IsMonsterFrozen(0, 3 + k);
+        }
+        Assert.True(life - s.MonsterLife(0) > 3 * 138, $"it lost {life - s.MonsterLife(0)}");
+        Assert.True(frozen == freezes, $"frozen {frozen}, wanted {freezes}");
+    }
+
     // ---- grenades and bolts ----
+
+    // "Grenades fired by Supported Skills deal {0}% more Damage for each Second they've been stationary, up to a maximum of {1}%"
+    // (grenade_hit_damage_+%_final_per_500_ms_stopped_up_to_cap 10, ..._cap 40): each lies for its
+    // fuse less the flight, in whole seconds; with twice the fuse the Explosive Grenade lies for five and reaches the cap.
+    [Theory]
+    [InlineData("Explosive Grenade")]
+    [InlineData("Flash Grenade")]
+    [InlineData("Gas Grenade")]
+    public void A_grenade_that_lies_still_hits_harder(string skill)
+    {
+        if (!HitSupports) return;
+        (int First, double At) Burst(string? with, int longer = 0)
+        {
+            var s = WithMana(Leveled(skill, with, 1, Still(215, 200, Many)));
+            if (longer > 0) s.BonusPlayerStats["grenade_fuse_duration_+%"] = longer;
+            s.PlayerClips = PresetWorldPoe2.Clips;
+            int life = s.MonsterLife(0);
+            s.Handle(PresetWorldPoe2.UseOn(First, s.MonsterId(0), 215, 200), 0.5);
+            s.Handle(Release, 0.52);
+            for (double t = 0.53; t < 9; t += Frame)
+            {
+                s.Tick(t);
+                if (s.MonsterLife(0) < life) return (life - s.MonsterLife(0), t);
+            }
+            return (0, 0);
+        }
+        var (alone, at) = Burst(null);
+        var (lain, _) = Burst("Adhesive Grenades II");
+        output.WriteLine($"{skill}: {alone} at {at}, {lain}");
+        Assert.True(alone > 0);
+        var effect = GemNamed(skill).Effect;
+        double lies = effect.Sets![0].Stats["base_skill_detonation_time"] / 1000.0 - 15 / InstanceSessionPoe2.AttackProjectileSpeed(effect.Id);
+        Assert.Equal(1 + Math.Min(40, 10 * (int)lies) / 100.0, lain / (double)alone, 0.02);
+        if (skill != "Explosive Grenade") return;
+        Assert.Equal(1.4, Burst("Adhesive Grenades II", 100).First / (double)Burst(null, 100).First, 0.02);
+        SupportProof.Of("Adhesive Grenades II", "grenade_hit_damage_+%_final_per_500_ms_stopped_up_to_cap", "grenade_hit_damage_+%_final_per_500_ms_stopped_cap");
+    }
 
     [Theory]
     [InlineData("Explosive Grenade")]
@@ -556,7 +621,8 @@ public class SupportAilmentsPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
             (int X, int Y) = look.AlignmentWay(2)!.Value;
             double angle = Math.Atan2(Y, X) + turned * Math.PI / 180;
             int x = 200 + (int)Math.Round(40 * Math.Cos(angle)), y = 200 + (int)Math.Round(40 * Math.Sin(angle));
-            var s = WithMana(Leveled("Lightning Arrow", with, 1, Still(x, y, Many)));
+            // With a zombie's body: one without any is touched in its own cell alone, which an arrow looked at every half cell can step past.
+            var s = WithMana(Leveled("Lightning Arrow", with, 1, Still(x, y, Many) with { Variety = ItemWorldPoe2.ZombieBody }));
             Put(s, "_random", new Middle(0.999));
             To(s, 0.5, 2);
             var before = s.AlignmentWay(2);
@@ -654,6 +720,57 @@ public class SupportAilmentsPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
             Assert.Equal((2, x == 240), (three.CurseZones, Cursed(three, 0, now)));
         }
         SupportProof.Of("Cursed Ground", "curse_apply_as_curse_zone", "maximum_curse_zones_allowed");
+    }
+
+    [Theory]
+    [InlineData("Enfeeble", "enfeeble_aoe_doom.ao")]
+    [InlineData("Despair", "despair_aoe_doom.ao")]
+    public void Cursed_Ground_is_drawn_while_it_lies(string curse, string model)
+    {
+        if (!HitSupports || !SkillObjectPoe2.Enabled) return;
+        var level = GemNamed(curse).At(20)!.Combat!;
+        double delay = level.Stat("curse_delay_duration_ms", 0) / 1000.0;
+        float scale = level.Stat("active_skill_base_area_of_effect_radius", 0) / (300 * 0.092f);
+        uint type = InstanceEntities.ObjectTypeHash(InstanceSessionPoe2.CurseZoneObject);
+        var log = new List<(double At, byte[] Message)>();
+        double landed = 0;
+        static uint Word(byte[] m, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at));
+        List<(double At, byte[] Message)> Zones() =>
+            [.. log.Where(l => (l.Message[0] << 8 | l.Message[1]) == InstanceProtocolPoe2.CreateObjectId && Word(l.Message, 13) == type)];
+        void Use(InstanceSessionPoe2 s, double at)
+        {
+            log.AddRange(s.Handle(PresetWorldPoe2.UseAt(First, 5, 0), at).Select(m => (at, m)));
+            log.AddRange(s.Handle(Release, at + 0.02).Select(m => (at, m)));
+            for (double t = at + 0.03; t < at + 3; t += 0.01)
+            {
+                log.AddRange(s.Tick(t).Select(m => (t, m)));
+                if (landed == 0 && s.CurseZones > 0) landed = t;
+            }
+        }
+        // An ordinary curse leaves no area, so no object.
+        Use(WithMana(Leveled(curse, null, 1, Still(205, 200, Many))), 0.5);
+        Assert.Empty(Zones());
+
+        log.Clear();
+        var s = WithMana(Leveled(curse, "Cursed Ground", 1, Still(205, 200, Many)));
+        Use(s, 0.5);
+        var (at, made) = Assert.Single(Zones());
+        output.WriteLine($"made {at}, landed {landed}, delay {delay}, scale {scale}");
+        Assert.Equal(landed - Math.Min(delay, InstanceSessionPoe2.CurseZoneContact), at, 0.03);
+        bool Holds(byte[] part) => made.AsSpan().IndexOf(part) >= 0;
+        Assert.True(Holds(System.Text.Encoding.Unicode.GetBytes(model)), "its model");
+        Assert.True(Holds([.. BitConverter.GetBytes(InstanceGealPoe2.NameHash(InstanceSessionPoe2.PersistentZone)), 0, 1, 0x0b, 1, 0, 0, 0]), "its variable");
+        Assert.True(Holds(BitConverter.GetBytes(scale)), "its size");
+        // Two at most: with the third the first dies, and it is taken away a second later.
+        Use(s, 4); Use(s, 7);
+        var ids = Zones().Select(z => Word(z.Message, 2)).ToList();
+        Assert.Equal((3, 2), (ids.Count, s.CurseZones));
+        double Dies(uint id) => log.Where(l => l.Message.SequenceEqual(InstanceCombatPoe2.LifeUpdate(id, 0))).Select(l => l.At).DefaultIfEmpty(-1).First();
+        double Goes(uint id) => log.Where(l => l.Message.SequenceEqual(InstanceProtocolPoe2.RemoveObject(id))).Select(l => l.At).DefaultIfEmpty(-1).First();
+        output.WriteLine(string.Join(", ", ids.Select(id => $"{id}: {Dies(id):0.00} {Goes(id):0.00}")));
+        Assert.True(Dies(ids[0]) > 7);
+        Assert.Equal(Dies(ids[0]) + InstanceSessionPoe2.CurseZoneGoneSeconds, Goes(ids[0]), 0.03);
+        Assert.Equal((-1, -1), (Dies(ids[2]), Goes(ids[2])));
     }
 
     // Their cost multiplier (GrantedEffectsPerLevel CostMultiplier) has nothing to raise: what they take costs no mana, and reserves spirit,

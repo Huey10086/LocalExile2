@@ -21,7 +21,7 @@ public partial class SkillSurveyPoe2Tests
     [Fact]
     public void Every_support_gem_that_can_be_cut_is_measured()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || Environment.GetEnvironmentVariable("Game_POE2_SUPPORT_SURVEY_OUT") is not { } file) return;
+        if (!PresetWorldPoe2.Ready || Environment.GetEnvironmentVariable("Game_POE2_SUPPORT_SURVEY_OUT") is not { } file) return;
         string? only = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_ONLY"), tier = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_TIER");
         var table = PresetWorldPoe2.Gems;
         var skills = Player().Where(g => !Refused.Contains(g.Name)).ToList();

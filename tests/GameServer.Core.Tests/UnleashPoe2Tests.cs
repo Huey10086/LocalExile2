@@ -8,12 +8,12 @@ namespace GameServer.Core.Tests;
 /// <summary>Unleash from the Roaring Staff that grants it (InstanceSessionPoe2.Unleash.cs), with the real gem and clip data.</summary>
 public class UnleashPoe2Tests
 {
-    const string Roaring = "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff10", Chiming = "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff6";
+    internal const string Roaring = "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff10", Chiming = "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff6";
     const uint Granted = Poe2StartingSkills.WeaponGrantedSkillId;
 
     static bool Ready => SkillsWestWorldPoe2.Ready && PresetWorldPoe2.Clips.HasRepeatZones;
 
-    static InstanceSessionPoe2 World(string spell, params string[] others)
+    internal static InstanceSessionPoe2 World(string spell, params string[] others)
     {
         var s = Fight(spell, 1, [Still(204, 200, 100_000_000, level: 1)], CharacterClass.Sorceress, [Roaring], others);
         s.CombatRules = true;
@@ -22,7 +22,7 @@ public class UnleashPoe2Tests
         return s;
     }
 
-    static bool Unleash(InstanceSessionPoe2 s, double at, double until)
+    internal static bool Unleash(InstanceSessionPoe2 s, double at, double until)
     {
         bool starts = s.Handle(PresetWorldPoe2.UseAt(Granted, 3, 0), at).Any(m => m is [0x01, 0xc8, ..]);
         s.Handle(Release, at + 0.02);
@@ -51,7 +51,7 @@ public class UnleashPoe2Tests
     }
 
     // What each frame took from the monster.
-    static List<double> Hits(InstanceSessionPoe2 s, double at, double until, int slot = 0)
+    internal static List<double> Hits(InstanceSessionPoe2 s, double at, double until, int slot = 0)
     {
         var hits = new List<double>();
         double life = s.MonsterLife(0);
@@ -70,7 +70,7 @@ public class UnleashPoe2Tests
     [InlineData(true)]
     public void Guarded_staff_can_empower_on_the_server_without_an_unsafe_action(bool targeted)
     {
-        if (!Ready || !GameServer.Core.Protocol.Poe2Build.Is101) return;
+        if (!Ready) return;
         var s = World("IceNovaPlayer");
         s.RefusesClientEnders = true;
         s.Untried = InstanceSessionPoe2.UntriedFrom("");
@@ -219,6 +219,6 @@ public class UnleashPoe2Tests
         var s = World("IceNovaPlayer");
         var record = s.PlayerSkills.Single(k => k.Id == Granted);
         Assert.Equal(1000u, record.CooldownMs);
-        Assert.Equal(1, s.RecordStat(Granted, GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys["virtual_base_number_of_empowers_given_by_this_skill"])));
+        Assert.Equal(1, s.RecordStat(Granted, Poe2ActionStatReads100.Keys["virtual_base_number_of_empowers_given_by_this_skill"]));
     }
 }

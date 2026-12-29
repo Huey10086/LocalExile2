@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
 
     // "Minions from Supported Skills deal no Damage" and "cannot be Damaged": their hits land and do nothing; life can still be taken from them.
     private static bool DealsNoDamage(Minion m) => Lineage(m, "minions_deal_no_damage") != 0;
-    private static bool Undamageable(Minion m, double now) => now < m.ImmuneUntil || m.SwarmReach > 0 /* its MinionType is Invulnerable */ || Lineage(m, "minions_cannot_be_damaged") != 0;
+    private static bool Undamageable(Minion m, double now) => now < m.ImmuneUntil || now < m.StolenGuardUntil || m.SwarmReach > 0 /* its MinionType is Invulnerable */ || Lineage(m, "minions_cannot_be_damaged") != 0;
 
     // ---- Tecrod's Revenge ----
 

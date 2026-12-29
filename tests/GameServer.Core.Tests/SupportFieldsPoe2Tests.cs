@@ -143,6 +143,17 @@ public class SupportFieldsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(plain.Lost, idle.Lost);
         Assert.Equal((false, false, true), (plain.Chilled, idle.Chilled, with.Chilled));
         Assert.True(with.Lost > plain.Lost);
+        // The strike of a channelled skill that triggers blades gains its fifth as well.
+        int Plunge(string? with)
+        {
+            var s = Equipped($"Blade Plunge:{level}", with, [], Still(206, 200, Many));
+            s.GainCharges(ChargeTypePoe2.Frenzy, 1, 0.6);
+            s.Handle(PresetWorldPoe2.UseAt(First, 6, 0), 1);
+            To(s, 1.03, 1.9);
+            return Many - s.MonsterLife(0);
+        }
+        output.WriteLine($"plunge {Plunge(null)} {Plunge("Quench")}");
+        Assert.InRange(Plunge("Quench"), Plunge(null) * 1.2 - 4, Plunge(null) * 1.2);      // four hits, each in whole life
         SupportProof.Of("Quench", "support_chilly_blades_chilled_ground_radius", "support_chilly_blades_chilled_ground_duration_ms", "support_chilly_blade_ground_effect_radius_+%_per_second", "support_chilly_blade_ground_effect_radius_+%_max", "support_consume_X_frenzy_charge_to_create_chilled_ground_around_buried_blades", "support_buried_blade_%_damage_to_gain_as_cold_when_consuming_frenzy_charges_for_chilled_ground");
     }
 
@@ -182,40 +193,45 @@ public class SupportFieldsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         SupportProof.Of("Grounding Rod", "grounding_rod_create_rod_on_electrocuting_enemy");
     }
 
+    // KeywordPopups AncestralBoost: a Strike gets two spirits that echo it at half its damage, any other skill 30 % more damage.
     [Fact]
     public void Ancestral_Advantage_boosts_the_next_strike_or_slam_after_consuming_Parried()
     {
         if (!HitSupports) return;
-        // The damage of the strikes (or shots) after Disengage consumed Parried.
-        double[] Fight(string? with, string next = "Rapid Assault", double wait = 0, bool parried = true)
+        // What the monster struck and the two beside it, in the spirits' reach only, lose by each of two attacks after Disengage consumed Parried.
+        double[][] Fight(string? with, string next = "Rapid Assault", double wait = 0, bool parried = true)
         {
-            // A monster of its own for each strike: a spearhead of the one before would count in the next.
-            var s = Equipped("Disengage", with, [next], Still(205, 200, Many), Still(205, 260, Many));
+            // Monsters of its own for each strike: a spearhead of the one before would count in the next.
+            var s = Equipped("Disengage", with, [next], [.. new[] { 200, 320 }.SelectMany(y => new[] { Still(205, y, Many), Still(205, y + 20, Many), Still(205, y - 20, Many) })]);
             if (parried) _ = s.ParryMonster(0, 0.9).Count();
             UseFirst(s, 1, 2.5 + wait);
-            var lost = new List<double>();
+            var lost = new List<double[]>();
             for (int k = 0; k < 2; k++)
             {
                 double at = 2.7 + wait + 2 * k;
-                s.Arrange("tp", at - 0.1, "200", (200 + 60 * k).ToString());
-                int life = s.MonsterLife(k);
-                s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(1), s.MonsterId(k), 205, 200 + 60 * k), at);
+                s.Arrange("tp", at - 0.1, "200", (200 + 120 * k).ToString());
+                int[] life = [.. Enumerable.Range(3 * k, 3).Select(i => (int)s.MonsterLife(i))];
+                s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(1), s.MonsterId(3 * k), 205, 200 + 120 * k), at);
                 s.Handle(Release, at + 0.02);
                 double t = at + 0.03;
-                for (; t < at + 1.8 && s.MonsterLife(k) == life; t += Frame) s.Tick(t);
-                lost.Add(life - s.MonsterLife(k));
+                for (; t < at + 1.8 && s.MonsterLife(3 * k) == life[0]; t += Frame) s.Tick(t);
+                lost.Add([.. Enumerable.Range(0, 3).Select(i => (double)life[i] - s.MonsterLife(3 * k + i))]);
                 To(s, t, at + 1.85);
             }
             return [.. lost];
         }
         const string A = "Ancestral Advantage";
+        static string Text(double[][] all) => string.Join(" ", all.Select(a => string.Join(",", a)));
         var (plain, with) = (Fight(null), Fight(A));
-        output.WriteLine($"{string.Join(",", plain)} -> {string.Join(",", with)}");
-        Assert.True(plain[0] > 0);
-        Assert.Equal(1.3, with[0] / plain[0], 0.03);          // "30% more damage"
-        Assert.Equal(plain[1], with[1]);                      // the next one only
+        string seen = $"{Text(plain)} -> {Text(with)}";
+        output.WriteLine(seen);
+        Assert.True(plain[0] is [> 0, 0, 0], seen);
+        Assert.True(with[0][0] == plain[0][0] && with[0].Skip(1).All(e => Math.Abs(e / plain[0][0] - 0.5) < 0.03), seen);
+        Assert.True(with[1].SequenceEqual(plain[1]), seen);                // the next one only
         Assert.Equal(plain[0], Fight(A, parried: false)[0]);
         Assert.Equal(Fight(null, wait: 8)[0], Fight(A, wait: 8)[0]);      // 8 s
+        var (slam, more) = (Fight(null, "Thunderous Leap"), Fight(A, "Thunderous Leap"));
+        Assert.True(slam[0][0] > 0 && Math.Abs(more[0][0] / slam[0][0] - 1.3) < 0.03, $"{Text(slam)} -> {Text(more)}");
         SupportProof.Of("Ancestral Advantage", "ancestral_advantage_ancestrally_boost_next_X_attacks_on_consuming_parried", "ancestral_advantage_cooldown_ms", "ancestral_advantage_duration_ms");
     }
 
@@ -246,6 +262,22 @@ public class SupportFieldsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.True(more >= damage.Min * 0.5, $"{ground}: {more}");
         }
         SupportProof.Of("Catalysing Elements", "support_catalysing_elements_triggers_elemental_discharge");
+    }
+
+    // Without it nobody sees in the real client's run when and how hard a totem's slam hit.
+    [Fact]
+    public void Each_hit_of_a_totems_slam_is_in_the_trace()
+    {
+        if (!HitSupports) return;
+        var (s, at) = Font(null, 1, 200);
+        List<string> hits = [];
+        s.MonsterTrace = l => { if (l.StartsWith("lab-hit ", StringComparison.Ordinal)) hits.Add(l); };
+        int life = s.MonsterLife(0);
+        To(s, at, at + 6);
+        Assert.True(hits.Count > 1);
+        Assert.All(hits, l => Assert.Contains(" by minion:", l));
+        Assert.StartsWith($"lab-hit {s.MonsterId(0)} ", hits[0]);
+        Assert.Equal(life - s.MonsterLife(0), hits.Where(l => l.StartsWith($"lab-hit {s.MonsterId(0)} ", StringComparison.Ordinal)).Sum(l => l.Split(' ')[^1].Split("->") is [var b, var a] ? int.Parse(b) - int.Parse(a) : 0));
     }
 
     [Fact]

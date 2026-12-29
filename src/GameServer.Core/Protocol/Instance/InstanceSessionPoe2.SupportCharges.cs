@@ -26,7 +26,7 @@ public sealed partial class InstanceSessionPoe2
         BloodmoonEffect = "TriggeredSevirasWrathBeamPlayer", HitsBloody = "inflict_%_of_damage_as_corrupted_blood_on_hit";
     private const double MoonbeamReach = 60;        // active_skill_base_secondary_area_of_effect_radius: 6 metres
 
-    private static readonly (string Support, string Effect)[] EmpoweredSparks =
+    internal static readonly (string Support, string Effect)[] EmpoweredSparks =
         [("SupportEmpoweredSparksPlayer", "TriggeredEmpoweredSparkPlayer"), ("SupportEmpoweredSparksPlayerTwo", "TriggeredEmpoweredSparkPlayerTwo")];
 
     // The entry of SkillStatBag that names its skill: who generated a charge.
@@ -127,7 +127,7 @@ public sealed partial class InstanceSessionPoe2
     private const string QuillEffect = "TriggeredQuillburstPlayer";
 
     // The stat that arms, its buff, and how often each hit deals the Thorns damage.
-    private static readonly (string Stat, string Buff, int Times)[] ThornHits =
+    internal static readonly (string Stat, string Buff, int Times)[] ThornHits =
     [
         ("deal_thorns_damage_on_hit_for_X_hits_after_thorns_trigger", "deal_thorns_damage_on_hit_for_X_hits_after_thorns_trigger", 1),
         ("deal_thorns_damage_twice_on_hit_for_X_hits_after_thorns_trigger", "deal_thorns_damage_twice_on_hit_for_X_hits_after_thorns_trigger", 2),

@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 public class MinionCostSupportsPoe2Tests
 {
     const double Frame = 1 / 30.0;
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
     static uint Id(int slot = 0) => InstanceGemsPoe2.GemSkillId((byte)slot);
 
@@ -332,7 +332,7 @@ public class MinionCostSupportsPoe2Tests
             foreach (uint id in ids)
             {
                 double times = Of(id, "Splintered");
-                Assert.Equal(damage * (1 - less * times), Damage(id), 1.0);
+                Assert.Equal(damage * (1 - less * times), Damage(id) * Of(id, "PlacedDeals"), 1.0);
                 Assert.Equal(radius * Math.Sqrt(1 - less * times), Of(id, "TotemRadius") - InstanceSessionPoe2.AreaSlack, 0.01);
             }
         }
@@ -341,6 +341,41 @@ public class MinionCostSupportsPoe2Tests
         Assert.All(s.MinionsOf(Id()), id => Assert.Equal(2, Of(id, "Splintered")));
         SupportProof.Of(support, "number_of_totems_allowed_is_1", "support_splinter_totem_X_times", "support_splinter_totem_splinter_after_X_actions",
             "support_splinter_totem_damage_+%_final_each_splinter", "support_splinter_totem_area_of_effect_+%_final_each_splinter");
+    }
+
+    // A level 1 totem deals so few points that a share of whole ones shows: what each splinter hits for, over the first one's hit.
+    [Theory]
+    [InlineData("Splinter Totem I", 0.2)]
+    [InlineData("Splinter Totem II", 0.15)]
+    public void A_splinter_deals_its_share_of_a_small_hit_too(string support, double less)
+    {
+        if (!Ready) return;
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new(Gem("Shockwave Totem").Hash, 1, 0), new(Gem(support).Hash, 1, 0, 0)],
+            [Still(205, 200)], new Middle());
+        s.CombatRules = true;
+        s.BonusPlayerStats["totem_damage_+%"] = 100_000;
+        s.Arrange("wear", 0.1, PresetWorldPoe2.Items.Values.Where(t => t.Wieldable == 5 && Poe2Items.IsGearBase(t)).OrderBy(t => t.DropLevel).ThenBy(t => t.Row).First().Id);
+        s.Arrange("mana", 0.1, "on");
+        var hits = new Dictionary<uint, int>();
+        s.MonsterTrace = line =>
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"^lab-hit \d+ by minion:\S+ actor (\d+) .* life (\d+)->(\d+)");
+            if (m.Success) hits.TryAdd(uint.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value) - int.Parse(m.Groups[3].Value));
+        };
+        double t = Place(s, 0.2);
+        uint first = MinionOf(s);
+        for (double until = t + 9; t < until; t += Frame) s.Tick(t);
+        double Of(uint id) => Convert.ToDouble(Minion(s, id).GetType().GetField("Splintered")!.GetValue(Minion(s, id)));
+        var last = s.MinionsOf(Id()).Where(hits.ContainsKey).ToList();
+        Assert.NotEmpty(last);
+        Assert.All(last, id => Assert.Equal(1 - less * Of(id), hits[id] / (double)hits[first], 0.01));
+    }
+
+    sealed class Middle() : SteadyRandom(0)
+    {
+        public override int Next(int maxValue) => maxValue / 2;
+        public override int Next(int minValue, int maxValue) => minValue + (maxValue - minValue) / 2;
+        public override double NextDouble() => 0.5;
     }
 
     [Theory]

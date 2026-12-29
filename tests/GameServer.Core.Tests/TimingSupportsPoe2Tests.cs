@@ -15,7 +15,7 @@ public class TimingSupportsPoe2Tests : SkillSurveyKitPoe2
         if (!HitSupports) return;
         (double Lost, double Window) Of(string? with, bool perfect) => Snipe(Armed("Snipe", with), 1, perfect);
         double window = GemNamed("Snipe").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"] / 1000.0;
-        Assert.Equal(window - Math.Round(window * 1000 * 0.65) / 1000, Of(null, true).Window - Of(support, true).Window, 3);
+        Assert.Equal((window - Math.Round(window * 1000 * 0.65) / 1000) * SnipeStretch, Of(null, true).Window - Of(support, true).Window, 3);
         Assert.Equal(more, Of(support, true).Lost / Of(null, true).Lost, 2);
         Assert.Equal(1, Of(support, false).Lost / Of(null, false).Lost, 3);
         SupportProof.Of(support, "perfect_timing_window_ms_+%", "support_window_of_opportunity_perfect_timing_damage_+%_final");

@@ -175,6 +175,7 @@ public sealed partial class InstanceSessionPoe2
     private SpellCast? TriggeredSpell(uint skillId, Poe2Gems.Gem spell, (int X, int Y) at, double now)
     {
         if (GemOf(skillId) is not { } gem) return null;
+        spell = AsGoodAs(gem.Gem, spell);
         var supports = SupportsOf(gem.Slot);
         if (InstanceGemsPoe2.Skill(spell, gem.Level, gem.Slot, InstanceGemsPoe2.HandOf(_player.Skills), supports, playerStats: SkillPlayerStats(),
                 playerRecoveryPercent: PlayerCooldownRecovery()) is not { } record) return null;

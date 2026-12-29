@@ -17,7 +17,7 @@ public class SlamSupportsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         public override double NextDouble() => 0.5;
     }
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
     const uint Many = 100_000_000;
 

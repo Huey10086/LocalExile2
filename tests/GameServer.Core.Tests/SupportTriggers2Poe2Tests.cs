@@ -189,6 +189,28 @@ public class SupportTriggers2Poe2Tests(Xunit.Abstractions.ITestOutputHelper outp
         if (level == 1) SupportProof.Of("Battershout", "consume_armour_break_to_trigger_battershout_explosion", "cannot_break_armour");
     }
 
+    // Neither text names attacks or spells: a cry that hits breaks armour by them too, and none with Battershout.
+    [Theory]
+    [InlineData("armour_break_physical_damage_%_dealt_as_armour_break")]
+    [InlineData("armour_break_damage_%_dealt_as_armour_break")]
+    public void A_warcrys_own_hit_breaks_armour_by_the_players_stat(string stat)
+    {
+        if (!HitSupports) return;
+        (int Lost, int Broken) Fight(string? support, int share)
+        {
+            var target = Still(205, 200, Many);
+            var s = Equipped("Seismic Cry:20", support, [], target with { Object = target.Object with { Rarity = MonsterRarity.Rare }, LevelStats = new(60, Many, 0, 0, 0, 0, 1000) });
+            if (share > 0) s.BonusPlayerStats[stat] = share;
+            s.Handle(PresetWorldPoe2.UseAt(First, 0, 0), 0.5);
+            To(s, 0.51, 2);
+            return (Losses(s, 1)[0], 1000 - (int)s.MonsterArmour(0, 2));
+        }
+        Assert.Equal(0, Fight(null, 0).Broken);
+        var hit = Fight(null, 40);
+        Assert.InRange(hit.Broken, (int)(hit.Lost * 0.4) - 1, (int)(hit.Lost * 0.4) + 1);
+        Assert.Equal(0, Fight("Battershout", 40).Broken);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -311,6 +333,60 @@ public class SupportTriggers2Poe2Tests(Xunit.Abstractions.ITestOutputHelper outp
         SupportProof.At("Splintering Ice", level, "support_frozen_fragments_create_ice_fragment_every_X_life_lost");
     }
 
+    // The same two on Frost Wall's crystals, whose explosion is a spell's.
+    static (InstanceSessionPoe2 Session, (int X, int Y) Cell) Wall(string? support, int supportLevel = 1)
+    {
+        var s = Armed("Frost Wall", support, Many, gemLevel: 20, supportLevel: supportLevel);
+        s.TriggerRandom = new Middle(0);
+        Strike(s, 1, 3);
+        return (s, s.FrostWallCrystals.MinBy(o => Math.Abs(o.Cell.X - 205) + Math.Abs(o.Cell.Y - 200)).Cell);
+    }
+
+    [Fact]
+    public void Crystalline_Shards_impale_with_the_cold_of_a_walls_explosion()
+    {
+        if (!HitSupports) return;
+        (int Lost, IReadOnlyList<double> Impales) Fight(string? support)
+        {
+            var (s, cell) = Wall(support);
+            int life = s.MonsterLife(0);
+            s.BreakFrostWallCrystal(cell.X, cell.Y, false, 3);
+            To(s, 3.01, 3.3);
+            return (life - s.MonsterLife(0), s.MonsterImpales(0, 3.3));
+        }
+        var plain = Fight(null);
+        var with = Fight("Crystalline Shards");
+        output.WriteLine($"{plain.Lost} {string.Join(",", plain.Impales)} {with.Lost} {string.Join(",", with.Impales)}");
+        Assert.True(plain.Lost > 0);
+        Assert.Empty(plain.Impales);
+        Assert.InRange(Assert.Single(with.Impales) / (plain.Lost * InstanceSessionPoe2.ImpalePercent / 100.0), 0.99, 1.01);
+        Assert.Equal(plain.Lost, with.Lost);
+    }
+
+    [Theory]
+    [InlineData(1, 10)]
+    [InlineData(40, 7807)]
+    public void Splintering_Ice_sends_a_fragment_for_each_part_of_the_life_a_wall_lost(int level, int each)
+    {
+        if (!HitSupports) return;
+        int Pieces(string? support, params double[] hits)
+        {
+            var (s, cell) = Wall(support, level);
+            s.LeaveFrostWallLife(cell.X, cell.Y, 1_000_000);
+            foreach (double hit in hits) s.BreakFrostWallCrystal(cell.X, cell.Y, false, 3, hit);
+            int waiting = s.FragmentsWaiting.Count(p => p.Effect == "TriggeredSupportSplinteringIceIceFragmentSpellPlayer");
+            Assert.Equal(waiting, System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", 3).Result.Data).EnumerateArray().Count(e => e.GetProperty("kind").GetString() == "fragment"));
+            return waiting;
+        }
+        Assert.Equal(0, Pieces(null, each * 3));
+        Assert.Equal(0, Pieces("Splintering Ice", each - 1));
+        Assert.Equal(1, Pieces("Splintering Ice", each));
+        Assert.Equal(1, Pieces("Splintering Ice", each - 1, 1));        // hit after hit adds up
+        Assert.Equal(3, Pieces("Splintering Ice", each * 3 + each / 2));
+        Assert.Equal(5, Pieces("Splintering Ice", each * 7));           // no more than its stored uses
+        Assert.Equal(0, Pieces("Splintering Ice", double.MaxValue));    // shattered whatever its life
+    }
+
     [Theory]
     [InlineData(1, 583)]
     [InlineData(20, 28174)]
@@ -335,6 +411,39 @@ public class SupportTriggers2Poe2Tests(Xunit.Abstractions.ITestOutputHelper outp
         Assert.Equal((null, 2), (plain.Early, plain.Charges));
         Assert.Equal(perMinute, Effect("TriggeredCreepingChillPlayer").At(level)!.Combat!.Sets![0].Dot["cold"]);
         if (level == 1) SupportProof.Of("Creeping Chill", "support_creeping_chill_consume_X_power_charges_to_trigger_on_ice_crystals");
+    }
+
+    // Frost Wall: one charge for the use, chilled ground round every crystal, from when that crystal is up.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void Creeping_Chill_chills_the_ground_round_each_crystal_of_a_wall(int level)
+    {
+        if (!HitSupports) return;
+        ((int X, int Y)[] Crystals, GroundEffectInfoPoe2[] Grounds, int Charges, GroundEffectInfoPoe2[] After) Fight(string? support, int charges)
+        {
+            var s = Armed("Frost Wall", support, gemLevel: level);
+            s.GroundEffectsEnabled = true;
+            if (charges > 0) s.GainCharges(ChargeTypePoe2.Power, charges, 0.45);
+            Strike(s, 0.5, 3);
+            GroundEffectInfoPoe2[] Chilled() => [.. s.GroundEffectsNow.Where(g => g.Type == "ChilledGround")];
+            var (crystals, grounds) = (s.FrostWallCrystals.Select(o => o.Cell).Order().ToArray(), Chilled());
+            int left = s.Charges(ChargeTypePoe2.Power, 3);
+            // They are among the scene's effects.
+            var told = System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", 3).Result.Data).EnumerateArray().Select(e => e.GetProperty("kind").GetString()).ToList();
+            Assert.Equal((crystals.Length, grounds.Length), (told.Count(k => k == "ice_wall"), told.Count(k => k == "ground:ChilledGround")));
+            To(s, 3, 9);
+            return (crystals, grounds, left, Chilled());
+        }
+        var with = Fight("Creeping Chill", 2);
+        Assert.True(with.Crystals.Length >= 5);
+        Assert.Equal(1, with.Charges);
+        Assert.Equal(with.Crystals.Select(c => ((double)c.X, (double)c.Y)), with.Grounds.Select(g => g.Centre).Order());
+        Assert.All(with.Grounds, g => Assert.InRange(g.RadiusCells / InstanceSessionPoe2.AreaCells(12), 1, 4.01));
+        Assert.Empty(with.After);       // its 6 seconds
+        Assert.Empty(Fight("Creeping Chill", 0).Grounds);
+        var plain = Fight(null, 2);
+        Assert.Equal((0, 2), (plain.Grounds.Length, plain.Charges));
     }
 
     [Fact]

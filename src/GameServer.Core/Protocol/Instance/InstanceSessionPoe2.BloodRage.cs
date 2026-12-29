@@ -24,7 +24,7 @@ public sealed partial class InstanceSessionPoe2
             if (rage <= 0 || !SpendRage(rage, t, sent)) return sent;
             int chance = rage * SkillStatBag(cast.SkillId).GetValueOrDefault("blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed");
             int charges = chance / 100 + (ChargeRandom.Next(100) < chance % 100 ? 1 : 0);
-            if (charges > 0) sent.AddRange(GainChargesNow(ChargeTypePoe2.Frenzy, charges, t));
+            if (charges > 0) sent.AddRange(GainSkillCharges(cast.SkillId, ChargeTypePoe2.Frenzy, charges, t));
             return sent;
         }, cancellable: true);
         return [];

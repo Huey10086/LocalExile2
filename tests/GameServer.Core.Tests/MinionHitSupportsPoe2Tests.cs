@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// each by the amount of its text, at the gem's first and last level.</summary>
 public class MinionHitSupportsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
     static readonly Lazy<Poe2HitTypes> Types = new(() => Poe2HitTypes.Load(PresetWorldPoe2.Table("monster-hit-types.json")));
 
@@ -74,7 +74,7 @@ public class MinionHitSupportsPoe2Tests
             var minion = Minion(s);
             minion.GetType().GetField("Casting")!.SetValue(minion, parts);
             int before = s.MonsterLife(0);
-            WornStats.Call(s, "MinionHitDamage", minion, 0, 1000, 1d);
+            WornStats.Call(s, "MinionDamagesMonster", minion, 0, 1000, 1d);
             return before - s.MonsterLife(0);
         }
         var fire = new DamagePoe2(0, 1000, 0, 0, 0);
@@ -202,6 +202,17 @@ public class MinionHitSupportsPoe2Tests
         double plain = Hit(0.9999);
         Assert.Equal(2.75, Hit(0.0398) / plain, 2);
         Assert.Equal(1, Hit(0.0402) / plain, 2);
+    }
+
+    // Pinpoint Critical's "30% less Critical Damage Bonus", Overextend's "30% more": of a minion's 100 %.
+    [Theory]
+    [InlineData("Pinpoint Critical", 1.7)]
+    [InlineData("Supercritical + Pinpoint Critical", 1 + 1.75 * 0.7)]
+    public void A_minions_critical_hits_have_the_supports_more(string support, double factor)
+    {
+        if (!Ready) return;
+        double Hit(double roll) { var s = World("Skeletal Warrior", support, 20); s.CombatRandom = new ItemWorldPoe2.Always(roll); return Deals(s); }
+        Assert.Equal(factor, Hit(0.001) / Hit(0.9999), 0.01);
     }
 
     // "50% less Area of Effect": 70 % of the radius, in whole percents as the client has it.

@@ -66,8 +66,8 @@ public class SupportActionsPoe2Tests : SkillSurveyKitPoe2
         // No repeats of the action: the record says so, and has none of the stats that the client adds up for their number (base_attack_,
         // skill_, base_melee_attack_, base_spell_ and non_travel_attack_skill_repeat_count).
         var stats = StatsOfRecord(sent[record], skill);
-        Assert.Equal(1, stats[Protocol.Poe2Build.Stat(0x37b8)]);
-        Assert.DoesNotContain(stats.Keys, k => k is 0xdb or 0xd5 || k == Protocol.Poe2Build.Stat(0x4d8) || k == Protocol.Poe2Build.Stat(0x8a2) || k == Protocol.Poe2Build.Stat(0x3a73));
+        Assert.Equal(1, stats[0x37b9u]);
+        Assert.DoesNotContain(stats.Keys, k => k is 0xdb or 0xd5 || k == 0x4d9u || k == 0x8a3u || k == 0x3a74u);
         Assert.Empty(ActionsIn(LeapWith(null).Sent));
         Assert.Empty(ActionsIn(LeapWith(support, shown: false).Sent));
     }
@@ -137,9 +137,9 @@ public class SupportActionsPoe2Tests : SkillSurveyKitPoe2
     [Theory]
     [InlineData("corrupted_blood", true)]
     [InlineData("all", true)]
-    [InlineData(null, false)]
-    [InlineData("skill_additional_usage_condition_usages", false)]
-    public void The_client_is_told_a_monsters_corrupted_blood_once_the_name_is_opened(string? names, bool told)
+    [InlineData(null, true)]
+    [InlineData("-corrupted_blood", false)]
+    public void The_client_is_told_a_monsters_corrupted_blood_unless_the_name_is_closed(string? names, bool told)
     {
         if (!HitSupports) return;
         var s = Armed("Infernal Cry", "Corrupting Cry I", Many);

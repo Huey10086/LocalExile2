@@ -75,6 +75,99 @@ public class RemnantSupportsPoe2Tests : SkillSurveyKitPoe2
         SupportProof.Of("Selfless Remnants", "remnants_affect_allies_in_presence_instead");
     }
 
+    // The whole way from the key: Frost Bomb bursts about four seconds after its cast; what it leaves is collected from any distance
+    // (infusions_have_infinite_pickup_range), so the player has it at once.
+    [Theory]
+    [InlineData(null, 0, 0, 1)]
+    [InlineData("Abundant Remnants I", 24, 0, 2)]
+    [InlineData("Abundant Remnants I", 25, 0, 1)]
+    [InlineData("Abundant Remnants II", 34, 0, 2)]
+    [InlineData("Abundant Remnants II", 35, 0, 1)]
+    [InlineData("Remnant Resonance", 0, 5, 1)]
+    [InlineData("Selfless Remnants", 0, 0, 0)]
+    public void Frost_Bombs_remnants_are_supported(string? support, int roll, double delay, int infusions)
+    {
+        if (!HitSupports) return;
+        double First(string? with, out int most)
+        {
+            var s = Armed("Frost Bomb", with);
+            s.ChargeRandom = new Fixed(roll);
+            most = 0;
+            double first = double.NaN;
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 30, 0), 0.5);
+            s.Handle(Release, 0.52);
+            for (double t = 0.53; t < 12; t += Frame)
+            {
+                s.Tick(t);
+                most = Math.Max(most, s.Infusions(InfusionPoe2.Cold));
+                if (most > 0 && double.IsNaN(first)) first = t;
+            }
+            return first;
+        }
+        double plain = First(null, out int one), at = First(support, out int count);
+        Assert.Equal((1, infusions), (one, count));
+        if (infusions == 0) Assert.True(double.IsNaN(at));
+        else Assert.InRange(at - plain, delay - 0.05, delay + 0.05);
+    }
+
+    // A critical hit on a shocked enemy leaves the Mana Remnant, and the player is put beside it with little mana left: what comes at once, and when.
+    [Theory]
+    [InlineData(null, 1, 0)]
+    [InlineData("Remnant Potency", 1.25, 0)]
+    [InlineData("Remnant Resonance", 1.4, 5)]
+    public void A_mana_remnant_of_a_critical_hit_gives_its_mana(string? support, double more, double delay)
+    {
+        if (!HitSupports) return;
+        var s = Equipped("Mana Remnants:4", support, ["Lightning Arrow:1"], Still(218, 200, Many));
+        s.Arrange("wear", 0.02, BestFor(GemNamed("Lightning Arrow"))!);
+        s.Arrange("mana", 0.02, "off");
+        s.BonusPlayerStats["mana_regeneration_rate_+%"] = -1000;
+        s.CombatRandom = new Middle(0);       // every hit is a critical one
+        Run(s, 0.03, 0.5);
+        if (!((System.Collections.IEnumerable)s.Arrange("active", 0.5).Result.Data!).Cast<object>().Any(n => $"{n}".Contains("Mana Remnants")))
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 0, 0), 0.5);
+        Run(s, 0.51, 1);
+        Assert.True(s.Arrange("afflict", 1, "shocked", "1").Result.Ok);
+        s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(1), s.MonsterId(0), 218, 200), 1.1);
+        s.Handle(Release, 1.12);
+        for (double t = 1.13; t < 3 && s.Remnants.Count == 0; t += Frame) s.Tick(t);
+        Assert.Equal((218, 200), Assert.Single(s.Remnants));
+        Run(s, 3, 3.2);
+        Assert.True(s.Arrange("spend", 3.2, "to", "20%").Result.Ok);
+        Assert.True(s.Arrange("tp", 3.2, "216", "202").Result.Ok);
+        int before = s.PlayerMana;
+        double given = double.NaN;
+        for (double t = 3.21; t < 10; t += Frame) { s.Tick(t); if (double.IsNaN(given) && s.PlayerMana != before) given = t; }
+        double mana = GemNamed("Mana Remnants").At(4)!.Combat!.Sets![0].Stats["mana_remnants_mana_gain_per_globe"];
+        Assert.Equal((int)(mana * more + 0.5), s.PlayerMana - before);
+        Assert.InRange(given, 3.2 + delay, 3.3 + delay);
+    }
+
+    static void Run(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += Frame) s.Tick(t); }
+
+    // Snap's remnant lies where the frozen enemy was (dead of it: a living body on the remnant is reached from further off).
+    [Theory]
+    [InlineData("Harmonic Remnants I", 5, 6)]
+    [InlineData("Harmonic Remnants II", 6, 7)]
+    public void Snaps_remnant_is_collected_from_further_away(string support, int reached, int past)
+    {
+        if (!HitSupports) return;
+        int Collected(string? with, int cells)
+        {
+            var s = Armed("Snap", with, life: 1);
+            InfusionsPoe2Tests.Afflict(s, 0, "FrozenUntil", 9);
+            PutPlayer(s, 180, 200, 0.45);
+            Strike(s, 0.5, 2.5);
+            Assert.True(s.MonsterLife(0) <= 0);
+            var at = Assert.Single(s.Remnants);
+            PutPlayer(s, at.X - cells, at.Y, 2.55);
+            s.Tick(2.6);
+            Assert.Equal(1, s.Remnants.Count + s.Infusions(InfusionPoe2.Cold));
+            return s.Infusions(InfusionPoe2.Cold);
+        }
+        Assert.Equal((1, 0, 1, 0), (Collected(null, 4), Collected(null, reached), Collected(support, reached), Collected(support, past)));
+    }
+
     [Theory]
     [InlineData("Harmonic Remnants I", 5, 6)]     // 4 cells × 1.4 = 5.6
     [InlineData("Harmonic Remnants II", 6, 7)]    // 6.4

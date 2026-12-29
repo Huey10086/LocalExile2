@@ -41,7 +41,7 @@ public class RequirementSupportsPoe2Tests : SkillSurveyKitPoe2
             return Enumerable.Range(0, 91).Where(i => s.MonsterCorruptedBlood(i) > 0).Max(i => i == 0 ? 5 : 6 + i);
         }
         int one = Reached("Corrupting Cry I"), two = Reached("Corrupting Cry II");
-        Assert.InRange(one, two * Math.Sqrt(0.7) - 0.1, two * Math.Sqrt(0.7) + 2);
+        Assert.Equal((int)(two * Math.Sqrt(0.7)), one);     // a radius is cut to whole cells
         SupportProof.Of("Corrupting Cry I", "support_corrupting_cry_area_of_effect_+%_final");
     }
 
@@ -207,6 +207,25 @@ public class RequirementSupportsPoe2Tests : SkillSurveyKitPoe2
         SupportProof.Of(support, "hazard_rearm_surpassing_%_chance");
     }
 
+    // "This can cause the Skill to become unusable if it has no Cooldown uses": Cluster Trap has one.
+    [Fact]
+    public void Multitrap_takes_the_only_use_of_a_trap_away()
+    {
+        if (!HitSupports) return;
+        uint skill = InstanceGemsPoe2.GemSkillId(0);
+        int Thrown(string? with)
+        {
+            var s = Equipped("Cluster Trap", with, [], [Still(500, 200, Many)]);
+            s.Arrange("wear", 0.01, "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1");
+            s.Handle(PresetWorldPoe2.UseAt(skill, 30, 0), 1);
+            s.Handle(Release, 1.02);
+            for (double t = 1.03; t < 2; t += Frame) s.Tick(t);
+            return s.Traps.Count;
+        }
+        Assert.True(Thrown(null) > 0);
+        Assert.Equal(0, Thrown("Multitrap"));
+    }
+
     // A throw lays two traps round the aimed place and spends two uses; with one use left it lays one there. Each trap deals less.
     [Fact]
     public void Multitrap_throws_two_traps_for_two_uses()
@@ -244,7 +263,7 @@ public class RequirementSupportsPoe2Tests : SkillSurveyKitPoe2
         Assert.Equal((230, 200), Assert.Single(plain[1].Cells));
         var two = Lay("Multitrap");
         // Client 1.0.1: two more traps instead of one, a use less, and a fifth less damage instead of 30 %.
-        bool now101 = Protocol.Poe2Build.Is101;
+        bool now101 = true;
         int thrown = now101 ? 3 : 2;
         Assert.True(two[0].Left >= 3, $"{two[0].Left} uses");
         Assert.Equal(plain[0].Left - (now101 ? 1 : 0), two[0].Left);
@@ -286,6 +305,7 @@ public class RequirementSupportsPoe2Tests : SkillSurveyKitPoe2
         Assert.True(bare > 0);
         double share = now101 ? 0.8 : 0.7;
         Assert.InRange(less / bare, share - 0.02, share + 0.02);
+        if (now101) SupportProof.Of("Multitrap", "base_added_cooldown_count");
         SupportProof.Of("Multitrap", "base_number_of_additional_traps_to_attempt_to_throw", now101 ? "support_multithrow_damage_+%_final" : "support_clustertrap_damage_+%_final");
     }
 

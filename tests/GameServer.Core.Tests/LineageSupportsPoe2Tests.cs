@@ -130,9 +130,9 @@ public class LineageSupportsPoe2Tests : SkillSurveyKitPoe2
         double[] more = [1.15, 1.3, 1.45, 1.45, 1, 1.15];
         for (int k = 0; k < more.Length; k++) Assert.Equal(more[k], rhythm[k].Lost / plain[k].Lost, 0.01);
         // 100 % longer, and 50 % less for each stack before the use.
-        double own = GemNamed("Snipe").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"] / 1000.0;
+        double own = GemNamed("Snipe").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"] / 1000.0, stretch = SupportRecordFinalsPoe2Tests.Stretch(Armed("Snipe", null), GemNamed("Snipe"));
         double[] wider = [1, 0.5, 0, -0.5, -0.5, 1];
-        for (int k = 0; k < wider.Length; k++) Assert.Equal(Math.Max(0.1, own * (1 + wider[k])) - own, rhythm[k].Window - plain[k].Window, 0.002);
+        for (int k = 0; k < wider.Length; k++) Assert.Equal(Math.Max(0.1, own * stretch * (1 + wider[k])) - own * stretch, rhythm[k].Window - plain[k].Window, 0.002);
         SupportProof.Of("Tasalio's Rhythm", "gain_X_tasalios_perfection_on_perfect_timing", "perfect_timing_window_ms_+%");
     }
 
@@ -510,6 +510,20 @@ public class LineageSupportsPoe2Tests : SkillSurveyKitPoe2
         }
         Assert.Equal((0, 0, 2), (Charges(null, 2), Charges(support, 0), Charges(support, 2)));
         SupportProof.Of(support, "chance_%_to_gain_a_power_charge_per_combo_spent");
+    }
+
+    [Fact]
+    public void Ailiths_Chimes_counts_the_Combo_of_Mantra_of_Destruction()
+    {
+        if (!HitSupports) return;
+        int Charges(string? with)
+        {
+            var s = Leveled("Mantra of Destruction", with, 1, Still(205, 200, Many));
+            GiveCombo(s, First, 8, 0.5);
+            s.Handle(PresetWorldPoe2.UseAt(First, 0, 0), 1);
+            return ((SkillChargesPoe2)Hidden(s, "_charges")!).Count(ChargeTypePoe2.Power, 1.1);
+        }
+        Assert.Equal((0, 3), (Charges(null), Charges("Ailith's Chimes")));
     }
 
     // ---- More of what other supports do ----

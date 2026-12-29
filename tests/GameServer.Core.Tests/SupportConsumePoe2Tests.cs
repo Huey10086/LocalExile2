@@ -606,6 +606,24 @@ public class SupportConsumePoe2Tests(Xunit.Abstractions.ITestOutputHelper output
         SupportProof.Of("Energy Capacitor", "skill_maximum_energy_+%");
     }
 
+    // What the client writes on the icon: the energy in percent of the most. 10 for each of a frozen unique's 20 Power, of 500.
+    [Theory]
+    [InlineData(null, 40)]
+    [InlineData("Boundless Energy I", 54)]
+    [InlineData("Energy Capacitor", 22)]
+    public void A_frozen_uniques_energy_shows_on_an_invocation(string? support, int percent)
+    {
+        if (!HitSupports) return;
+        List<SavedGem> gems = [new(GemNamed("Elemental Invocation").Hash, 1, 0), new(GemNamed("Ice Nova").Hash, 1, 0, 0)];
+        if (support is not null) gems.Add(new(GemNamed(support).Hash, 1, 0, 1));
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, ClassOf(GemNamed("Ice Nova")), gems, [new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
+            new MonsterObjectPoe2(205, 200, Many, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Unique }) { LevelStats = new(60, 1000, 0, 0, 0, 0, 0) }], new Middle());
+        To(s, 0.1, 1);
+        Assert.True(s.Arrange("afflict", 1, "frozen", "1").Result.Ok);
+        To(s, 1, 1.2);
+        Assert.Equal(percent, (int)WornStats.Call(s, "EnergyPercent", First)!);
+    }
+
     [Fact]
     public void Energy_Retention_gives_half_back()
     {
@@ -884,10 +902,21 @@ public class SupportConsumePoe2Tests(Xunit.Abstractions.ITestOutputHelper output
         Assert.True(near[0] == 0 && near[1] == 0 && near[2] > 0);
         int[] plain = Shoot(skill, null, Still(230, 200, Many), Still(250, 200, Many), Still(272, 200, Many)).Lost;
         Assert.True(plain[0] > 0 && plain[2] == 0);
-        double At(string? with, int x) => Shoot(skill, with, Still(x, 200, Many)).When[0];
-        double v = 50 / (At(null, 270) - At(null, 220)), saved = At(null, 270) - At("Phasing", 270);
-        output.WriteLine($"{v} {saved}");
-        Assert.InRange(saved, 70 / v * (1 - 1 / 1.4) * 0.9, 70 / v * (1 - 1 / 1.4) * 1.1);
+        // From leaving her to the hit, the same way with and without it, by ticks of less than a millisecond: both are seen with a tick.
+        double Takes(string? with)
+        {
+            var s = Equipped(skill, with, [], [Still(270, 200, Many)]);
+            double t = 0.53, left = 0;
+            s.MonsterTrace = l => { if (left == 0 && l.StartsWith("lab-shot ", StringComparison.Ordinal)) left = t; };
+            s.Handle(PresetWorldPoe2.UseOn(First, s.MonsterId(0), 270, 200), 0.5);
+            s.Handle(Release, 0.52);
+            for (; t < 5 && s.MonsterLife(0) == Many; t += Frame / 40) s.Tick(t);
+            Assert.True(left > 0 && s.MonsterLife(0) < Many, $"{skill} {with}: left at {left}");
+            return t - Frame / 40 - left;
+        }
+        double without = Takes(null), faster = Takes("Phasing");
+        output.WriteLine($"{without} {faster}");
+        Assert.Equal(1.4, without / faster, 0.03);
         SupportProof.Of("Phasing", "enemies_within_x_units_avoid_your_projectiles", "base_projectile_speed_+%");
     }
 
@@ -953,7 +982,7 @@ public class SupportConsumePoe2Tests(Xunit.Abstractions.ITestOutputHelper output
         }
         output.WriteLine($"{struck} of {uses}");
         Assert.InRange(struck / (double)uses, least, most);
-        Assert.Equal(percent, InstanceGemsPoe2.RolledStats(s.GemModifiers(First)).Where(x => x.Key == Protocol.Poe2Build.Stat(0x491d)).Sum(x => x.Value));
+        Assert.Equal(percent, InstanceGemsPoe2.RolledStats(s.GemModifiers(First)).Where(x => x.Key == 0x491eu).Sum(x => x.Value));
     }
 
     [Fact]
@@ -997,18 +1026,23 @@ public class SupportConsumePoe2Tests(Xunit.Abstractions.ITestOutputHelper output
         InstanceSessionPoe2 World(string? with, int near) => Leveled("Mace Strike", with, 1,
             [Still(205, 200, Many), .. Enumerable.Range(1, near - 1).Select(k => Still(200, 200 + 3 * k, Many))]);
         // The mean of a hit in the span between the least and the most it can deal: a half, two thirds of the better of two.
-        int low = 0, high = 0;
-        double Mean(string? with, int near)
+        List<int> Dealt(string? with, int near)
         {
             var s = WithMana(World(with, near));
             Put(s, "_random", new Random(7));
             var dealt = new List<int>();
             for (int k = 0; k < 400; k++) dealt.Add(Lost(s, 0.5 + 2 * k, 1.9));
-            if (low == 0) (low, high) = (dealt.Min(), dealt.Max());
+            return dealt;
+        }
+        List<int> without = [], amongFour = [], amongFive = [];
+        Parallel.Invoke(() => without = Dealt(null, 5), () => amongFour = Dealt(support, 4), () => amongFive = Dealt(support, 5));
+        int low = without.Min(), high = without.Max();
+        double Mean(List<int> dealt)
+        {
             Assert.DoesNotContain(0, dealt);
             return (dealt.Average() - low) / (high - low);
         }
-        double plain = Mean(null, 5), few = Mean(support, 4), five = Mean(support, 5);
+        double plain = Mean(without), few = Mean(amongFour), five = Mean(amongFive);
         output.WriteLine($"{plain} {few} {five}");
         Assert.Equal(0.5, plain, 0.04);
         Assert.Equal(0.5, few, 0.04);

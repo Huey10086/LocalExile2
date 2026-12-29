@@ -119,7 +119,7 @@ public class SupportHitsPoe2Tests : SkillSurveyKitPoe2
         Assert.Equal(plain.Damage, without.Damage);
         Assert.Equal(plain.Damage, late.Damage);
         Assert.InRange(half.Bar, 0.3, 0.5);
-        Assert.Equal(1 + more / 100.0, half.Damage / plain.Damage, 2);
+        Assert.Equal(1 + more / 100.0, half.Damage / plain.Damage, (1 + more / 100.0) / plain.Damage);     // both hits are rounded down: less than a point each
         Assert.Equal(1, without.Stun / plain.Stun, 3);
         Assert.Equal(1 + half.Bar * stun, half.Stun / half.Damage / (plain.Stun / plain.Damage), 2);
         SupportProof.Of(support, ["support_max_attack_damage_+%_final_if_current_poise_is_nonzero",

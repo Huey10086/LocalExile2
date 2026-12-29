@@ -113,6 +113,22 @@ public class SupportArmedUsesPoe2Tests(Xunit.Abstractions.ITestOutputHelper outp
         SupportProof.Of(support, "deal_thorns_damage_on_hit_for_X_hits_after_thorns_trigger");
     }
 
+    // The scene's blow is answered as a monster's own, and what the answer arms works on while nothing can hurt her.
+    [Fact]
+    public void A_blow_is_answered_with_Thorns_and_arms_Quill_Burst()
+    {
+        if (!HitSupports) return;
+        var s = Equipped("Mace Strike", "Quill Burst", [], Still(205, 200, Many), Still(217, 200, Many));
+        s.HitStats = true;
+        Tell(s, Thorns);
+        Assert.True(s.Arrange("life", 0.55, "on").Result.Ok);
+        Assert.True(s.Arrange("hurt", 0.6, "10").Result.Ok);
+        Assert.Equal(1000, Many - s.MonsterLife(0));
+        int had = s.MonsterLife(1);
+        UseFirst(s, 1, 2.9);
+        Assert.InRange(had - s.MonsterLife(1), 1000, 1999);
+    }
+
     [Fact]
     public void Quill_Burst_deals_the_thorns_damage_round_the_struck_target_three_times()
     {

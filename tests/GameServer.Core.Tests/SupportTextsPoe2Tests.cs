@@ -339,6 +339,25 @@ public class SupportTextsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         SupportProof.Of("Potent Exposure", "exposure_effect_+%");
     }
 
+    // Frost Bomb lays an exposure of its own, 50 % after its last pulse: the support makes that stronger too.
+    [Fact]
+    public void Potent_Exposure_makes_the_supported_skills_own_exposure_stronger()
+    {
+        if (!HitSupports) return;
+        int Exposed(params string[] supports)
+        {
+            var s = EquippedWith("Frost Bomb", supports, 1, Still(205, 200, Many));
+            s.Arrange("mana", 0.49, "on");
+            s.Handle(PresetWorldPoe2.UseAt(First, 5, 0), 0.5);
+            s.Handle(Release, 0.52);
+            int most = 0;
+            for (double t = 0.53; t < 8; t += Frame) { s.Tick(t); most = Math.Max(most, s.MonsterExposure(0, Poe2DamageType.Fire, t)); }
+            return most;
+        }
+        var (plain, stronger) = (Exposed(), Exposed("Potent Exposure"));
+        Assert.True((plain, stronger) == (50, 65), $"{plain} % alone, {stronger} % with the support");
+    }
+
     [Fact]
     public void Infusion_Inhibitor_keeps_the_infusion_and_deals_more_with_one()
     {

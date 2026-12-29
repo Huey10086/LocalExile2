@@ -156,7 +156,30 @@ public class SupportLineageTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelpe
     }
 
     [Fact]
-    public void Darktongues_Reproach_takes_the_pin_away()
+    public void Darktongues_Reproach_consumes_the_pin()
+    {
+        if (!HitSupports) return;
+        (bool Pinned, int Told, int Spires) Fight(string? with)
+        {
+            var s = Equipped("Frostbolt", with, [], Still(230, 200, Many));
+            s.HitStats = s.StunBar = true;
+            int spires = 0, told = 0;
+            s.MonsterTrace = line => { if (line.Contains("lab-hit") && line.Contains("TriggeredBoneSpirePlayer")) spires++; };
+            Assert.True(s.Arrange("afflict", 1, "pinned").Result.Ok);
+            Assert.True(s.MonsterPinned(0, 1));
+            s.Handle(PresetWorldPoe2.UseOn(First, s.MonsterId(0), 230, 200), 1);
+            s.Handle(Release, 1.02);
+            for (double t = 1.03; t < 3.8; t += 0.01) told += s.Tick(t).Count(m => (m[0] << 8 | m[1]) == InstanceBuffsPoe2.RemoveBuffId);
+            return (s.MonsterPinned(0, 3.8), told, spires);      // it lasts 3 s of its own
+        }
+        var plain = Fight(null);
+        var with = Fight("Darktongue's Reproach");
+        // The client is told that the pin is over.
+        Assert.True(plain is (true, _, 0) && with is (false, _, 1) && with.Told == plain.Told + 1, $"{plain} -> {with}");
+    }
+
+    [Fact]
+    public void Darktongues_Reproach_builds_no_pin_itself()
     {
         if (!HitSupports) return;
         double Built(string? with)
@@ -170,6 +193,23 @@ public class SupportLineageTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelpe
         Assert.True(Built(null) > 0);
         Assert.Equal(0, Built("Darktongue's Reproach"));
         SupportProof.Of("Darktongue's Reproach", "cannot_pin");
+    }
+
+    // The charge that Boneshatter itself gains, on a target primed for the stun.
+    [Fact]
+    public void The_charge_a_boneshatter_gains_arms_the_next_attack()
+    {
+        if (!HitSupports) return;
+        int Armed(string? with)
+        {
+            var s = Equipped("Boneshatter:20", with, [], [Still(205, 200, Many)]);
+            s.StunMessages = s.StunBar = true;
+            Assert.True(s.Arrange("buildup", 0.9, "stun", "primed").Result.Ok);
+            UseFirst(s, 1, 2.5);
+            Assert.Equal(1, s.Charges(ChargeTypePoe2.Endurance, 2.5));
+            return s.BloodmoonUses;
+        }
+        Assert.Equal((0, 1), (Armed(null), Armed("Greatwolf's Bane")));
     }
 
     [Theory]

@@ -245,7 +245,7 @@ public class MinionsPoe2TestsSupports
         if (!raising) session.Tick(0.6);
         uint gem = Assert.Single(session.SkillSlots).Id, inventory = InstanceGemsPoe2.SkillSlotsInventoryId;
         string click = inventory.ToString("X8") + gem.ToString("X8") + "00000000";
-        Assert.NotEmpty(session.Handle(Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003800" + click + "00FF0000" : "003900" + click + "FF0000"), removed));
+        Assert.NotEmpty(session.Handle(Convert.FromHexString("003800" + click + "00FF0000"), removed));
         Assert.Empty(session.GemModifiers(Slot(0)).Applied);
 
         var before = Run(session, removed, 6.8);

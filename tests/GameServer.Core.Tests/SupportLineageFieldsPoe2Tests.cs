@@ -215,3 +215,60 @@ public class SupportLineageFieldsPoe2Tests(Xunit.Abstractions.ITestOutputHelper 
         foreach (string s in new[] { "Tawhoa's Tending", "Cirel's Cultivation" }) Assert.Equal((true, false), (Supports("Shockwave Totem", s), Supports("Boneshatter", s)));
     }
 }
+
+/// <summary>Sets a switch of the server (FragmentsShown), so it runs alone.</summary>
+[Collection(SharedState.Name)]
+public class FragmentPlacesPoe2Tests : SkillSurveyKitPoe2
+{
+    // The client fires a skill's fragments itself, where its own random numbers say: it is told of them once, and the server's lie there.
+    [Theory]
+    [InlineData("TriggeredSupportFrozenSpiteIceFragmentPlayer", false, 3)]
+    [InlineData("TriggeredHaemocrystalsPlayer", false, 4)]
+    [InlineData("EscapeShotIceFragmentPlayer", true, 6)]
+    public void Fragments_are_shown_and_lie_where_the_client_draws_them(string effect, bool attack, int count)
+    {
+        (List<byte[]> Shown, List<(int X, int Y)> Cells, int Lost) Fire(bool shown)
+        {
+            var was = InstanceSessionPoe2.FragmentsShown;
+            InstanceSessionPoe2.FragmentsShown = shown;
+            try
+            {
+                var s = Equipped("Infernal Cry", null, ["Frozen Locus", "Escape Shot"], Still(205, 200, Many));
+                s.Arrange("wear", 0.5, BestFor(GemNamed("Escape Shot"))!);
+                object ready = WornStats.Call(s, "Ready", InstanceGemsPoe2.GemSkillId(2), PresetWorldPoe2.Gems.Triggered(effect), (205, 200), 3.0, 1.0, 0, new[] { (Poe2DamageType.Cold, 100) })!;
+                if (attack) WornStats.Call(s, "ScatterFragments", Of(ready, "Use"), count, (205, 200), 3.0);
+                else WornStats.Call(s, "ScatterFragments", ready, (205, 200), count, 3.0, null);
+                List<(int X, int Y)> cells = attack
+                    ? [.. ((IList)Hidden(s, "_fragments")!).Cast<object>().SelectMany(g => (List<(int X, int Y)>)Of(g, "Cells")!)]
+                    : [.. s.FragmentsWaiting.Select(f => (f.X, f.Y))];
+                int before = s.MonsterLife(0);
+                List<byte[]> sent = [];
+                for (double t = 3.03; t < 7; t += 0.03) sent.AddRange(s.Tick(t).Where(m => m[0] << 8 == (InstanceSkillsPoe2.TriggeredActionId & 0xff00) && m[1] == (InstanceSkillsPoe2.TriggeredActionId & 0xff)));
+                Assert.Equal(0, s.FragmentsWaiting.Count + s.WaitingFragments);
+                return (sent, cells, before - s.MonsterLife(0));
+            }
+            finally { InstanceSessionPoe2.FragmentsShown = was; }
+        }
+        Assert.Empty(Fire(false).Shown);
+        var with = Fire(true);
+        var action = Assert.Single(with.Shown);
+        ushort sequence = (ushort)(action[17] << 8 | action[18]);
+        uint s0 = (uint)(action[2] << 24 | action[3] << 16 | action[4] << 8 | action[5]);
+        var stats = PresetWorldPoe2.Gems.Triggered(effect)!.Effect.Sets![0].Stats;
+        int least = stats["skill_fragment_min_firing_distance"], most = stats["skill_fragment_max_firing_distance"];
+        Assert.Equal(count, with.Cells.Count);
+        bool seeks = stats.GetValueOrDefault("skill_fragment_auto_aim_radius") > 0;
+        for (int k = 0; k < count; k++)
+        {
+            double far = Math.Sqrt(Math.Pow(with.Cells[k].X - 205, 2) + Math.Pow(with.Cells[k].Y - 200, 2));
+            Assert.InRange(far, seeks ? 0 : least - 1, most + 1);
+        }
+        // The way she faces is the only thing the message does not say: one turn fits all of them.
+        if (!seeks) Assert.Contains(Enumerable.Range(0, 3600), turn => Enumerable.Range(0, count).All(k =>
+        {
+            var (by, late) = InstanceSessionPoe2.FragmentPlace(sequence, k, count, s0, (Math.Cos(turn * Math.PI / 1800), Math.Sin(turn * Math.PI / 1800)), least, most);
+            Assert.InRange(late, 0, 0.177);
+            return Math.Abs(by.X + 205 - with.Cells[k].X) <= 1 && Math.Abs(by.Y + 200 - with.Cells[k].Y) <= 1;
+        }));
+    }
+}

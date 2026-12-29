@@ -16,7 +16,7 @@ public class PinSupportsPoe2Tests
         public override double NextDouble() => Value;
     }
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
     static uint Skill => InstanceGemsPoe2.GemSkillId(0);
     const uint Many = 100_000_000;
@@ -61,7 +61,7 @@ public class PinSupportsPoe2Tests
     [Fact]
     public void Bone_Shrapnel_bars_pin_buildup_only_on_the_supported_hit()
     {
-        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        if (!Ready) return;
         var s = World(Many, 0, "Bone Shrapnel");
         s.BonusPlayerStats["base_physical_damage_can_pin"] = 1;
         Assert.True(Slam(s, 1).Damage > 0);

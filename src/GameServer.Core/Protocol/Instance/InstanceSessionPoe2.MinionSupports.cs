@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
             || S(PassiveStatBag(), "companions_are_gigantic") != 0 && GemOf(skillId)?.Gem.Effect.Is(CreatesCompanion) == true) ? GiganticMore : 1;
 
     // The size the client draws it at (actor_scale_+%, as a rare monster's).
-    private static readonly (uint Key, int Value) GiganticSize = (Poe2MonsterRarity.ActorScaleKey, 20);
+    internal static readonly (uint Key, int Value) GiganticSize = (Poe2MonsterRarity.ActorScaleKey, 20);
 
     // "Your Minions are Gigantic if they have Revived Recently": it grows as it comes back and shrinks again, keeping at most its own
     // life (ours: it comes back with the larger life whole).

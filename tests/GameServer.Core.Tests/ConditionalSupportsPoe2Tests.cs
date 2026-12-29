@@ -78,8 +78,9 @@ public class ConditionalSupportsPoe2Tests
     }
 
     [Theory]
-    [InlineData(10, When.CloseBy, 0.965)]    // 1.087 m
-    [InlineData(48, When.FarAway, 0.491)]    // 5.217 m
+    [InlineData(10, When.CloseBy, 1)]        // 1 m
+    [InlineData(15, When.CloseBy, 0.8)]      // 1.5 m
+    [InlineData(48, When.FarAway, 0.371)]    // 4.8 m
     [InlineData(80, When.FarAway, 1)]
     public void The_distance_counts_from_the_player(int cells, string condition, double times)
     {

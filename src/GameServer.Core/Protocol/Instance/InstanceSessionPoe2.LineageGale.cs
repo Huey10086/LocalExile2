@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         return legs;
     }
 
-    private sealed class GaleTwister(SpellCast spell, SpellPayload part, double radius, List<TwisterLeg> legs, double start, double until, Dictionary<int, double> struck, Poe2TinyMt rolls)
+    internal sealed class GaleTwister(SpellCast spell, SpellPayload part, double radius, List<TwisterLeg> legs, double start, double until, Dictionary<int, double> struck, Poe2TinyMt rolls)
     {
         public SpellCast Spell => spell;
         public SpellPayload Part => part;
@@ -69,7 +69,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed class GaleClock(double next) { public double Next = next; public Poe2DamageType? Element; }
 
     private readonly Dictionary<object, GaleClock> _galeStorms = [];
-    private readonly List<GaleTwister> _galeTwisters = [];
+    internal readonly List<GaleTwister> _galeTwisters = [];
 
     /// <summary>The twisters of Lundara's Gale that fly: where they are, and the element they have.</summary>
     public IReadOnlyList<(double X, double Y, Poe2DamageType? Element)> GaleTwisters { get { lock (_lock) return [.. _galeTwisters.Where(t => t.Start <= observationTime).Select(t => { var (x, y) = t.At(observationTime); return (x, y, t.Element); })]; } }

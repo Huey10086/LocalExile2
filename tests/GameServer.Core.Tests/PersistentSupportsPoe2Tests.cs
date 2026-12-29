@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// (InstanceSessionPoe2.SupportBuffs.cs).</summary>
 public class PersistentSupportsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static uint Hash(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name).Hash;
 

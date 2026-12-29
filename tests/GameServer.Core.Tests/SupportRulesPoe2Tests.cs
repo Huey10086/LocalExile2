@@ -163,6 +163,9 @@ public class SupportRulesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
             return (((Poe2Gems.Gem Gem, int Level, byte Slot)?)WornStats.Call(s, "GemOf", First))!.Value.Gem.Quality;
         }
         Assert.Equal((0, 5), (Quality(), Quality("Dialla's Desire")));
+        // An attack hits with it: Boneshatter's quality is 1 % more physical damage for each 1 %.
+        int Physical(params string[] supports) => EquippedWith("Boneshatter", supports, 1, Still(205, 200, Many)).GemAttackOf(First)!.Value.Gem.Effect.Sets![0].Stats.GetValueOrDefault("active_skill_physical_damage_+%_final");
+        Assert.Equal(Physical() + 5, Physical("Dialla's Desire"));
         SupportProof.Of("Dialla's Desire", "supported_active_skill_gem_level_+", "supported_active_skill_gem_quality_%");
     }
 

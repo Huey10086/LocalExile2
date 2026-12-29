@@ -27,6 +27,29 @@ public class ObjectSupportsPoe2Tests : SkillSurveyKitPoe2
         SupportProof.Of(support, $"support_{support.ToLowerInvariant()}_ice_crystal_maximum_life_+%_final");
     }
 
+    // The same for each of Frost Wall's crystals.
+    [Theory]
+    [InlineData("Glacier", 1, 2.0)]
+    [InlineData("Glacier", 20, 2.0)]
+    [InlineData("Icicle", 1, 0.5)]
+    [InlineData("Icicle", 20, 0.5)]
+    public void Frost_Walls_crystals_have_more_or_less_life(string support, int level, double more)
+    {
+        if (!HitSupports) return;
+        double[] Of(string? with)
+        {
+            var s = Armed("Frost Wall", with, Many, gemLevel: level);
+            Strike(s, 1, 3);
+            return [.. s.FrostWallCrystals.Select(o => o.Left)];
+        }
+        double plain = GemNamed("Frost Wall").At(level)!.Combat!.Sets![0].Stats!["frost_wall_maximum_life"];
+        double[] without = Of(null), with = Of(support);
+        Assert.NotEmpty(without);
+        Assert.Equal(without.Length, with.Length);
+        Assert.All(without, left => Assert.Equal(plain, left));
+        Assert.All(with, left => Assert.Equal((int)(plain * more + 0.5), left));
+    }
+
     // "Ice Crystals have {0}% increased or reduced maximum Life" of the passives Ice Walls and Shattered Crystal.
     [Theory]
     [InlineData(200, 3.0)]

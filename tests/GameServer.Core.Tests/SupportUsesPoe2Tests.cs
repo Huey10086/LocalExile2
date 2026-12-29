@@ -313,8 +313,8 @@ public class SupportUsesPoe2Tests : SkillSurveyKitPoe2
         Assert.Equal(more, with.Lost / (double)plain.Lost, 0.01);
         Assert.Equal(Shot(null, false).Lost, Shot(support, false).Lost);
         // The window itself is 35 % shorter; what comes before it, from the leeway to the last stage, stays.
-        int own = GemNamed("Snipe").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"];
-        Assert.Equal((own - Math.Max(100, Math.Round(own * 0.65))) / 1000.0, plain.Width - with.Width, 3);
+        int own = GemNamed("Snipe").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"];     // times SnipeStretch, as its clip is
+        Assert.Equal((own - Math.Max(100, Math.Round(own * 0.65))) / 1000.0 * SnipeStretch, plain.Width - with.Width, 3);
         SupportProof.Of(support, "perfect_timing_window_ms_+%", "support_window_of_opportunity_perfect_timing_damage_+%_final");
     }
 

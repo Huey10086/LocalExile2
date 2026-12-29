@@ -520,7 +520,7 @@ public class LineageBuffsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         var (plain, dear) = (Paid(null), Paid(support));
         output.WriteLine($"{plain} {dear}");
         Assert.Equal(53, plain);      // the shot's own at level 20
-        if (Protocol.Poe2Build.Is101 && support == "Streamlined Rounds") multiplier = 1;      // client 1.0.1 took its cost away
+        if (support == "Streamlined Rounds") multiplier = 1;      // client 1.0.1 took its cost away
         Assert.Equal((int)(plain * multiplier), dear);
         SupportProof.Of(support, SupportProof.Cost);
     }

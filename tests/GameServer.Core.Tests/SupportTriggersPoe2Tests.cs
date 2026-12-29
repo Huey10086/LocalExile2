@@ -81,43 +81,6 @@ public class SupportTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
     }
 
     [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 6)]
-    public void Haemocrystals_carry_a_share_of_the_bleeding(bool aggravated, int crystals)
-    {
-        if (!HitSupports) return;
-        (int Lost, int[] Later) Fight(string? support, bool bleeding)
-        {
-            var s = Equipped("Mace Strike", support, [], Still(205, 200, Many), Still(210, 200, Many));
-            s.TriggerRandom = new Middle(0);
-            if (bleeding) Afflict(s, 0, "bleeding", 10_000, 20.5);
-            if (aggravated) WornStats.Call(s, "AggravateBleeding", 0);
-            UseFirst(s, 0.5, 1.9);
-            int before = Many - s.MonsterLife(1);
-            To(s, 1.9, 4);
-            return (before, Losses(s, 2));
-        }
-        var with = Fight("Haemocrystals", true);
-        output.WriteLine($"{with.Lost} {string.Join(",", with.Later)}");
-        Assert.Equal(0, with.Lost);                         // not before the crystals detonate, 1.5 s after the hit
-        // 8 % of what is left at the hit (some 19.7 s of 10,000 a second, twice that when aggravated) from each crystal.
-        Assert.InRange(with.Later[1] / (crystals * 0.08 * 197_000 * (aggravated ? 2 : 1)), 0.97, 1.03);
-        Assert.Equal(0, Fight(null, true).Later[1]);
-        Assert.Equal(0, Fight("Haemocrystals", false).Later[1]);
-        if (aggravated) SupportProof.Of("Haemocrystals", "trigger_haemocrystals_on_hit_vs_bleeding_enemy", "haemocrystals_X_additional_crystals_on_consuming_aggravated_bleed");
-        bool Bleeds(string? support)
-        {
-            var s = Equipped("Mace Strike", support, [], Still(205, 200, Many));
-            s.BonusPlayerStats["base_chance_to_inflict_bleeding_%"] = 100;
-            UseFirst(s, 0.5, 1.5);
-            return s.BuffsOn(s.MonsterId(0)).Contains("bleeding");
-        }
-        Assert.True(Bleeds(null));
-        Assert.False(Bleeds("Haemocrystals"));
-        SupportProof.Of("Haemocrystals", "cannot_cause_bleeding");
-    }
-
-    [Theory]
     [InlineData(1)]
     [InlineData(20)]
     public void Gouge_carves_a_chunk_that_detonates_when_it_inflicts_bleeding(int level)
@@ -450,5 +413,49 @@ public class SupportTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
         }
         Assert.Equal((true, false), (Blinded(null), Blinded("Sand and Death")));
         SupportProof.Of("Sand and Death", "cannot_inflict_blind");
+    }
+}
+
+/// <summary>Sets a switch of the server (FragmentsShown), so it runs alone.</summary>
+[Collection(SharedState.Name)]
+public class HaemocrystalsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : SkillSurveyKitPoe2
+{
+    [Theory]
+    [InlineData(false, 4)]
+    [InlineData(true, 6)]
+    public void Haemocrystals_carry_a_share_of_the_bleeding(bool aggravated, int crystals)
+    {
+        if (!HitSupports) return;
+        (int Lost, int[] Later) Fight(string? support, bool bleeding)
+        {
+            var s = Equipped("Mace Strike", support, [], Still(205, 200, Many), Still(210, 200, Many));
+            s.TriggerRandom = new Middle(0);
+            if (bleeding) Afflict(s, 0, "bleeding", 10_000, 20.5);
+            if (aggravated) WornStats.Call(s, "AggravateBleeding", 0);
+            var shown = InstanceSessionPoe2.FragmentsShown;
+            InstanceSessionPoe2.FragmentsShown = false;     // the dice above put every crystal within reach, the client's numbers would not
+            try { UseFirst(s, 0.5, 1.9); } finally { InstanceSessionPoe2.FragmentsShown = shown; }
+            int before = Many - s.MonsterLife(1);
+            To(s, 1.9, 4);
+            return (before, Losses(s, 2));
+        }
+        var with = Fight("Haemocrystals", true);
+        output.WriteLine($"{with.Lost} {string.Join(",", with.Later)}");
+        Assert.Equal(0, with.Lost);                         // not before the crystals detonate, 1.5 s after the hit
+        // 8 % of what is left at the hit (some 19.7 s of 10,000 a second, twice that when aggravated) from each crystal.
+        Assert.InRange(with.Later[1] / (crystals * 0.08 * 197_000 * (aggravated ? 2 : 1)), 0.97, 1.03);
+        Assert.Equal(0, Fight(null, true).Later[1]);
+        Assert.Equal(0, Fight("Haemocrystals", false).Later[1]);
+        if (aggravated) SupportProof.Of("Haemocrystals", "trigger_haemocrystals_on_hit_vs_bleeding_enemy", "haemocrystals_X_additional_crystals_on_consuming_aggravated_bleed");
+        bool Bleeds(string? support)
+        {
+            var s = Equipped("Mace Strike", support, [], Still(205, 200, Many));
+            s.BonusPlayerStats["base_chance_to_inflict_bleeding_%"] = 100;
+            UseFirst(s, 0.5, 1.5);
+            return s.BuffsOn(s.MonsterId(0)).Contains("bleeding");
+        }
+        Assert.True(Bleeds(null));
+        Assert.False(Bleeds("Haemocrystals"));
+        SupportProof.Of("Haemocrystals", "cannot_cause_bleeding");
     }
 }

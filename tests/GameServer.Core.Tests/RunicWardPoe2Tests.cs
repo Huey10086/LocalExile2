@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// (InstanceSessionPoe2.Ward.cs).</summary>
 public class RunicWardPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Dictionary<string, int> Stats(params (string Id, int Value)[] stats) => stats.ToDictionary(s => s.Id, s => s.Value);
 

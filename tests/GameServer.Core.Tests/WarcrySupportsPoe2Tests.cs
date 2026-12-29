@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// (InstanceSessionPoe2.WarcrySupports.cs).</summary>
 public class WarcrySupportsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
     static uint Cry => InstanceGemsPoe2.GemSkillId(0);
 

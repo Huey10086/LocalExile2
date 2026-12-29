@@ -258,7 +258,7 @@ public class RunicSupportsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     [InlineData("Olroth's Conviction", 6, 1500)]
     public void Ice_tipped_arrows_spend_one_empowerment_per_eligible_attack(string? support, int attacks, int ward)
     {
-        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        if (!HitSupports) return;
         var s = Equipped("Ice-Tipped Arrows", support, ["Lightning Arrow", "Lightning Rod"], Still(230, 200, Many));
         s.Arrange("wear", 0.2, BestFor(GemNamed("Lightning Arrow"))!);
         Warded(s, 2000);

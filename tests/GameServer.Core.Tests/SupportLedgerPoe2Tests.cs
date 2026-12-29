@@ -127,20 +127,23 @@ public partial class SkillSurveyPoe2Tests
     /// </summary>
     public class EveryPlainStatPoe2Tests
     {
-        [Fact]
+        [Theory]
+        [InParts(18)]
         [Trait("Speed", "Slow")]
-        public void Every_plain_support_stat_changes_what_its_text_says_by_its_amount() => EveryPlainStat();
+        public void Every_plain_support_stat_changes_what_its_text_says_by_its_amount(int part, int parts) => EveryPlainStat(part, parts);
     }
 
-    static void EveryPlainStat()
+    static void EveryPlainStat(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 ) return;
+        if (!PresetWorldPoe2.Ready ) return;
         string? only = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_ONLY"), tier = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_TIER");
         var table = PresetWorldPoe2.Gems;
         var skills = Player().Where(g => !Refused.Contains(g.Name)).ToList();
-        var supports = table.Gems.Where(g => g is { Kind: Poe2Gems.SupportKind, SupportData: { Obtainable: true } data } && !g.Name.Contains("DNT") && g.Name != "Coming Soon"
+        bool whole = SupportProof.Ledger is not null;
+        if (whole && part > 0) return;                   // the first part writes the whole
+        var supports = InPartsAttribute.Of(table.Gems.Where(g => g is { Kind: Poe2Gems.SupportKind, SupportData: { Obtainable: true } data } && !g.Name.Contains("DNT") && g.Name != "Coming Soon"
             && (only is null || g.Name.Contains(only, StringComparison.OrdinalIgnoreCase)) && (tier is null || data.CraftingLevel == int.Parse(tier)))
-            .OrderBy(g => g.SupportData!.CraftingLevel).ThenBy(g => g.Row).ToList();
+            .OrderBy(g => g.SupportData!.CraftingLevel).ThenBy(g => g.Row), part, parts, whole);
         var plain = new ConcurrentDictionary<string, Lazy<Use>>();
         var rows = new ConcurrentBag<object>();
         var faults = new ConcurrentBag<string>();

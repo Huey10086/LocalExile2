@@ -81,15 +81,16 @@ public sealed partial class InstanceSessionPoe2
                 broken += near.Count;
                 group.Flights.RemoveAll(Nearby);
                 if (group.Flights.Count == 0) _fragments.Remove(group);
-                var due = new FragmentGroup(group.Use, near, now);
+                var due = new FragmentGroup(group.Use, near, now) { Wider = group.Wider, Struck = group.Struck, StruckAgain = group.StruckAgain };
                 _fragments.Add(due);
                 sent.AddRange(DetonateFragments(due, now));
             }
             foreach (var pieces in _pieces.Where(p => p.Ice && p.Down <= now && Distance(p.Cell, at) <= radius).GroupBy(p => p.Skill).ToList())
             {
                 var near = pieces.Where(_pieces.Remove).ToList();
+                if (near.Count == 0) continue;
                 broken += near.Count;
-                sent.AddRange(Land(pieces.Key, [.. near.Select(p => p.Cell)], near.Exists(p => p.Each), now));
+                sent.AddRange(Land(pieces.Key, [.. near.Select(p => p.Cell)], near.Exists(p => p.Each), now, near[0].Wider));
             }
         }
         foreach (var crystal in crystals)

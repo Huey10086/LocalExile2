@@ -27,7 +27,7 @@ public class EchoingCryPoe2Tests : SkillSurveyKitPoe2
             }
             return hits;
         }
-        // The radius of 40 is 36.8 cells; with half the area 26, then at twice and three times that 36.8 and 45.
+        // The radius of 40; with half the area 28, then at twice and three times that 40 and 48.
         var plain = Hits(null);
         Assert.Equal([0, 1], plain.Select(h => h.Monster));
         var with = Hits("Echoing Cry");
@@ -113,7 +113,7 @@ public class EchoingCryPoe2Tests : SkillSurveyKitPoe2
             else if (BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(15)) == row)
             {
                 // After the source, its skill and the u16 of 1.0 the flags: the skill alone, so its action and id follow.
-                int at = 13 + 2 + 2 + 4 + 2 + (Poe2Build.Is100 ? 2 : 0);
+                int at = 13 + 2 + 2 + 4 + 2 + 2;
                 Assert.Equal((ushort)InstanceBuffsPoe2.BuffFlags.Skill, BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(at)));
                 has[instance] = (BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at + 4)), BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(at + 2)));
             }

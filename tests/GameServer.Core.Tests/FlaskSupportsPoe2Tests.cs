@@ -22,6 +22,7 @@ public class FlaskSupportsPoe2Tests : SkillSurveyKitPoe2
     [InlineData("Mace Strike", "Ambrosia II", 0, 0, 1)]
     [InlineData("Ice Nova", "Ambrosia I", 60, 8, 1.16)]
     [InlineData("Ice Nova", "Ambrosia II", 60, 21, 1.21)]
+    [InlineData("Fireball", "Ambrosia I", 60, 8, 1.16)]
     public void Ambrosia_consumes_mana_flask_charges_for_lightning_damage(string skill, string support, int held, int taken, double more)
     {
         if (!HitSupports) return;
