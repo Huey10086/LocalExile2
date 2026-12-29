@@ -366,7 +366,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in _minions)
         {
             if (m.Life <= 0 || m.Spike is not null || m.TotemRadius > 0 || m.Bolts is not null || FightingAttack(m) is null) continue;
-            foreach (var msg in PutBesidePlayer(m, now)) yield return msg;
+            foreach (var msg in PutBesidePlayer(m, BesidePlayer(now, m.Monster.Variety), now)) yield return msg;
         }
         if (_reflection is not { } copy) yield break;
         if (FinishReflectionSpin(copy) is { } spun)
@@ -378,11 +378,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // It decides anew from there, at once.
-    private IEnumerable<byte[]> PutBesidePlayer(Minion m, double now)
+    private IEnumerable<byte[]> PutBesidePlayer(Minion m, (int X, int Y) place, double now)
     {
         (m.Blocked, m.NarrowSteps, m.LegAsked) = (null, 0, double.NaN);
         (m.Hit, m.HitTarget, m.Target, m.Focus, m.Following, m.NextDecision) = (null, -1, -1, -1, false, now);
-        return PutWalkerAt(m.Id, m.Walk, BesidePlayer(now, m.Monster.Variety), now);
+        return PutWalkerAt(m.Id, m.Walk, place, now);
     }
 
     // The player outran it: a minion walks at its variety's speed (the Squire 37 cells a second), and behind a faster player it came
@@ -453,9 +453,10 @@ public sealed partial class InstanceSessionPoe2
             }
             if (m.Spike is not null || FightingAttack(m) is not { } attack) continue;
             var at = MinionCell(m, now);
-            if (OutrunByPlayer(m, at, player, now))
+            // Not onto the player when nothing beside it is free (BesidePlayer's last answer).
+            if (OutrunByPlayer(m, at, player, now) && BesidePlayer(now, m.Monster.Variety) is var place && place != player)
             {
-                foreach (var msg in PutBesidePlayer(m, now)) yield return msg;
+                foreach (var msg in PutBesidePlayer(m, place, now)) yield return msg;
                 continue;
             }
             if (now >= m.SplintersAt)

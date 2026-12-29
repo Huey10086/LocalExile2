@@ -59,7 +59,7 @@ public class MinionPlacesPoe2Tests
         Run(s, 0.1, 1);
         var m = Assert.Single(((IList)Of(s, "_minions")).Cast<object>());
         var p = Player(s, 1);
-        var stranded = (X: p.X + 60, Y: p.Y);
+        var stranded = (X: p.X + 44, Y: p.Y);     // nearer than one the player has outrun, which is put beside it at once
         var walk = (MonsterWalk)Of(m, "Walk");
         walk.Place(stranded, 1);
         if (temporary) m.GetType().GetField("Persistent", Any)!.SetValue(m, false);
@@ -164,6 +164,21 @@ public class MinionPlacesPoe2Tests
         ((MonsterWalk)Of(((IList)Of(s, "_minions"))[0]!, "Walk")).Place((player.X + behind, player.Y), 1);
         Run(s, 1, 1.2);
         if (put) Assert.InRange(Far(s, 1.2), 0, 20); else Assert.InRange(Far(s, 1.2), 30, behind);
+    }
+
+    [Fact]
+    public void A_minion_left_far_behind_is_not_put_onto_the_player()
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        var s = World("SummonSkeletalWarriorsPlayer");
+        Run(s, 0.1, 1);
+        var player = Player(s, 1);
+        var far = (X: player.X + 60, player.Y);
+        var walk = (MonsterWalk)Of(((IList)Of(s, "_minions"))[0]!, "Walk");
+        walk.Place(far, 1);
+        typeof(InstanceSessionPoe2).GetField("_walkable", Any)!.SetValue(s, (Func<int, int, bool>)((x, y) => (x, y) == far || (x, y) == player));
+        Run(s, 1, 4);
+        Assert.Equal(far, walk.Cell(4));
     }
 
     // In the middle of an action it stays: what it does lands where it is drawn.
