@@ -8967,8 +8967,8 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · GuildPoe2Tests.Displaced_guild_currency_returns_to_its_own_slot_or_normal_tab_and_logs_overflow passed (121/121 Guild + StashTabs tests): displaced 61 Scrolls of Wisdom in a guild Currency tab recover to their own slot, spill into normal guild tabs when full (40 + 21) with identical counts on reload, log unplaceable remainders via GuildLog, leave missing pages aside, and leave personal stash unchanged."
   },
   {
     "id": "QUEST-36",

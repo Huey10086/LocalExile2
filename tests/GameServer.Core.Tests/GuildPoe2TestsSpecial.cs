@@ -150,4 +150,61 @@ public partial class GuildPoe2Tests
         Assert.Empty(disabled.GuildMicrotransactions);
         Assert.Equal(500u, disabled.GuildPoints);
     }
+
+    [Fact]
+    public void Displaced_guild_currency_returns_to_its_own_slot_or_normal_tab_and_logs_overflow()
+    {
+        var guild = new SavedGuild("Guild", "GDS", Points: 500, Tabs: 2, TabTypes: [0, 3]);
+        var personal = new SavedItem(0x800, 0, 0, Wisdom.Hash, 5);
+        // 61 Scrolls of Wisdom saved in another currency's cell (1, 0) instead of their own slot (40, 0).
+        var displaced = new SavedItem(0x901, 1, 0, Wisdom.Hash, 61);
+        var missingPage = new SavedItem(0x20199, 0, 0, Stone.Hash, 1);
+
+        // 1) Own slot free: scrolls return once to slot (40, 0), missing page stays aside, personal stash unchanged.
+        var s1 = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 58), walkSpeed: 10,
+            itemTypes: new[] { Wisdom, Stone }.ToDictionary(t => t.Id), serverObjects: [GuildStash(220, 200)],
+            stash: [personal], stashLayouts: Special);
+        var logs1 = new List<string>();
+        s1.GuildLog = logs1.Add;
+        s1.SetUpGuild(true, "Test", guild, [displaced, missingPage], null, null);
+        s1.Handle(AreaGenerated, 0);
+
+        var inOwnSlot = Assert.Single(s1.GuildStashTab(1));
+        Assert.Equal((40, 0, 61), ((int)inOwnSlot.X, (int)inOwnSlot.Y, (int)inOwnSlot.Item.StackSize));
+        Assert.Empty(s1.GuildStashTab(0));
+        Assert.Contains(missingPage, s1.SavedGuildStash);
+        Assert.Equal(personal, Assert.Single(s1.SavedStash));
+        Assert.Empty(logs1);
+
+        // Second load preserves the exact count and slot.
+        var s1Reload = SpecialGuild(new(), guild, stash: s1.SavedGuildStash);
+        Assert.Equal(61, Assert.Single(s1Reload.GuildStashTab(1)).Item.StackSize);
+        Assert.Empty(s1Reload.GuildStashTab(0));
+
+        // 2) Own slot full (5000): displaced 61 scrolls spill into the normal guild tab (40 + 21) and survive reload.
+        var fullOwn = new SavedItem(0x901, 40, 0, Wisdom.Hash, 5000);
+        var s2 = SpecialGuild(new(), guild, stash: [fullOwn, displaced]);
+        Assert.Equal(5000, Assert.Single(s2.GuildStashTab(1)).Item.StackSize);
+        Assert.Equal(61, s2.GuildStashTab(0).Sum(e => e.Item.StackSize));
+        Assert.Equal(2, s2.GuildStashTab(0).Count);
+        var s2Reload = SpecialGuild(new(), guild, stash: s2.SavedGuildStash);
+        Assert.Equal(5000, Assert.Single(s2Reload.GuildStashTab(1)).Item.StackSize);
+        Assert.Equal(61, s2Reload.GuildStashTab(0).Sum(e => e.Item.StackSize));
+
+        // 3) Own slot full AND normal guild tab completely full: displaced stack stays in overflow and is logged.
+        var fullNormal = Enumerable.Range(0, 12)
+            .SelectMany(y => Enumerable.Range(0, 12).Select(x => new SavedItem(0x900, (byte)x, (byte)y, Stone.Hash, 1)))
+            .ToArray();
+        var s3 = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 58), walkSpeed: 10,
+            itemTypes: new[] { Wisdom, Stone }.ToDictionary(t => t.Id), serverObjects: [GuildStash(220, 200)],
+            stashLayouts: Special);
+        var logs3 = new List<string>();
+        s3.GuildLog = logs3.Add;
+        s3.SetUpGuild(true, "Test", guild, [fullOwn, .. fullNormal, displaced], null, null);
+        s3.Handle(AreaGenerated, 0);
+
+        Assert.Contains(logs3, line => line.Contains("Scroll of Wisdom") && line.Contains("x61"));
+        Assert.Contains(s3.SavedGuildStash, i => i.TypeHash == Wisdom.Hash && i.Stack == 61);
+        Assert.Equal(5061, s3.SavedGuildStash.Where(i => i.TypeHash == Wisdom.Hash).Sum(i => i.Stack));
+    }
 }

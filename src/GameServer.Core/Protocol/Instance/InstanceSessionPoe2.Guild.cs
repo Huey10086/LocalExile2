@@ -81,18 +81,33 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
                 return change is not null;
             }
             var oversized = new List<(Poe2Items.ItemType Type, SavedItem Saved)>();
+            var relocateSpecial = new List<(Poe2Items.ItemType Type, SavedItem Saved, Poe2Inventory Tab)>();
             foreach (var s in saved)
             {
                 if (RestorableType(s.TypeHash, s) is not { } type || IsUnresolvedUnique(s)) _guildOverflow.Add(s);
                 else if ((_guild is not null && s.InventoryId >= GuildPageBase) || (InstanceGuildPoe2.TabIndex(s.InventoryId) is int idx &&
                     _guild?.TabTypes?.ElementAtOrDefault(idx) is > 0))
                 {
-                    // Do not put a missing page, duplicate unique, or incompatible saved slot into another grid.
-                    if (GuildTabOf(s.InventoryId, any: true) is not { } grid || GuildTypeOf(grid) == Poe2StashLayouts.NormalStash
-                        || !RestoreSpecialGuildItem(s, type, grid)) _guildOverflow.Add(s);
+                    // Do not put a missing page, duplicate unique, or missing layout into another grid.
+                    if (GuildTabOf(s.InventoryId, any: true) is not { } grid || GuildTypeOf(grid) == Poe2StashLayouts.NormalStash)
+                        _guildOverflow.Add(s);
+                    else if (!RestoreSpecialGuildItem(s, type, grid))
+                    {
+                        if (GuildTypeOf(grid) is > 0) relocateSpecial.Add((type, s, grid));
+                        else _guildOverflow.Add(s);
+                    }
                 }
                 else if (type.MaxStack > 1 && s.Stack > type.MaxStack) oversized.Add((type, s));
                 else if (s.Stack > Math.Max(1, type.MaxStack) || !Placed(type, s)) _guildOverflow.Add(s);
+            }
+            // Displaced items from a present special guild tab: try the item's own slot, then a normal guild tab, and log
+            // anything that still finds no room (TRADE-37).
+            foreach (var (type, s, grid) in relocateSpecial)
+            {
+                int left = RelocateSpecialGuildItem(s, type, grid);
+                if (left <= 0) continue;
+                _guildOverflow.Add(s with { Stack = left });
+                GuildLog?.Invoke($"guild stash item {type.Name} x{left} from 0x{s.InventoryId:x} ({s.X},{s.Y}) kept aside: no room");
             }
             // As in the main inventory (RestoreOversized): a stack above the item's own size comes back in stacks of that size,
             // after every other item; what finds no room is kept.
