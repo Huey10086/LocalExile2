@@ -93,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
         }
         // Wave 102: the obelisks whose Runed Artifacts the character has had are created open.
         _objects = Poe2QuestObjects.Prepare([.. (objects ?? []).Select(o => o.ForFlags(_questFlags))], _questFlags, _quests);
-        _waypointObject = Array.FindIndex(_objects, o => o.IsWaypoint && !o.TypePath.EndsWith(Poe2Areas.PastWaypoint, StringComparison.Ordinal));
+        _waypointObject = Array.FindIndex(_objects, o => Poe2Areas.IsAreaWaypointType(o.TypePath));
     }
 
     // On entering the world: the player's flags (its creation blob sends none) and the character's waypoints, after the

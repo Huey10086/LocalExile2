@@ -2,6 +2,7 @@ using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameServer.Gateway.Tests;
 
@@ -9,7 +10,7 @@ namespace GameServer.Gateway.Tests;
 /// islands, the way back, and what of the voyage the port serves. Named after <see cref="RealWorldPoe2Tests"/> so its
 /// filter runs both.</summary>
 [Collection("Private campaign")]
-public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixture<LocalBundles>, IDisposable
+public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles, ITestOutputHelper output) : IClassFixture<LocalBundles>, IDisposable
 {
     static string? SkipReason(bool later)
     {
@@ -125,6 +126,18 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
         Assert.All(captains, c => Assert.True(port.Walkable(c.GridX, c.GridY)));
         var makoru = Assert.Single(captains, c => !reached(c.GridX, c.GridY));
         Assert.Single(captains, c => reached(c.GridX, c.GridY));
+        // So does the ship's waypoint, but only as the type of a stage that has it (server_objects.py lists it since 2026-12-29).
+        if (types.TryGetValue(Poe2Travel.ShipWaypoint, out var boatType))
+        {
+            var boats = Poe2ServerObjects.InArea(port.Objects, new Dictionary<string, Poe2ServerObjects.ObjectType> { [boatType.Id] = boatType }, notes);
+            output.WriteLine($"{boatType.Id}: {string.Join(", ", boats.Select(b => $"({b.GridX}, {b.GridY}) ghost {b.State(Poe2Ghosts.State)}"))}");
+            Assert.Equal(2, boats.Count);
+            var hidden = Assert.Single(boats, b => b.State(Poe2Ghosts.State) == 1);
+            var drawn = Assert.Single(boats, b => b.State(Poe2Ghosts.State) == 0);
+            Assert.Equal((drawn.GridX, drawn.GridY), hidden.GhostOf);
+            Assert.True(reached(hidden.GridX, hidden.GridY));
+            Assert.False(reached(drawn.GridX, drawn.GridY));
+        }
         Assert.True(reached(One("KaruiWarshipCaptain").GridX, One("KaruiWarshipCaptain").GridY));
 
         // Her talk that sets sail asks for the Boat Charter. Those who offer it (Rog, Alva) are not served by default.
@@ -135,7 +148,7 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
     }
 
     [LaterStageFact]
-    public void The_shore_crews_return_to_ship_does_nothing()
+    public void The_shore_crews_return_to_ship_goes_to_the_deck_beside_its_waypoint()
     {
         var island = Open("G4_1_1", 1);
         var notes = new List<string>();
@@ -145,14 +158,15 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
         var kanu = Assert.Single(placed, o => o.TypePath.EndsWith("/KaruiFirstMateDinghyShore", StringComparison.Ordinal));
         var at = island.ArriveFrom("G4_town");
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: at.X, GridY: at.Y, Life: 5000, ClassRow: 6), walkSpeed: 10,
-            walkable: island.Walkable, serverObjects: placed, quests: Poe2Quests.Load(Stage(Poe2Quests.DefaultPath)), area: island.Area) { LaterActsTravel = true };
+            walkable: island.Walkable, serverObjects: placed, quests: Poe2Quests.Load(Stage(Poe2Quests.DefaultPath)), area: island.Area)
+            { LaterActsTravel = true, RowBoatWays = Poe2Travel.RowBoatWays(island.Objects, island.Walkable) };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         uint id = session.ServerObjectId(placed.ToList().IndexOf(kanu));
 
         session.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + kanu.GridX.ToString("X8") + kanu.GridY.ToString("X8")), 0);
         session.Handle(Convert.FromHexString("01AC00"), 0);
         Assert.Contains(session.Tick(5), m => m.AsSpan().SequenceEqual(InstanceNpcsPoe2.Talk(id)));   // the talk opens
-        var beside = session.Walk.Cell(6);
+        var flags = session.QuestFlags.ToArray();
 
         // "Return to Ship", the only option.
         Assert.Contains("DispatchRulesetEvent(returntoboat)", Assert.Single(types[kanu.TypePath].Talk!, t => t.Category == "Quests").Script);
@@ -160,7 +174,15 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
         session.Tick(12);
 
         Assert.Null(session.LeavingTo);
-        Assert.Equal(beside, session.Walk.Cell(12));
+        var deck = Assert.Single(session.InAreaTaken).To;
+        Assert.Equal(deck, session.Walk.Cell(12));
+        Assert.Equal([.. flags, "Met-Kanu"], session.QuestFlags);   // the end of any dialogue with him
+        // The deck's waypoint and Makoru, whose "Set Sail" opens the panel of the next island, are a walk away there.
+        var aboard = island.Reached(deck);
+        var waypoint = Assert.Single(island.Objects, o => o.Type == Poe2Travel.ShipWaypoint);
+        Assert.InRange(Distance(deck, waypoint.X, waypoint.Y), 1, 20);
+        Assert.Contains(placed, o => o.TypePath.EndsWith("/BoatCaptainFemale", StringComparison.Ordinal) && aboard(o.GridX, o.GridY));
+        Assert.False(aboard(at.X, at.Y));
     }
 
     [LaterStageFact]

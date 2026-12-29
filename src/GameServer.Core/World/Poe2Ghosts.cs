@@ -9,7 +9,9 @@ namespace GameServer.Core.World;
 /// pier has the ship's deck as ground too, at the same place relative to its anchor, and there the player walks: the people
 /// drawn on it stand in the other room and cannot be clicked (seen 2026-12-25). Their <c>.ot</c> have the shared state
 /// <c>ghost</c>, whose 1 hides the rendering (<c>create_state_ghost_1</c>), and <c>on_talk</c> of a ghost turns <c>next</c>, the
-/// one that is drawn, as itself: a second object on the pier's deck, which only the server can create, to click on.
+/// one that is drawn, as itself: a second object on the pier's deck, which only the server can create, to click on. The
+/// boat's waypoint (<see cref="Poe2Travel.ShipWaypoint"/>) has the same state and is served the same way; it has no
+/// <c>on_talk</c>, so nothing in its <c>.ot</c> reads <c>next</c>.
 /// </summary>
 public static class Poe2Ghosts
 {
