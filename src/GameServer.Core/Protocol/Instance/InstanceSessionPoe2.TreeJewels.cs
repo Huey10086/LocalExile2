@@ -166,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
         var own = jewels.Select(j => JewelStats(j.Item with { Mods = [.. j.Mods.Where(m => m.Kind == 0).Select(m => m.Mod)] }, j.Type)).ToList();
         const string raises = "local_unique_jewel_passive_jewel_socket_mod_effect_+%_with_corrupted_";
         int magic = own.Sum(s => S(s, raises + "magic_jewel_socketed")), rare = own.Sum(s => S(s, raises + "rare_jewel_socketed"));
-        int wider = _passiveNodes.Modifiers(ActiveAllocations()).Where(m => m.Id == "ascendancy_non_unique_jewel_radius_+%").Sum(m => m.Value);
+        int wider = _passiveNodes.Modifiers(ActiveAllocations(), grantedBy: GrantedBy).Where(m => m.Id == "ascendancy_non_unique_jewel_radius_+%").Sum(m => m.Value);
         var told = new HashSet<int>();
         var conquered = new HashSet<ushort>();
         foreach (var ((item, _, slot, mods, values), stats) in jewels.Zip(own))
@@ -232,7 +232,7 @@ public sealed partial class InstanceSessionPoe2
                 if (distance < reach.Inner || _passiveNodes.Find(node) is not { Keystone: false, Notable: false, JewelSocket: false }) continue;
                 if (_passives.ContainsKey(node)) { if (silences) made.Nothing.Add(node); }
                 else if (copies)
-                    foreach (var (id, key, value) in _passiveNodes.Modifiers([(node, 0)], _passiveTree, made).ToList()) made.Add(slot.Node, id, key, value);
+                    foreach (var (id, key, value) in _passiveNodes.Modifiers([(node, 0)], _passiveTree, made, GrantedBy).ToList()) made.Add(slot.Node, id, key, value);
             }
         }
         // Grand Spectrum, "per socketed Grand Spectrum": each jewel is one, and its bonus counts once for every one. The increases that

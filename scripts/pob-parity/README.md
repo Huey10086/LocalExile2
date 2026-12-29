@@ -50,8 +50,8 @@ rounded up to its 0.033 s tick and the steps of the measurement, nothing else.
   anything within the cast counts as right.
 - A cooldown is compared in whole ticks of 0.033 s, as PoB rounds it, without the moment before its end in which the server
   already takes a press.
-- Some passives are another one for the Witch (Raw Power, Rapid Recharge). PoB gives hers; the server has only the general
-  node, so those rows differ.
+- Some passives are another one for the Witch (Raw Power, Rapid Recharge). Both sides give hers; the server needs a
+  `passive-tree.json` with `classOverrides` for it (`scripts/re/poe2/passive_tree.py`).
 - A channel's mana per second is the cost alone: nothing regenerates meanwhile.
 - The mana before a use is kept under full, except in the cases with `conditionFullMana`.
 

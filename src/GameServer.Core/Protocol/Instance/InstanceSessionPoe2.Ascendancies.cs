@@ -354,7 +354,7 @@ public sealed partial class InstanceSessionPoe2
     // A support gem went in or out: what counts them all.
     private IEnumerable<byte[]> SupportColoursChanged()
     {
-        if (!_passiveNodes.Modifiers(ActiveAllocations(), _passiveTree).Any(m => SupportColours.Any(c => m.Id == c.MaximumPerX || m.Id == c.IfHighest))) return [];
+        if (!_passiveNodes.Modifiers(ActiveAllocations(), _passiveTree, grantedBy: GrantedBy).Any(m => SupportColours.Any(c => m.Id == c.MaximumPerX || m.Id == c.IfHighest))) return [];
         return [.. PassiveStatsMessages(), .. PassiveSkillRecordsChanged()];
     }
 
