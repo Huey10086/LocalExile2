@@ -17,10 +17,10 @@ public static class Poe2ServerObjects
     /// <param name="Components">The type's .ot components in deserialize order.</param>
     /// <param name="SharedStates">Its StateMachine's shared states and .ot defaults, in .ot order.</param>
     /// <param name="QuestFlagStates">[state, value, quest flag] rules, in .ot order.</param>
-    /// <param name="Talk">The NPC's dialogue options (the NPCTalk rows of the NPCs row with the type's Id).</param>
+    /// <param name="Talk">The NPC's dialogue options (the NPCTalk rows of its base NPC, else of its own NPCs row).</param>
     /// <param name="Shop">Past Act 1 (wave 99): the NPC's NPCShops Id (G2_Weapons ...), <paramref name="ShopRow"/> its
-    /// NPCShop row; <paramref name="TalkFrom"/> the NPCs Id the options are keyed on: the row's own, or the base NPC's
-    /// whose options a variant offers (NPCs column _10); null when it has none.</param>
+    /// NPCShop row; <paramref name="TalkFrom"/> the NPCs Id the options are keyed on: the base NPC's
+    /// whose options a variant offers (NPCs column _10), else the row's own; null when it has none.</param>
     /// <param name="Ot">The .ot the type is built from when it is not the Id's own: an NPCs row's Metadata column (the
     /// client's object-type register files the Id on that .ot; the kneeling Una of the Tree of Souls).</param>
     /// <param name="SharedTimers">Its StateMachine's define_shared_timer count (the summoned Una of the Tree of Souls: 1).</param>
@@ -125,12 +125,23 @@ public static class Poe2ServerObjects
     /// server_objects.py since 2026-12-01): then each row's Talk is the client's own choice and is taken as it is.</summary>
     public static bool HasTalkSources(IReadOnlyList<ObjectType> rows) => rows.Any(t => t.TalkFrom is not null);
 
+    /// <summary>The three NPCs rows of build 27643583 with a base (column _10) and NPCTalk rows of their own, and that base.
+    /// The client never reads their own rows: it takes the base's whenever there is one (0x142207512).</summary>
+    static readonly Dictionary<string, string> OwnTalkUnread = new()
+    {
+        ["Metadata/NPC/Four_Act1/FinnHoodedMentorInjured"] = "Metadata/NPC/Four_Act1/Finn",
+        ["Metadata/NPC/Four_Endgame/Doryani/DoryaniEndgamePlayerWakeup"] = "Metadata/NPC/Four_Act3/DoryaniEndgameTown",
+        ["Metadata/NPC/Four_Act4/LilyRothsCrew/LilyRothsCrewBrawnBoat"] = "Metadata/NPC/Four_Act4/LilyRothsCrew/LilyRothsCrewBrawnTown",
+    };
+
     /// <summary>
     /// An NPC's options as the client picks them. An NPC's variants (RenlyIntro, RenlyAfterIronCount, UnaAfterIronCount,
     /// ...) have NPCs rows of their own with no NPCTalk rows: the client offers the base row's options (NPCs column _10)
     /// and sends their indices (live 2026-11-29: RenlyIntro's "Devourer" quest was option 16, Renly's MudBurrower).
     /// server_objects.py writes that base's rows into the variant ("talkFrom"); a row without either has none (the
     /// Grelwood's Hooded One in the tree, NPCs row 300: the client offered nothing live on 2026-12-01).
+    /// <para>The base's come first even for a variant with rows of its own (<see cref="OwnTalkUnread"/>). A file written
+    /// before 2026-12-28 has the variant's own there: they are replaced by its base's.</para>
     /// <para>A file older than "talkFrom" keeps the earlier rule until it is regenerated: the longest type id that
     /// prefixes the variant's, with options. It agrees with _10 for every camp variant but gives the Grelwood's Hooded
     /// Ones the camp Hooded One's options, which the client does not offer.</para>
@@ -139,7 +150,9 @@ public static class Poe2ServerObjects
     {
         if (HasTalkSources(rows))
         {
-            foreach (var t in rows) yield return t;
+            foreach (var t in rows)
+                yield return t.TalkFrom == t.Id && OwnTalkUnread.TryGetValue(t.Id, out var id) && rows.FirstOrDefault(b => b.Id == id) is { } named
+                    ? t with { Talk = named.Talk, TalkFrom = named.TalkFrom } : t;
             yield break;
         }
         foreach (var t in rows)

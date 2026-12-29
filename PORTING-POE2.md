@@ -1706,9 +1706,9 @@ and travels. Code: `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`,
   `per_player_quest_flag_state_<state>_<value> = "Flag"` rules, and the
   NPCTalk rows of the type's NPCs row.
   - An NPCs Id is built from the .ot of the row's Metadata column (the client's
-    object-type register; the Grelwood's kneeling Una), and a row without
-    NPCTalk rows offers its NPCs `_10` base's (RenlyIntro → Renly), else none
-    (the Grelwood's Hooded One in the tree, live 2026-12-01): the file's
+    object-type register; the Grelwood's kneeling Una), and a row with an
+    NPCs `_10` base offers the base's NPCTalk rows (RenlyIntro → Renly), any
+    other its own, else none (the Grelwood's Hooded One in the tree, live 2026-12-01): the file's
     `ot` and `talkFrom`, [poe2-npcs.md](Agents/docs/poe2-npcs.md).
   - 19 objects are created with `0x2f7` after the monsters
     (`ServerObjectId(i) = MonsterId(monster count) + i`; dropped items come
@@ -11358,7 +11358,7 @@ and endgame tests (wave 105) were put in one xUnit collection, since both change
    Dannig G4_Weapons 21, Rog G4_Magic 22, Tujen G4_Gamble 23. Each interlude's three vendors (P1 Renly, Una, Finn; P2
    Asala, Zarka, Risu; P3 Delwyn, Doryani, Hilda) use G6_Weapons, G6_Magic and G6_Gamble (27–29). Others: Kaimana
    KaimanaJewellery 53, Ruhaki A4KaruiWeaponVendor 48, Marius A4TwilightCasterVendor 47, Torbik
-   InterludeCasterVendor 46, the Ferryman RuneVendor 45. A variant with no NPCTalk rows of its own takes its base
+   InterludeCasterVendor 46, the Ferryman RuneVendor 45. A variant takes its base
    NPC's options from NPCs column `_10` (RisuCaravan → RisuCouncil), a case Act 1's prefix rule misses.
 2. *The component lists of the 161 new types.* Build 26744644 has no `.otc` files (the Steam index lists none). Every
    type the server sends in Act 1 (NPC.ot, Stash, Waypoint, CheckpointBase, HealingWell) is `BaseEvents server_only =

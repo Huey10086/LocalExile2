@@ -20,9 +20,15 @@ NPCS = [
      "Metadata": "Metadata/Monsters/NPC/UnaTreeSummonKneeling", "_10": None},
     {"Id": "Metadata/NPC/Four_Act2/MarakethMatriarchWalk",                                             # build 27491293: 335
      "Metadata": "Metadata/NPC/Four_Act2/MarakethMatriarchCouncil", "_10": None},
+    {"Id": "Metadata/NPC/Four_Act1/Finn", "Metadata": "", "_10": None},                               # build 27643583: 289
+    {"Id": "Metadata/NPC/Four_Act1/FinnHoodedMentorInjured", "Metadata": "", "_10": 5},               # build 27643583: 292
+    {"Id": "Metadata/NPC/League/Expedition/SagaHideout", "Metadata": "", "_10": 8},                   # build 27643583: 175
+    {"Id": "Metadata/NPC/League/Expedition/Saga", "Metadata": "", "_10": None},
 ]
 ROWS = {r["Id"]: i for i, r in enumerate(NPCS)}
-TALK = {0: [{"index": 0, "category": "Gossip"}], 3: [{"index": 4, "category": "Quests"}]}
+TALK = {0: [{"index": 0, "category": "Gossip"}], 3: [{"index": 4, "category": "Quests"}],
+        5: [{"index": 18, "category": "BuyItems"}, {"index": 19, "category": "CurrencyExchange"}],
+        6: [{"index": 17, "category": "BuyItems"}, {"index": 18, "category": "CurrencyExchange"}]}
 
 
 class NpcRules(unittest.TestCase):
@@ -65,7 +71,16 @@ class NpcRules(unittest.TestCase):
         self.assertEqual(council, so.ot_of(NPCS, ROWS, walk, {}))
         self.assertEqual(hooded, so.ot_of(NPCS, ROWS, hooded, {}))
 
-    def test_options_are_the_rows_own_else_its_base_columns_else_none(self):
+    def test_a_base_npcs_options_come_before_the_rows_own(self):
+        # The injured Finn has NPCTalk rows of his own in another order; the client lists Finn's and sends their indices.
+        finn = "Metadata/NPC/Four_Act1/Finn"
+        self.assertEqual({"talkFrom": finn}, so.talk_fields(NPCS, 5, TALK))
+        self.assertEqual({"talk": TALK[5], "talkFrom": finn}, so.talk_fields(NPCS, 6, TALK))
+        # A base without rows: no option, also for a row with some of its own.
+        self.assertEqual({"talk": [], "talkFrom": None}, so.talk_fields(NPCS, 7, TALK))
+        self.assertEqual({"talk": [], "talkFrom": None}, so.talk_fields(NPCS, 7, {**TALK, 7: TALK[0]}))
+
+    def test_options_are_its_base_columns_else_the_rows_own_else_none(self):
         self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/HoodedMentor"}, so.talk_fields(NPCS, 0, TALK))
         self.assertEqual({"talk": TALK[0], "talkFrom": "Metadata/NPC/Four_Act1/HoodedMentor"}, so.talk_fields(NPCS, 1, TALK))
         # The Hooded One in the Grelwood's tree: no rows, no base. A name prefix would have given him the camp's options.
