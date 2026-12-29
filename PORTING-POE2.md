@@ -4435,7 +4435,7 @@ clips' events). A move without a part in the boss's own skills plays its clip an
 
 | Boss | Moves that hit | Open |
 |---|---|---|
-| Caelus | swing; fire slam, lightning cleave, thrust (EDS...ThrustSummon), minion sword's thrust | the tracking sword (a daemon), the flicker (his clone's cleave), the fire sword's ground; the recall is left out: no swords are served to call back |
+| Caelus | swing; fire slam, lightning cleave, thrust (EDS...ThrustSummon), minion sword's thrust; the tracking sword, by its own skill | the flicker (his clone's cleave), the fire sword's ground; the recall is left out: no swords are served to call back |
 | The Vermin Lord | three swings; body slam, rolling slam, thrown and close vomit | see "Act 5, boss by boss" |
 | Paulius | swing; giga slam, focused slam, shield bash (GAPauliusShieldSlamBarrierDamage), leap slam | the Mace of the Gods is left out: ten times his hit in 180 cells, and the shield one hides behind is not served; the thrown shield and Essie's tantrum have no part in the data |
 | Phanos | swing; lacerate, swipes, fire beam, giga slam, fire slam, the divine orb | the chaos and the exalted orb; His dodges strike nobody |

@@ -59,7 +59,7 @@ public static partial class Poe2BossesLate
         ["EASTwilightOrderHighPriestRuneTeleport"] = "", ["EASTwilightOrderHighPriestRuneTeleportMulti"] = "",
         ["EASTwilightOrderHighPriestRuneDemonTeleport"] = "", ["EASTwilightOrderHighPriestDemonSummon"] = "",
         ["EASCyclopsBossBallThrowFire"] = "GACyclopsBossBallSmack",
-        // Caelus: a daemon's sword, a clone's cleave and a burning ground, of which his own skills have no part.
+        // Caelus: a daemon's sword (it strikes by its own skill, DaemonPathPoe2), a clone's cleave and a burning ground, of which his own skills have no part.
         ["MDImperialGraveyardKnightTrackingSword"] = "", ["EASImperialGraveyardKnightPhysSwordFlicker"] = "",
         ["EASImperialGraveyardKnightFireSwordDegen"] = "",
         // Paulius: the thrown shield, whose hit his skills do not have.

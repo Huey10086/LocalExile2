@@ -22,9 +22,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="Events">The clip's events that each send one (none: its contact).</param>
 /// <param name="Owned">Created with the boss as its owner, from whom its .ot takes the height.</param>
 /// <param name="OwnHitStays">The move has a blow of its own beside them (the High Priest's staff).</param>
+/// <param name="Own">The daemon strikes by a skill of its own, not by the move's hit.</param>
 public sealed record DaemonPathPoe2(string Skill, string Variety, int Count, double Speed, double Cells, double Side = 0, double SideStep = 0,
     double Ahead = 0, double AngleStep = 0, double Turn = 0, int DelayMs = 0, double TurnRate = 0, double Band = 5, double Blast = 0, bool AtTarget = false,
-    double FasterPercent = 0, int FasterMs = 0, string[]? Events = null, bool Owned = false, bool OwnHitStays = false)
+    double FasterPercent = 0, int FasterMs = 0, string[]? Events = null, bool Owned = false, bool OwnHitStays = false, DaemonSkillPoe2? Own = null)
 {
     const string Fire = "Metadata/Monsters/InvisibleFire/";
     internal const string Laser = Fire + "MDVaalBossStatueLaserTarget", CrossingLaser = Fire + "MDVaalBossStatueLaserCrissCrossTarget",
@@ -62,7 +63,10 @@ public sealed record DaemonPathPoe2(string Skill, string Variety, int Count, dou
         ["MDFallenGodBossFireBeam"] = [new("MDFallenGodBossFireBeam", Fire + "MDFallenGodFIreBeam", 1, 10, 80, TurnRate: 0.075, FasterPercent: 120, FasterMs: 1250)],
         ["EASTwilightOrderHighPriestLasers"] = [Holy, Holy with { Skill = "MDTwilightOrderHighPriestLaserRight9", Side = -10, SideStep = -8 }],
         ["EASTwilightOrderHighPriestDemonLasers"] = [Demon, Demon with { Skill = "MDTwilightOrderHighPriestDemonLaserRight9", Side = -10, SideStep = -8 }],
-        ["MDImperialGraveyardKnightTrackingSword"] = [new("MDImperialGraveyardKnightTrackingSword", "Metadata/Monsters/MoveDaemon/MoveDaemonImperialGraveyardKnightTrackingSword", 1, 50, 300, Band: 4)],
+        // The sword's row has a turn (_32) with the switch beside it (_31) off, as no other single daemon's; that it turns all the same is inferred from
+        // its name. It strikes by its monster's one skill.
+        ["MDImperialGraveyardKnightTrackingSword"] = [new("MDImperialGraveyardKnightTrackingSword", "Metadata/Monsters/MoveDaemon/MoveDaemonImperialGraveyardKnightTrackingSword", 1, 50, 300, TurnRate: 0.05,
+            Own: new("GAImperialGraveyardKnightTrackingSwordSlash", new(1391, Shape: 3, Origin: 2, From: 2, To: 6, Ahead: 100, Radius: 5, Width: 2, Arc: 0, AreaScales: true, LengthScales: true, SizeScales: true)))],
         ["EASRatKingVomitBall"] = [new("MDRatKingVomit", Fire + "MDRatKingVomit", 1, 30, 200, Events: ["vomit"])],
         ["EASRatKingVomitBallStandalone"] = [new("MDRatKingVomitStandalone", Fire + "MDRatKingVomit", 1, 30, 200, Events: ["vomit"])],
         // The maps' and the pinnacle's: blood pool (57), snowball (56), tornadoes (62), whirling blade (65).
@@ -129,6 +133,10 @@ public sealed record DaemonPathPoe2(string Skill, string Variety, int Count, dou
     public double SpeedAt(double seconds) => Speed * (1 + (FasterMs == 0 ? 0 : FasterPercent / 100 * Math.Clamp(seconds * 1000 / FasterMs, 0, 1)));
 }
 
+/// <summary>The skill a daemon's monster has of its own (monster-skills.json), with its GeometryAttack row. It strikes with that monster's attack, no
+/// more often than its attack time.</summary>
+public sealed record DaemonSkillPoe2(string Effect, GeometryAttackData Shape);
+
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Whether a boss's move daemons are shown and strike along their ways (env <c>Game_POE2_LASER_SPOTS=0</c> turns it off:
@@ -148,7 +156,7 @@ public sealed partial class InstanceSessionPoe2
         public required int K;
         public required DaemonPathPoe2 Path;
         public (double X, double Y) From, To, Way, Last;
-        public double At, Until, Begun, Left;
+        public double At, Until, Begun, Left, Ready;
         public (double X, double Y) Place(double t)
         {
             double f = Until <= At ? 1 : Math.Clamp((t - At) / (Until - At), 0, 1);
@@ -247,7 +255,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The daemons of a boss's move: each is created at the clip's contact, stands there (the warning), glides its way (S→C 0x1e0, the
     /// client's own glide) and is removed at its end. The player is struck once in all, by the first that comes near enough, or by the blast where
-    /// they meet. <paramref name="damage"/> null: they only show.</summary>
+    /// they meet. One with a skill of its own strikes by that, again and again. <paramref name="damage"/> null: the others only show.</summary>
     private void RunDaemons(BossContextPoe2 b, BossMoveCastPoe2 cast, IReadOnlyList<DaemonPathPoe2> paths, (int Min, int Max)? damage)
     {
         string effect = cast.Move.Effect!;
@@ -274,7 +282,7 @@ public sealed partial class InstanceSessionPoe2
                         if (left <= 0 || !MonsterAlive(i) || b.WakeDaemon(path.Variety, CellAt(from), t, path.Owned ? MonsterId(i) : null, waits) is not var (k, sent)) return [];
                         double begun = t + waits;
                         var f = new DaemonFlight { K = k, Path = path, From = from, To = from, Last = from, Way = way, Left = left, At = t, Until = begun, Begun = begun };
-                        if (damage is not null)
+                        if (damage is not null || path.Own is not null)
                         {
                             b.Schedule(begun + DaemonHitSeconds, next => Look(f, next));
                         }
@@ -335,9 +343,30 @@ public sealed partial class InstanceSessionPoe2
         {
             var (was, here) = (f.Last, f.Place(t));
             f.Last = here;
+            if (f.Path.Own is { } own) return StrikesByItself(f, own, was, here, t);
             if (struck || damage is not { } blow || !MonsterAlive(i) || ToSegment(b.PlayerCell(t), was, here) > f.Path.Band + AreaSlack) return [];
             struck = true;
             return BossHitPlayer(i, _ => true, blow, t);
+        }
+
+        // The daemon's own attack: its shape from every cell it has come over since the last look, along its way.
+        IEnumerable<byte[]> StrikesByItself(DaemonFlight f, DaemonSkillPoe2 own, (double X, double Y) was, (double X, double Y) here, double t)
+        {
+            if (t < f.Ready || !MonsterAlive(i) || _monsters[f.K].Attack is not { } attack) return [];
+            double dx = here.X - was.X, dy = here.Y - was.Y;
+            int cells = (int)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy));
+            var way = cells > 0 ? (dx, dy) : f.Way;
+            var player = b.PlayerCell(t);
+            bool Takes(int n)
+            {
+                var at = CellAt(cells == 0 ? here : (was.X + dx * n / cells, was.Y + dy * n / cells));
+                return Poe2GeometryAttack.Place(own.Shape, at, player, way, 1, BossScale(f.K)) is { } cast
+                    && Poe2GeometryAttack.Contains(cast, player, Poe2ClientReach.Player.TargetingSize);
+            }
+            if (!Enumerable.Range(0, cells + 1).Any(Takes)) return [];
+            f.Ready = t + attack.AttackMs / 1000.0;
+            (int, int) blow = (Math.Max(1, (int)Math.Round(attack.MinimumDamage * Poe2Bosses.HitRescale)), Math.Max(1, (int)Math.Round(attack.MaximumDamage * Poe2Bosses.HitRescale)));
+            return WithBossHit(own.Effect, () => BossHitPlayer(f.K, _ => true, blow, t, skill: own.Effect));
         }
     }
 
