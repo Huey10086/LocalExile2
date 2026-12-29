@@ -655,11 +655,11 @@ partial class Program
                 SetUpPoe2ShopServices(session, remote, inventorySaves, ticket);
                 // Guilds (wave 60), off unless Game_POE2_GUILDS=1: the account's one guild and its guild stash, saved by
                 // Auth ("set_guild"; the guild stash with the inventory in "set_items").
+                session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
                 session.SetUpGuild(Poe2GuildsOn, ticket.Account ?? ticket.Character, ticket.Guild, ticket.GuildStash,
                     guild => SavePoe2Guild(remote, inventorySaves, guild),
                     inventorySaves.Save,
                     Poe2GuildLeaderType);
-                session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
                 // Wave 101, each off unless set to 1: Game_POE2_PASSIVE_RULES (weapon set nodes, the client's point
                 // rules, the tree's connections), Game_POE2_ASCENDANCY (these too, with the choice, its points and nodes),
                 // Game_POE2_PASSIVE_DAMAGE (the passives' increased damage in hits); data/poe2/passive-tree.json

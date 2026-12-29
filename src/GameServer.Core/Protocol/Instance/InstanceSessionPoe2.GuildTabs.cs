@@ -109,6 +109,51 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
+    // Recovers a saved item whose cell no longer fits its special guild tab: tries the item's own slot first, then normal
+    // guild tabs (splitting oversized stacks to normal stack limits), returning any count that still found no room.
+    private int RelocateSpecialGuildItem(SavedItem saved, Poe2Items.ItemType type, Poe2Inventory tab)
+    {
+        int left = saved.Stack;
+        if (left <= 0) return 0;
+        int limit = Math.Min(ushort.MaxValue, StackLimit(tab, type));
+        if (GuildTypeOf(tab) is byte tabType && _stashLayouts.SlotOf(tabType, type.Id) is { } own
+            && type.Width <= own.Width && type.Height <= own.Height && TabHolds(tab, type.Hash))
+        {
+            var over = tab.Overlaps((byte)own.X, (byte)own.Y, type.Width, type.Height);
+            if (over.Count == 0 && left <= limit)
+            {
+                var item = Restored(type, saved) with { StackSize = (ushort)left };
+                if (tab.Restore(item, type.Width, type.Height, (byte)own.X, (byte)own.Y) is { } change)
+                {
+                    _guildChanges.Add(change);
+                    return 0;
+                }
+            }
+            else if (over is [var existing] && existing.Item.TypeHash == type.Hash && limit > 1 && existing.Item.StackSize < limit)
+            {
+                int put = Math.Min(left, limit - existing.Item.StackSize);
+                var item = Restored(type, saved) with { StackSize = (ushort)put };
+                if (tab.Place(item, type.Width, type.Height, (byte)own.X, (byte)own.Y, limit) is { } placed)
+                {
+                    _guildChanges.Add(placed.Change);
+                    left -= put - (placed.Rest?.StackSize ?? 0);
+                }
+            }
+        }
+        int normalMax = Math.Max(1, type.MaxStack);
+        while (left > 0)
+        {
+            int chunk = Math.Min(left, normalMax);
+            var item = Restored(type, saved with { Stack = chunk });
+            byte[]? change = _guildTabs.Where(t => GuildTypeOf(t) == Poe2StashLayouts.NormalStash)
+                .Select(t => t.Add(item, type.Width, type.Height, normalMax)).FirstOrDefault(c => c is not null);
+            if (change is null) break;
+            _guildChanges.Add(change);
+            left -= chunk;
+        }
+        return left;
+    }
+
     private IReadOnlyList<byte[]> GuildQuickDeposit(uint itemId, IEnumerable<ushort> tabs, ulong shown = 0)
     {
         if (_mainInventory.Find(itemId) is not { } entry) return [];
