@@ -140,6 +140,32 @@ public class SummonedEmergePoe2Tests : IDisposable
         Assert.True(actions.Count == 1 || actions[1].At - actions[0].At >= 3.6, string.Join(", ", actions));
     }
 
+    // From the client's data: the boar comes out in the stance it is made for (stance2, whose Run is its charge) and is busy for its walk's 0.8 s, the
+    // scarab for its Emerge clip's.
+    [Theory]
+    [InlineData(Poe2RoomSpawners.ExplodingPigSpawner, 1, 0.8)]
+    [InlineData(Poe2RoomSpawners.SmallScarabSpawner, 0, 0.833)]
+    public void One_out_of_its_spawner_is_busy_for_as_long_as_it_comes_out(string spawner, byte stance, double busy)
+    {
+        var spawned = Poe2RoomSpawners.In([new(spawner, null, null, 225, 200, 0)]);
+        if (!HasEmerges || !File.Exists(Table("monster-skills.json")) || Clips.Value.VarietyOf(spawned[0].Monster.Type) is null
+            || Poe2Monsters.InArea([spawned[0].Monster], Varieties.Value, 10, Levels, []).SingleOrDefault() is not { } made) return;
+        var waiting = Assert.Single(Poe2RoomSpawners.Waiting(spawned, [Poe2MonsterSkills.Load(Table("monster-skills.json")).Equip(made, clips: Clips.Value)!]));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            monsters: [waiting], random: new Random(1)) { AnimationClips = Clips.Value, MonsterSkillsEnabled = true };
+        var entered = session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds).ToList();
+        Assert.DoesNotContain(entered, m => m[0] == 0x02 && m[1] == 0xf7 && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == session.MonsterId(0));
+        List<(double At, byte[] M)> sent = [];
+        for (double t = 0; t < 6; t += 0.01) sent.AddRange(session.Tick(t).Select(m => (t, m)));
+
+        var created = Assert.Single(sent, x => x.M[0] == 0x02 && x.M[1] == 0xf7 && BinaryPrimitives.ReadUInt32BigEndian(x.M.AsSpan(2)) == session.MonsterId(0));
+        Assert.Equal(stance != 0, HasStance(created.M, 1));
+        if (stance != 0) Assert.Contains((Poe2SkillStatKeys.ByName[Poe2SkillRecordStats.WalkEmergeDistance], 450), waiting.Object.Skills!.Single(x => x.Id == waiting.Emerge!.ActionId).SkillStats!);
+        var actions = sent.Where(x => ActionOf(x.M) is not null).Select(x => (x.At, Id: ActionOf(x.M)!.Value)).ToList();
+        Assert.Equal((created.At, waiting.Emerge!.ActionId), actions[0]);
+        Assert.True(actions.Count == 1 || actions[1].At - actions[0].At >= busy - 0.011, string.Join(", ", actions));
+    }
+
     // The Actor's 14 bytes with flag 4 and the stance after them (1.0.1: 0x14254465f).
     private static bool HasStance(byte[] create, byte stance)
     {

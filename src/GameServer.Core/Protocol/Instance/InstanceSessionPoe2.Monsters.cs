@@ -718,7 +718,7 @@ public sealed partial class InstanceSessionPoe2
         _monsterLife[i] = (int)_monsters[i].Object.Life;
         _monsterStates[i].Walk.Place((_monsters[i].Object.GridX, _monsters[i].Object.GridY), now);
         if (i < _emerge.Length) AwaitEmerge(i);
-        foreach (var m in MonsterCreated(i)) yield return m;
+        if (!InItsSpawner(i)) foreach (var m in MonsterCreated(i)) yield return m;
     }
 
     // The children the monsters' own summons woke (InstanceSessionPoe2.MonsterSkills.cs).

@@ -41,8 +41,9 @@ public sealed class Poe2MonsterEmerge
             ? Protocol.Instance.ActorSkillsPoe2.BasicActionId((ushort)Hash16) : SkillId;
 
         /// <summary>How long the monster is busy rising: its clip's last event plus <see cref="ClipTail"/>, at least
-        /// <see cref="MinimumRiseSeconds"/> (the clips' own lengths are in the rigs, not read).</summary>
-        public double RiseSeconds => Math.Max(MinimumRiseSeconds, (EmergeMs ?? 0) / 1000.0 + ClipTail);
+        /// <see cref="MinimumRiseSeconds"/> (the clips' own lengths are in the rigs, not read). A skill of its own (no
+        /// HASH16): its cast time.</summary>
+        public double RiseSeconds => Hash16 == 0 && EmergeMs is { } cast ? cast / 1000.0 : Math.Max(MinimumRiseSeconds, (EmergeMs ?? 0) / 1000.0 + ClipTail);
     }
 
     public const string ViaTransitionable = "transitionable", ViaState = "state", ViaAggro = "aggro", ViaPose = "pose";

@@ -37,6 +37,12 @@ public sealed partial class InstanceSessionPoe2
 
     private bool WaitingToEmerge(int i) => i < _emerge.Length && _emerge[i] == EmergePhase.Waiting;
 
+    // Whether the i-th monster is not in the world yet: its spawner has not let it out (World.Poe2RoomSpawners).
+    private bool InItsSpawner(int i) => _monsters[i].ComesAfter is not null && (i >= _emerge.Length || _emerge[i] == EmergePhase.Waiting);
+
+    // When one that its spawner has been told to let out comes.
+    private readonly Dictionary<int, double> _comesOutAt = [];
+
     /// <summary>A monster that waits to emerge is in the way of all who walk, as in the client (env <c>Game_POE2_HIDDEN_BODIES</c>, on unless "0"): its
     /// object is there from the start with all its life (read from the client: animation 1376, WeaversTrap), its .ot only stops drawing it, and
     /// Monster.ot is blocking. Before, the server led monsters through the Mud Burrow's buried grubs; the client stopped them at 36 cells squared from one
@@ -66,7 +72,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_monsters[i].Emerge is not { Emerges: true } e || _bosses.ContainsKey(i) || _dormant[i] || _monsterLife[i] <= 0) return;
         _emerge[i] = EmergePhase.Waiting;
-        if (WaitWithoutBody.Any(k => _monsters[i].VarietyId.StartsWith(k, StringComparison.OrdinalIgnoreCase))) _waitsWithoutBody.Add(i);
+        _comesOutAt.Remove(i);
+        if (_monsters[i].ComesAfter is not null || WaitWithoutBody.Any(k => _monsters[i].VarietyId.StartsWith(k, StringComparison.OrdinalIgnoreCase))) _waitsWithoutBody.Add(i);
         if (e.Hidden) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
         if (_monsters[i].WaitStance is { } wait) _stances[_monsters[i]] = (wait.Name, null);
     }
@@ -87,7 +94,8 @@ public sealed partial class InstanceSessionPoe2
             bool near = begun && _playerLife > 0 && (within is int cells ? far <= cells : WaitEnds(i, far, now));
             bool provoked = !e.Hidden && (_monsters[i].RisesAt is null ? s.Aggro : _monsterLife[i] < _monsters[i].Object.Life);
             // Not before the monsters act (ArrivalSeconds after entering, moved on by pauses: its first decision).
-            if (!begun || !near && !provoked) continue;
+            if (_comesOutAt.TryGetValue(i, out double comes) ? now < comes : !begun || !near && !provoked) continue;
+            if (_monsters[i].ComesAfter is { AtMost: > 0 } after && _comesOutAt.TryAdd(i, now + after.AtLeast + _random.NextDouble() * (after.AtMost - after.AtLeast))) continue;
             foreach (var m in Rise(i, e, now)) yield return m;
         }
     }
@@ -116,6 +124,12 @@ public sealed partial class InstanceSessionPoe2
             _usedCorpses.Remove(i);
         }
         var s = _monsterStates[i];
+        if (_monsters[i].ComesAfter is not null)
+        {
+            var cell = StandingCell(i, (_monsters[i].Object.GridX, _monsters[i].Object.GridY), now);
+            s.Walk.Place(cell, now);
+            foreach (var m in MonsterCreated(i, cell)) yield return m;
+        }
         s.Aggro = true;
         var (sequence, seconds) = RiseRoll(i, e) ?? (0xffff, e.RiseSeconds);
         s.FreeAt = s.NextDecision = now + seconds;

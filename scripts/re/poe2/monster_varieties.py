@@ -588,8 +588,9 @@ def mod_helpers():
 
 # What Act 1's rooms place besides: the three dead guards of Clearfell's campsite, the guards of the Conquerors league at its bridge and at the supply
 # camps, and what comes out of the Mud Burrow's walls (Poe2RoomSpawners.cs; all recorded on the official server on 27 Dec 2026).
+# Ogham Village's Volatile Boar is from the client's TableMonsterSpawners (ExplodingPigSpawner), not from a recording.
 ROOMS_ACT1 = {"Metadata/Monsters/" + n for n in ("Zombies/CourtGuardZombieAxe", "Zombies/CourtGuardZombieUnarmed",
-    "Conquerors/Encounters/CourtGuardsClearfell", "Conquerors/Encounters/CourtGuards", "MudGolem/MudGolemWetEncased1",
+    "Conquerors/Encounters/CourtGuardsClearfell", "Conquerors/Encounters/CourtGuards", "MudGolem/MudGolemWetEncased1", "KaruiBoar/ExplosivePigOnFire",
     # supply_camps.py's: the rare of the Grelwood's supply camp, and the archers of the Red Vale's skeleton camp.
     "Werewolves/WerewolfProwlerRedConquerors", "Conquerors/Encounters/CourtGuardArcher")}
 

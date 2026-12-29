@@ -308,6 +308,9 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// <summary>From how many cells one that waits comes out, where that is known of its spawner; null: the rule of its kind.</summary>
     public int? RisesAt { get; init; }
 
+    /// <summary>It is created only when it comes out of its spawner, between so many seconds after she came near; null: it is there from the start.</summary>
+    public (double AtLeast, double AtMost)? ComesAfter { get; init; }
+
     /// <summary>Of an arena test (<see cref="World.Poe2ArenaTests"/>), kept back until its wave: the test's controller cell and the wave.</summary>
     public ((int X, int Y) Controller, int Wave)? ArenaWave { get; init; }
 

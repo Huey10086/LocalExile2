@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
 
     private byte StanceNumberOf(int i) => _monsters[i].WaitStance is { } wait
         ? CreationStanceTold && Poe2Build.Is100 && WaitsInPose(i) ? wait.Number : (byte)0 : CreatedStance(_monsters[i].VarietyId, _bosses.TryGetValue(i, out var b) ? LeavesItsStance(i, b)
-        : WaitsInPose(i) || LeavesItsWait(i));
+        : WaitsInPose(i) || LeavesItsWait(i) || _monsters[i].ComesAfter is not null);     // out of its spawner it is in its own stance, no wait
 
     private bool StandsInItsStance(int i) => StanceNumberOf(i) != 0;
 
