@@ -1365,7 +1365,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(AsPlayer(() => AreaHitTick(now)));
         sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
         sent.AddRange(PickupTick(now));
-        sent.AddRange(ShardsTick());
+        sent.AddRange(ShardsTick(now));
         sent.AddRange(TalkTick(now));
         sent.AddRange(WaypointTick(now));
         sent.AddRange(CheckpointTick(now));

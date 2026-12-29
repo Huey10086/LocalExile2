@@ -75,16 +75,23 @@ public sealed partial class InstanceSessionPoe2
     // lie there by thousands): the orb goes where a Ctrl + click would put it, in a slotted tab its own slot, and takes the
     // shards' place elsewhere. Without room the shards stay as they are.
     // Looked for after a change of the inventory or tab only: what stayed for want of room waits for the same tab to change.
-    private readonly Dictionary<Poe2Inventory, uint> _shardsSeen = [];
+    // And only once the change has stood for ShardsSettleSeconds: the client was told of the full stack and of its removal within a
+    // millisecond, and went on drawing ten shards in a cell that was free (live 2026-12-29, twice in the bag).
+    private readonly Dictionary<Poe2Inventory, (uint Revision, double? Due)> _shardsSeen = [];
 
-    private IEnumerable<byte[]> ShardsTick()
+    /// <summary>How long a full stack of shards is shown before its orb takes its place, in seconds (ours: some frames of a slow client).</summary>
+    public const double ShardsSettleSeconds = 0.3;
+
+    private IEnumerable<byte[]> ShardsTick(double now)
     {
         if (CraftingData.Shards.Count == 0) yield break;
         bool made = false;
         foreach (var tab in new[] { _mainInventory }.Concat(_stashTabs).Concat(_guildTabsSent ? _guildTabs : []))
         {
             uint revision = tab.Revision;
-            if (_shardsSeen.TryGetValue(tab, out uint seen) && seen == revision) continue;
+            bool known = _shardsSeen.TryGetValue(tab, out var seen);
+            if (!known || seen.Revision != revision) _shardsSeen[tab] = seen = (revision, known ? now + ShardsSettleSeconds : now);
+            if (seen.Due is not { } due || now < due) continue;
             foreach (var e in tab.Items.Where(e => e.Item.StackSize > 1).ToList())
             {
                 if (_itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is not { } type || !CraftingData.Shards.TryGetValue(type.Id, out var full)
@@ -113,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
                 yield return gone;
                 if (tab.Place(orb, 1, 1, slot.X, slot.Y, limit) is { } placed) yield return placed.Change;
             }
-            _shardsSeen[tab] = revision;   // the one before the scan: what it changed itself is looked at once more
+            _shardsSeen[tab] = (revision, null);   // the one before the scan: what it changed itself is looked at once more
         }
         if (made) ItemsChanged();
     }

@@ -369,20 +369,30 @@ public class CraftingPlacesPoe2Tests : SharedState
         // Filled from a save.
         Becomes(World(Shards(Main, 0, full.Count)).Item1, Main, 0.1);
         Becomes(World(Shards(0x800, 0, full.Count)).Item1, 0x800, 0.1);
+        // Filled while the client looks: it is shown the full stack for a moment, then the orb.
+        void BecomesAfterAMoment(InstanceSessionPoe2 s, uint inventory, double at)
+        {
+            s.Tick(at).ToList();
+            s.Tick(at + InstanceSessionPoe2.ShardsSettleSeconds - 0.01).ToList();
+            var shards = Assert.Single(inventory == Main ? s.MainInventory : s.StashTab(0));
+            Assert.Equal((shard, full.Count), (shards.Item.TypeHash, (int)shards.Item.StackSize));
+            Becomes(s, inventory, at + InstanceSessionPoe2.ShardsSettleSeconds + 0.01);
+        }
+
         // By a click, one stack put on the other.
         var (s, _) = World(Shards(Main, 0, full.Count - 1), Shards(Main, 3, 1));
         for (int i = 1; i < 6; i++) s.Tick(i * 0.1).ToList();
         s.Handle(Convert.FromHexString($"002A00{Main:X8}{s.MainInventory.Single(e => e.X == 3).Id:X8}000000"), 1);
         s.Handle(Convert.FromHexString($"002C00{Main:X8}0000000000000000000000"), 1.1);
-        Becomes(s, Main, 1.2);
+        BecomesAfterAMoment(s, Main, 1.2);
         // By a Ctrl + click into the stash, whose tab was looked at before, and back into the bag.
         (s, _) = World(Shards(0x800, 0, full.Count - 1), Shards(Main, 3, 1));
         for (int i = 1; i < 6; i++) s.Tick(i * 0.1).ToList();
         Assert.NotEmpty(s.Handle(new Protocol.Login.LoginWriter().U16(InstanceStashPoe2.QuickDepositId).U8(0).U16(0).U32(s.MainInventory.Single().Id).U8(0).U16(0).RawU64(0).ToArray(), 1));
-        Becomes(s, 0x800, 1.2);
+        BecomesAfterAMoment(s, 0x800, 1.2);
         (s, _) = World(Shards(Main, 0, full.Count - 1), Shards(0x800, 3, 1));
         for (int i = 1; i < 6; i++) s.Tick(i * 0.1).ToList();
         Assert.NotEmpty(s.Handle(new Protocol.Login.LoginWriter().U16(InstanceStashPoe2.QuickWithdrawId).U8(0).U16(0).U32(s.StashTab(0).Single().Id).U8(0).U16(0).ToArray(), 1));
-        Becomes(s, Main, 1.2);
+        BecomesAfterAMoment(s, Main, 1.2);
     }
 }
