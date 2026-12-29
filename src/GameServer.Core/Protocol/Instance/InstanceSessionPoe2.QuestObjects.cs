@@ -428,10 +428,11 @@ public sealed partial class InstanceSessionPoe2
         return [.. SetQuestFlags([Poe2QuestObjects.JusticePowered, scale.Active]), PassivesMessage()];
     }
 
-    /// <summary>Whether the tree (0x3a) names the relic in use, so that the altar's window shows it: on unless Game_POE2_RELIC_NODE=0. Not
-    /// seen live yet. Read in build 27491293: the choice goes with its node only (0x1422d8ca0 drops a choice whose node is not
-    /// allocated). The node needs no connection (+0x1eb, 0x1422b3b88) and costs no point (free and +0x1eb: 0x1422b6e64), but its quest
-    /// flag must be in the tree's own set (+0x2b8), and what fills that is not known: without it the client drops the node alone.
+    /// <summary>Whether the tree (0x3a) names the relic in use, so that the altar's window shows it: on unless Game_POE2_RELIC_NODE=0. Read in
+    /// build 27491293: the choice goes with its node only (0x1422d8ca0 drops a choice whose node is not allocated). The node needs no
+    /// connection (+0x1eb, 0x1422b3b88) and costs no point (free and +0x1eb: 0x1422b6e64), but its quest flag must be in the tree's own
+    /// set, which 0x3a fills (<see cref="InstancePassivesPoe2.CharacterPassives"/>): without it the client drops the node, "Removing 1
+    /// invalid/unconnected passive skill ... id: 22820" (live 2026-12-29).
     /// A tree with more points spent than the character has is an exception in the client (0x1422b29b3), at every login.</summary>
     public static bool RelicInTree { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RELIC_NODE") != "0";
 

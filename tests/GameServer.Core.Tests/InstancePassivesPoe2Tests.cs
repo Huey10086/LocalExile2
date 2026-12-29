@@ -65,6 +65,17 @@ public class InstancePassivesPoe2Tests
     }
 
     [Fact]
+    public void The_quest_flags_go_in_blocks_of_64_before_the_lists()
+    {
+        // Row 7195 (MedallionsUsedMaster) is bit 27 of block 112, 278 bit 22 of block 4: the block as a byte, its bits as the raw u64.
+        byte[] m = InstancePassivesPoe2.CharacterPassives(5, 6, questFlags: [7195, 278, 0x110]);
+
+        Assert.Equal("003A00" + "0000" + "0000" + "0000" + "05" + "06"
+            + "0002" + "04" + "0000410000000000" + "70" + "0000000800000000"
+            + "00" + "0000" + "0000" + "0000" + "0000" + "00", Convert.ToHexString(m));
+    }
+
+    [Fact]
     public void An_empty_tree_has_the_level_the_class_and_empty_lists()
     {
         Assert.Equal("003A00" + "0000" + "0000" + "0000" + "01" + "00" + "0000" + "00" + "0000" + "0000" + "0000" + "0000" + "00",

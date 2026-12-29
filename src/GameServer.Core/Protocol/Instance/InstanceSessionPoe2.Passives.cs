@@ -326,7 +326,8 @@ public sealed partial class InstanceSessionPoe2
             [.. _passives.Keys.Concat(RelicInUse().Select(r => r.Node)).Order()],
             _passives.Select(p => (p.Key, p.Value)).Concat(RelicInUse()), questPoints: (ushort)QuestPoints(),
             weaponSetPoints: (ushort)WeaponSetPoints(), ascendancyPoints: _ascendancyOn ? (ushort)AscendancyPointsTotal() : (ushort)0,
-            weaponSets: _passiveRules ? _passiveSets : null);
+            weaponSets: _passiveRules ? _passiveSets : null,
+            questFlags: _quests.FlagRows(_passiveTree.QuestFlags.Where(_questFlags.Contains)));
 
     internal byte[] GoldMessage() => InstancePassivesPoe2.Gold(_gold);
 

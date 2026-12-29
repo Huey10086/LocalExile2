@@ -17,7 +17,9 @@ public static class InstancePassivesPoe2
     /// 0x141ea1920 / 0x141e9b870): u8 route; three u16 BE: the extra skill points (quests; +0xa8 → tree +0x2c8, added
     /// to the level's), a second count (+0xaa → +0x2d8; refund points?), the weapon set points (+0xac → +0x2cc, both
     /// sets); u8 level (+0xaf → +0x2c4: the client's points from the level are (level − 1) × 1); u8 class (+0xae → +0x2b8);
-    /// a flag set (u16 BE count of (u8 block, u64) entries, +0x90; sent empty); u8 flags (bit 1: no lists follow); then
+    /// the quest flags the character has (u16 BE count of (u8 block, u64 LE bits) entries, the sets of <see cref="InstanceQuestsPoe2"/>;
+    /// +0x90 → the tree's own set +0x2b8: of the flags its nodes name, the ones here are set and the others cleared, 0x1422cb100 in
+    /// build 27643583; reader 0x142573690); u8 flags (bit 1: no lists follow); then
     /// u16 BE n × (u16 BE node, u8) (+0x18): the allocated PassiveSkillGraphIds, sorted, the u8 the weapon set of the
     /// node (0: both; the tree's list at +0x1a8, diffed by 0x141e9b870; nodes sent in the +0x30 list stayed
     /// unallocated, live 2026-11-04); u16 BE n × raw u16 (+0x30; empty); u16 BE n × raw u16 (+0x48; empty); u16 BE n ×
@@ -33,16 +35,19 @@ public static class InstancePassivesPoe2
     /// against (0x141eac700, wave 101; wave 28 took it for refund points).</param>
     /// <param name="weaponSets">Each weapon set node's set byte (1 or 2; a node not in it: 0, the main tree), the +0x18
     /// list's u8 (wave 101).</param>
+    /// <param name="questFlags">The QuestFlags rows the character has: a node that names a flag not here is dropped, with its choice.</param>
     public static byte[] CharacterPassives(byte level, byte classRow, IEnumerable<ushort>? nodes = null,
         IEnumerable<(ushort Node, ushort Choice)>? choices = null, ushort questPoints = 0, ushort weaponSetPoints = 0,
-        ushort ascendancyPoints = 0, IReadOnlyDictionary<ushort, byte>? weaponSets = null)
+        ushort ascendancyPoints = 0, IReadOnlyDictionary<ushort, byte>? weaponSets = null, IEnumerable<int>? questFlags = null)
     {
         var sorted = (nodes ?? []).Distinct().Order().ToList();
         var chosen = (choices ?? []).Where(c => c.Choice != 0).OrderBy(c => c.Node).ToList();
         var w = new LoginWriter().U16(CharacterPassivesId).U8(0).U16(questPoints).U16(ascendancyPoints).U16(weaponSetPoints)
-            .U8(level).U8(classRow)
-            .U16(0)                 // the flag set: no blocks
-            .U8(0);                 // flags: the lists follow
+            .U8(level).U8(classRow);
+        var flags = InstanceQuestsPoe2.Blocks(questFlags ?? []);
+        w.U16((ushort)flags.Count);
+        foreach (var (block, bits) in flags) w.U8((byte)block).RawU64(bits);
+        w.U8(0);                    // flags: the lists follow
         // +0x18: the allocated nodes, (u16 BE node, u8 0), sorted: the tree's own list at +0x1a8 holds the same
         // (u16, u8) entries and 0x141e9b870 diffs the two (the u16 lists at +0x30 and +0x48 are something else).
         w.U16(checked((ushort)sorted.Count));

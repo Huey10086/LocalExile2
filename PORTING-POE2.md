@@ -1939,8 +1939,8 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
   `0x141e9b870`): u8 route; u16 BE quest points (`+0xa8` → tree `+0x2c8`,
   added to the level's), u16 BE (`+0xaa` → `+0x2d8`), u16 BE weapon set
   points (`+0xac` → `+0x2cc`, both sets); u8 level (`+0xaf` → `+0x2c4`); u8
-  class (`+0xae` → `+0x2b8`); a flag set (u16 BE count of (u8 block, u64);
-  sent empty); u8 flags (bit 1: no lists follow); then five lists:
+  class (`+0xae` → `+0x2b8`); the character's quest
+  flags (u16 BE count of (u8 block, u64 LE), for the nodes that name one); u8 flags (bit 1: no lists follow); then five lists:
   - `+0x18`, u16 BE n × (u16 BE node, u8 weapon set): the allocated nodes,
     sorted, diffed against the tree's `+0x1a8` (new nodes go through
     `0x141ea0a90(tree, record, set)`, dropped ones through `0x141ea0ee0`);
@@ -12197,7 +12197,7 @@ seen in the real client.
 | G3_7 | Ignagduk, the Bog Witch | SpiritDraught2Used | +30 spirit (item) | served (same table) |
 | G2_9_2 | shrine of the Sisters of Garukhan | KinarhaShrineActivated | +10 % lightning resistance | served; the statues it wakes are not |
 | G2_4_1, G2_5_2 | a monster at the relic's marker | MedallionSerpentClanHeld, MedallionHyenaClanHeld | the two Clan Relics | served; which monster carries it is ours (the nearest ordinary one) |
-| G2_6 | the Medallion altar | MedallionSerpentActive, MedallionHyenaActive | a charm slot and charm charges gained or charm duration, one of the two at a time | served (C→S `0x2d5`); the window shows which one is in use only with `Game_POE2_RELIC_NODE=1`, off until seen live ([poe2-passive-tree.md](Agents/docs/poe2-passive-tree.md)) |
+| G2_6 | the Medallion altar | MedallionSerpentActive, MedallionHyenaActive | a charm slot and charm charges gained or charm duration, one of the two at a time | served (C→S `0x2d5`); the window shows which one is in use by the tree's node 22820, which needs its quest flag in `0x3a` (`Game_POE2_RELIC_NODE=0` leaves it out; [poe2-passive-tree.md](Agents/docs/poe2-passive-tree.md)) |
 | G3_14 | a monster at the marker | SacrificialHeartHeld | the Sacrificial Heart | served as the relics |
 | G3_16 | the dagger's chest, the altar | SacrificialHeartDestroyed | 2 + 2 passive points | served |
 | Acts 1–5 | books, draughts, potions, tattoos, totems, Finn, Una, Servi, Navali | …Used | points, spirit, resistances, life | given before (the quest items and [poe2-quests-act3-4.md](Agents/docs/poe2-quests-act3-4.md)) |
@@ -12275,7 +12275,7 @@ further Incursion…, Abyss…, ExpeditionQuest….
 
 *Open, later acts* (web: Maxroll's list of permanent stats, games.gg and gameriv, all December 2026):
 - built: the Goddess of Justice in the Abandoned Prison, JusticeScaleActive1 / 2 (30 % life or mana recovery from flasks, exchangeable; C→S `0x2d6`; her node
-  64768 in the tree only with `Game_POE2_RELIC_NODE=1`, as the relics'); the Gemcrust Skull (SpiritDraught3, +40 spirit) of the Blighted Revulsion in the
+  64768 is in the tree as the relics' is, unless `Game_POE2_RELIC_NODE=0`); the Gemcrust Skull (SpiritDraught3, +40 spirit) of the Blighted Revulsion in the
   Blighted Crypt. He joins the Heart of the Blight, and both must die (QuestStates 658 to 655). No file or page says when he comes or what the
   Heart does: at half its life, a pack of the area every 8 s within 25 cells, are ours. Elwynian's reward after it (653 to 650) is not served;
 - the endgame's: LogbookQuestRune1–4 are Olroth's, Vorana's, Uhtred's and Medved's Boon (1 point, 5 % resistances, 10 spirit, 5 % life and mana), each

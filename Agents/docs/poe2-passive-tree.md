@@ -75,7 +75,11 @@ Read from the executable; the server follows it, so that the two agree about the
 - **Choices** (`0x1422d8ca0`, after the nodes' check): one stays only when its node is allocated (`0x1422d2800`) and has a
   VariantType (`+0x1a3`); any other is dropped, and nothing else changes.
 - **Nodes of quest rewards** (`_74` at `+0x1eb`; the Clan Relics' 22820): no connection needed (`0x1422b3b88`), and free ones cost no
-  point (`0x1422b6e64`). Their quest flag must be in the tree's set at `+0x2b8`; what fills it is not found.
+  point (`0x1422b6e64`).
+- **The tree's quest flags** (its set at `+0x2b8`): S→C 0x3a's flag set (`+0x90`) fills it. The client goes through the flags the tree's
+  nodes name, sets those in the message and clears the others (build 27643583: `0x1422cb100`, `0x1422e86f0`, `0x1422e8810`), before the
+  nodes' check. So a node with a QuestFlag needs its flag in the same message. The set was sent empty until 2026-12-29: live, every node
+  of a relic in use was dropped ("Removing 1 invalid/unconnected passive skill ... id: 22820") and the altar's window marked neither side.
 - **Too many points** (`0x1422b4180`, before the nodes' check): the client throws (`0x1422b29b3`); it does not repair the tree.
 
 The server refuses an allocation, a refund or another choice that would leave a node locked. A refund is also refused while the

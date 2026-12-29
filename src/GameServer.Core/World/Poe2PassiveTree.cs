@@ -68,7 +68,8 @@ public sealed class Poe2PassiveTree
 
     public Poe2PassiveTree(IReadOnlyDictionary<ushort, Node> nodes, IReadOnlyDictionary<ushort, IReadOnlyList<int>> roots,
         IReadOnlyList<Ascendancy>? ascendancies = null, IReadOnlyDictionary<string, int>? ascendancyPointFlags = null) =>
-        (_nodes, _roots, _ascendancies, _pointFlags) = (nodes, roots, ascendancies ?? [], ascendancyPointFlags ?? new Dictionary<string, int>());
+        (_nodes, _roots, _ascendancies, _pointFlags, QuestFlags) = (nodes, roots, ascendancies ?? [], ascendancyPointFlags ?? new Dictionary<string, int>(),
+            [.. nodes.Values.Select(n => n.QuestFlag).OfType<string>().Distinct().Order(StringComparer.Ordinal)]);
 
     public static readonly Poe2PassiveTree Empty = new(new Dictionary<ushort, Node>(), new Dictionary<ushort, IReadOnlyList<int>>());
 
@@ -77,6 +78,9 @@ public sealed class Poe2PassiveTree
     public IReadOnlyList<Ascendancy> Ascendancies => _ascendancies;
 
     public Node? Find(ushort graphId) => _nodes.GetValueOrDefault(graphId);
+
+    /// <summary>The quest flags its nodes need: the client keeps a set of those the character has, from 0x3a.</summary>
+    public IReadOnlyList<string> QuestFlags { get; }
 
     /// <summary>The class start nodes of a Characters row.</summary>
     public IEnumerable<ushort> ClassRoots(int characterRow) => _roots.Where(r => r.Value.Contains(characterRow)).Select(r => r.Key);
