@@ -70,6 +70,7 @@ public class TrialSwitchTests
         var quest = devices.Append(Poe2QuestObjects.Obelisk).ToDictionary(id => id, id => new Poe2ServerObjects.ObjectType(id, ["Positioned"]));
         var other = new Dictionary<string, Poe2ServerObjects.ObjectType> { [devices[0]] = quest[devices[0]] };
         Assert.Equal([Poe2QuestObjects.Obelisk], Poe2QuestObjects.Merge(other, quest).Keys);
-        Assert.Equal(quest.Keys.Order(), Poe2QuestObjects.Merge(other, quest, trials: true).Keys.Order());
+        // The client makes the gauntlets' goal itself: never sent.
+        Assert.Equal(quest.Keys.Where(k => !k.EndsWith("/SanctumProxGoal")).Order(), Poe2QuestObjects.Merge(other, quest, trials: true).Keys.Order());
     }
 }

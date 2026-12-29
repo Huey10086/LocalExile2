@@ -129,6 +129,10 @@ public static class Poe2QuestObjects
     /// <summary>The Grim Tangle's Una's .ot (NPCs row 288's Metadata), the id an older quest-objects.json has her under.</summary>
     public const string UnaGrimTangleOt = "Metadata/Monsters/NPC/UnaGrimTangleSummon";
 
+    // The gauntlets' goal: its .ot says that the client makes it itself, so it is never sent, whatever quest-objects.json has. The
+    // trial takes its place from the room's terrain.
+    private const string TrialGoal = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumProxGoal";
+
     // Keep the generated trial devices out of the campaign unless its server has enabled the routes.
     private static readonly HashSet<string> TrialObjects = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -138,7 +142,6 @@ public static class Poe2QuestObjects
         "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumAscendancyDeviceFloor1",
         "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumEncounterTimerLever",
         "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumGenericLever",
-        "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumProxGoal",
         "Metadata/Monsters/MarakethSanctumTrial/Hazards/HourglassLethal",
         "Metadata/Monsters/MarakethSanctumTrial/Hazards/PortalRitual",
     };
@@ -151,7 +154,7 @@ public static class Poe2QuestObjects
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> quest, bool? desertedPost = null, bool? explosives = null, bool trials = false)
     {
         var merged = new Dictionary<string, Poe2ServerObjects.ObjectType>(StringComparer.OrdinalIgnoreCase);
-        bool Served(string type) => (trials || !TrialObjects.Contains(type))
+        bool Served(string type) => (trials || !TrialObjects.Contains(type)) && !string.Equals(type, TrialGoal, StringComparison.OrdinalIgnoreCase)
             && ((desertedPost ?? Poe2DesertedPost.Enabled) || !Poe2DesertedPost.Types.Contains(type))
             && ((explosives ?? Poe2Expedition.Enabled) || !Poe2Expedition.Types.Contains(type));
         foreach (var (k, v) in quest)
