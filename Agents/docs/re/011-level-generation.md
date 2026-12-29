@@ -148,9 +148,10 @@ seed asked for by name. With later acts enabled, `Poe2Areas.CampaignSeed` overri
 Gateway receives the ticket. `Game_POE2_RANDOM_SEEDS=1` (Auth; off, and `Game_SEED` wins) gives each new instance its own seed
 as in the game: off until the client's tile hashes of the campaign's areas are known on several seeds, since a wrong layout
 does not stop. A hideout, which no player can enter yet, would then change at each visit too. On Steam build 27491293, 12 of G1_4's seeds 1 to 240 stop: 11 with `Mismatching ground types` (30,
-54, 87, 92, 96, 97, 114, 139, 178, 192, 206) and seed 33 with `Failed to find suitable fill tile/room`. Three larger seeds
+54, 87, 92, 96, 97, 114, 139, 178, 192, 206) and seed 33 with `Failed to find suitable fill tile/room`. The merged generator on
+1.0.1's files (Steam build 27643583) counts the same twelve, with the same messages (2026-12-29). Three larger seeds
 stop with the first message too. (Before the merge of 1.0.1 its main line counted 8 of 240 random seeds of G1_4, six and two by message,
-and none of G1_2; the merged generator has not been counted again.) Each in a fresh process:
+and none of G1_2.) Each in a fresh process:
 
 ```powershell
 dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 1090313099 G1_4
@@ -160,12 +161,45 @@ dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 252594745
 
 `Mismatching ground types` comes from an edge path's tile (`EdgeTiling.Place`) on a vertex that an earlier tile left
 without ground. Seed 33 stops where the pre-unique `BurnTheWitch` tile leaves a gap that only 3 × 3 fill tiles could close.
-The port's tile placement, ground check, fill and opening search were compared with 1.0's code and agree. The routing
-of the edge paths was not compared, so the cause is open. When an area's seed
+The port's tile placement, ground check, fill and opening search were compared with 1.0's code and agree.
+
+**The client cannot build seed 30 either, and no step differs.** The client was run on it and stopped at the port's place with
+the port's message (the end of "Other areas" below lists the runs). The path of its river was then compared with
+1.0.1's code, read from the program's file, and agrees from the router to the ground check:
+
+| Step | 1.0.1 | Port |
+|---|---|---|
+| Router: noise, borders, occupied cells, rounds, failed edges again | `0x1424c0bd0` | `EdgeRouter.Run` |
+| Router: raise along an edge; points of a route | `0x1424c1330`, `0x1424bfd60`; `0x1424c0400` | `EdgeRouter` |
+| Router: search, neighbours, order of the open set | `0x1424c00b0`, `0x1424bff60`, `0x1424ca520` | `EdgeRouter` |
+| Tiling: shuffle and order of the edges, failed paths again | `0x1424a9710`, `0x1424ca060` | `EdgeTiling.Distribute` |
+| Tiling: chain, both ends in neighbouring rooms, extra point, record | `0x1424a8cf0`, `0x1424a6f70`, `0x1424a7170`, `0x1424a72d0` | `Process`, `WithinRooms`, `ExtraPoint`, `Record` |
+| Tiling: cells of a path, going back | `0x1424a8010` | `Tilise` |
+| Tiling: search, block cost, step cost, neighbours, path | `0x14229b440`, `0x14229b270`, `0x14229ba10`, `0x14229bcb0`, `0x14229c0c0` | `Search`, `BlockCost`, `Relax`, `Neighbours`, `Reconstruct` |
+| Tiling: one tile per cell | `0x1424aacf0` | `Place` |
+| Ground check of a vertex | `0x1421961a0`, `0x14218a450` | `TileGrid.SetGround` |
+
+Not read again in 1.0.1: the steps between the two (`EdgeShaping`, `EdgeSplitting`, `LinkMerge`), and the curve and corner
+grounds `Place` asks for. Seed 30's stop in the client speaks against a difference there.
+
+The cause is in the rules themselves. The search keeps a path off cells that hold a tile (`0x1421958f0`), but not off cells that
+only touch one, and an edge tile gives its ground to all its vertices on that side. All eleven stop at a vertex the edge tile
+shares with a tile already there, which holds it without ground:
+
+| Seeds | Edge | Vertex | Edge tile's cell | The tile it touches |
+|---|---|---|---|---|
+| 30, 87, 96 | river | (33, 67) | (30, 66) | `forced_blank`, 1 × 1 at (33, 66) |
+| 54, 92, 139, 178 | river | (42, 54) | (39, 51) | `OldForestToGrimTangle_02_metatile`, 10 × 10 at (41, 54) |
+| 97 | river | (36, 61) | (36, 60) | `BurnTheWitch_01`, 9 × 6 at (27, 55) |
+| 192 | river | (36, 63) | (36, 63) | `PlantBoss_01`, 9 × 9 at (27, 54) |
+| 114 | woods | (31, 18) | (30, 15) | `BurnTheWitch_01`, 9 × 6 at (22, 18) |
+| 206 | woods | (39, 27) | (36, 27) | `GrimtangleTransitionDown_02`, 4 × 4 at (39, 23) |
+
+So the generator needs no change for them, and a level of our own there would be one the client does not have. When an area's seed
 stops, the Gateway takes the next seed that has a level, before it tells the client the seed (S→C 0x1e), and logs it
 (`ServerLevelsPoe2.PlayableSeed`): the client builds the same level, and everyone who enters that instance gets it. Only
 when the next eight stop too does the player go back to town (`Poe2LaterRescue`), with an `ERROR: … CANNOT BE ENTERED` line in the Gateway's log.
-No client trace of these seeds exists, so it is unknown whether the client can build them. That way back begins once the
+Of G1_4's twelve only seed 30 was run in the client; the other eleven are expected to stop there too, by the same code. That way back begins once the
 client is in the area, so it works only when the client can build the level. `Game_POE2_RESCUE_FIRST` (Gateway; on;
 the client has not been seen to bear it) looks for the level before the client is sent on, and sends it to the first of the
 area's towns that has one (`Poe2Travel.RescueTowns`: those it connects to, its act's, the camp). The client then waits up to nine
