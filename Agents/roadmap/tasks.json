@@ -8802,8 +8802,8 @@
     "test": "Poe2InventorySavesTestsOverlap",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · Poe2InventorySavesTestsOverlap.A_hardcore_death_through_a_session_moves_the_character_to_the_parent_league_on_exit_and_disconnect (exit and immediate disconnect) passed (112/112 overlap tests): InstanceDirectory.resolve now refuses tickets whose league no longer matches inst.League; after lethal damage in InstanceSessionPoe2, the character appears once in CharacterListPoe2 under Standard with its items, cannot resolve/transfer into its old Hardcore instance, and the account Hardcore stash is unchanged."
   },
   {
     "id": "SKILL-35",
