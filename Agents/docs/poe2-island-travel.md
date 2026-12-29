@@ -20,7 +20,8 @@ After that:
 
 1. Makoru's "Set Sail" (NPCTalk 716, needs `MakoruSetSail`) opens the same panel. The player picks an island's pin.
 2. The client adds the area `G4_ship` to the islands with a row boat (ShipPlugin, PORTING-POE2.md wave 100). Rhodri on the
-   ship offers "Travel to Shore", the ruleset event `rowtoshore`.
+   ship (`LilyRothsCrewBrawnBoat`) has a row "Travel to Shore", the ruleset event `rowtoshore`. The client does not list it: he
+   has a base NPC, whose rows it takes instead ([poe2-npcs.md](poe2-npcs.md), "The options").
 3. The boat goes from `RowBoatStart` to `RowBoatEnd`, both in the island's entrance room.
 4. Rhodri or Kanu by the landed boat offer "Return to Ship", the ruleset event `returntoboat`. There the panel picks the next
    place. All of these options are hidden while `SettingSail` is set.

@@ -28,8 +28,8 @@ that drive their shared states (PORTING-POE2.md, wave 27).
   object").
 - The body that stops the player's walk ("body": size and flags; since 2026-12-27, PORTING-POE2.md, "Bodies in the player's
   way"); left out for a type that has none.
-- The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id, or of its base row (NPCs column
-  _10) when it has none of its own; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
+- The NPC's dialogue options, one per NPCTalk row of its base row (NPCs column _10) when the type's NPCs row names one,
+  else of that row itself; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
   _4, PoE1's QuestFlag1 / QuestFlag2: the client offers the option when the player has all of the first and none of the
   second), start (QuestFlags1, set when the option is picked), finish (QuestFlag2, set after its talk; NEVER_SET is
@@ -387,16 +387,16 @@ def monster_bases():
 
 
 def talk_fields(npcs, row, talk):
-    """The NPC's dialogue options: its own NPCTalk rows, else its base NPC's (NPCs column _10: RenlyIntro -> Renly,
-    RisuCaravan -> RisuCouncil), else none. "talkFrom" names the NPCs Id the options are keyed on, null for none: the
-    client offers no option for the Grelwood's Hooded One in the tree (row 300, no rows and no base; live 2026-12-01),
-    where a type-name prefix rule gave him the camp Hooded One's."""
-    if talk.get(row):
-        return {"talkFrom": npcs[row]["Id"]}
+    """The NPC's dialogue options: its base NPC's NPCTalk rows when it has a base (NPCs column _10: RenlyIntro -> Renly,
+    RisuCaravan -> RisuCouncil), else its own, else none. A base comes first even for a row with NPCTalk rows of its own,
+    which the client never reads (build 27643583, 0x142207512: the pointer at +0x66 when it is set, else the row): the
+    injured Finn offers Finn's options in Finn's order (live 2026-12-28). "talkFrom" names the NPCs Id the options are
+    keyed on, null for none: the client offers no option for the Grelwood's Hooded One in the tree (row 300, no rows and
+    no base; live 2026-12-01), where a type-name prefix rule gave him the camp Hooded One's."""
     base = npcs[row]["_10"]
-    if base is not None and talk.get(base):
-        return {"talk": talk[base], "talkFrom": npcs[base]["Id"]}
-    return {"talkFrom": None}
+    if base is not None:
+        return {"talk": talk.get(base, []), "talkFrom": npcs[base]["Id"] if talk.get(base) else None}
+    return {"talkFrom": npcs[row]["Id"] if talk.get(row) else None}
 
 
 def later_fields(npcs, row, talk, shops):

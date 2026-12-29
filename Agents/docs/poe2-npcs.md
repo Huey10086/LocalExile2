@@ -35,11 +35,24 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     `Pathfinding`), failed with "Buffer Underflow" and stayed on the town's loading screen. With her own components it
     enters. Rerun `server_objects.py` for both files (`--later-acts` in `install_data.py`).
 - **The options.** The client builds the option list itself (`0xa3` mode `0xff`) from the NPCTalk rows of the NPC's
-  NPCs row; a row with none takes its **base** row's (NPCs column `_10`, a row pointer at `+0x66`: RenlyIntro → Renly,
-  RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of
-  NPCTalk `_3` and none of `_4`, in the areas of WorldArea1 if it names any (141 rows: "areas");
+  **base** row when its NPCs row names one (column `_10`, a row pointer at `+0x66`: RenlyIntro → Renly,
+  RisuCaravan → RisuCouncil), else from those of the row itself; without either there is no option. An option shows when
+  the player has every flag of NPCTalk `_3` and none of `_4`, in the areas of WorldArea1 if it names any (141 rows: "areas");
   the server refuses an option the flags or the area exclude. `server_objects.py` copies the base's
-  rows into the variant and names the source (`"talkFrom"`: the own Id, the base's, or null for none).
+  rows into the variant and names the source (`"talkFrom"`: the base's Id, the own, or null for none).
+  - **The base comes first, also for an NPC with rows of its own** (corrected 2026-12-28, build 27643583; until then the server
+    took the own rows first). The client asks for the NPCTalk rows of the row at `+0x66` when that pointer is set and only else of
+    the NPC's own, in all six places that go from an NPC to its talk: the list of the option window (`0x1422071d0`, called by the
+    window's `0x140740680`), the first talk to be heard (`0x142207490`), the row an index of `0xa3` or a click plays
+    (`0x1424ff590`), and `0x1418ebb50`, `0x141b95460` and `0x142205580`. None looks at the own rows of an NPC with a base.
+    Three NPCs rows have both: FinnHoodedMentorInjured (292, base Finn 289), DoryaniEndgamePlayerWakeup (411, base
+    DoryaniEndgameTown 412) and LilyRothsCrewBrawnBoat (504, base LilyRothsCrewBrawnTown 500). Live 2026-12-28, the injured Finn:
+    the server sent `0xa3` with 7 and the client played Finn's row 7 ("Count Geonor", NPCTalk 195), not the variant's ("Home",
+    176); the server set the flag of the latter, so the topic stayed marked as new, and "Buy Obscurities" (18 in Finn's rows, 17
+    in the variant's) did nothing. With Finn's options in the variant's place, the same day: the client sent `0xa1` with 3, 7, 6
+    and 18; the three talks played and each set its flag, the topics no longer showed as new, and 18 opened the Obscurities
+    window. The other two are read from the program, not seen live. A `server-objects.json` written before that day is corrected
+    when it is loaded (`Poe2ServerObjects.WithBaseTalks`).
   - Four rows have no line to choose (`"text": ""`): Leitis' town introduction, the Desert Map's, Doryani at the time portal
     (A3CataclysmStop) and the Hooded One before the cocoons (A6HoodedOneFirstDreamSeen). The last two end the chat in their
     script and have no voice; the server runs them at the click and opens no window (`NpcTalk.RunsAtOnce`; ours, how the
@@ -398,7 +411,7 @@ types of later acts have no rule yet); "Options" counts the NPCTalk rows by cate
 | UnaAfterHealHoodedMentor, UnaAfterIronCount, UnaVisitedAct2 | camp | 284, 285, 290 | Una (`_10`) | as Una | UnaFindTheSeedSeen; IronCountKilled; Visited-G2_1 | not seen live |
 | UnaHoodedOneInjured | camp | 289 | own | Gossip 12, Quests 7, QuestReward 1, BuyItems 1, SellItems 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | live 2026-12-24: stands by him, "The Count's Binding" ends the quest; "Use Ring" not seen live (it hands over to the Hooded One, `ForceInteractWithNPC`) |
 | Finn | camp | 291 | own | Gossip 16, Quests 2, QuestReward 1, BuyItems 1, CurrencyExchange 1 | until TreeOfSoulsMentorReleased | live: talks, the gamble shop (its HiddenItem lines are Base alone: name, art and price, no stats; PORTING-POE2.md wave 71); Currency Exchange ends the chat (screen behind the switch) |
-| FinnHoodedMentorInjured | camp | 294 | own | Gossip 14, Quests 2, QuestReward 1, BuyItems 1, CurrencyExchange 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
+| FinnHoodedMentorInjured | camp | 294 (1.0.1: 292) | Finn (`_10`); his own 19 rows are never read | as Finn | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | live 2026-12-28 with Finn's options: talks, the topics' flags, the gamble shop |
 | HoodedMentor | camp | 279 | own | Gossip 7, Quests 3, IdentifyItems 1, RespecPassivePoints 1 | UnaFindTheSeedSeen until IronCountKilled | Identify Items fixed 2026-12-01 (it played an empty talk); Refund Passives behind the switch; "Follow the Beast's trail" travels to G2_1 when Act 2 is served (`Game_POE2_QUEST_TRAVEL=0` stays) |
 | HoodedMentorAfterIronCount, HoodedMentorVisitedAct2 | camp | 280, 282 | HoodedMentor (`_10`) | as HoodedMentor | IronCountKilled; Visited-G2_1 | not seen live |
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
@@ -465,7 +478,8 @@ On the islands the ship lies apart from the shore in the same level, with Makoru
 crew has "Return to Ship" (`DispatchRulesetEvent( returntoboat )`). Unless `Game_POE2_ROW_BOAT=0` the server puts the player on the
 deck as a stair does (`0x1dd`); off, the option only ends the dialogue. The event is the ruleset's own and no client file spells
 it out: the cell, beside the deck's waypoint, is ours (`Poe2Travel.RowBoatWays`). "Travel to Shore" (`rowtoshore`) is served the
-same way, but nobody the levels place aboard offers it, so the way back is the World panel. "Return to Ship" was seen live on 2026-12-27 (Kanu: she stands by the mast and walks on the deck).
+same way, but nobody the levels place aboard offers it (its one row, NPCTalk 782, is
+LilyRothsCrewBrawnBoat's own, and the client lists his base's instead: "The options"), so the way back is the World panel. "Return to Ship" was seen live on 2026-12-27 (Kanu: she stands by the mast and walks on the deck).
 
 ## Barks
 
@@ -560,7 +574,7 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 | Una (injured Hooded One) | The Count's Binding, The Mysterious Shade ("You found the ring!": Count Lachlann's Ring), The Seed, Find the Seed | 289: t119–t140 | yes | complete |
 | Una (Tree of Souls) | The Red Vale, The Tree of Souls, The Wound, Secrets in the Dark (The Hooded One) | 286 (summoned): t151–t161; 287 (kneeling): t141–t150 | yes (quest objects; the kneeling one by the capture) | complete since the summon point (Hooded One fix) |
 | Una (Grim Tangle) | Fey Spirits, The Grim Tangle, Spirits of the Grelwood, Ervig | 288: t162–t167 | **fixed**: created under the `.ot` path, which is no NPCs Id, so the client had no options; now under her Id `Metadata/NPC/Four_Act1/UnaGrimTangleSummon` (her `.ot`'s PlayTextAudio names it) | regenerate `quest-objects.json` |
-| Finn | Introduction, Renly, Survival (+ after Devourer), Home, The Red Vale, Count Geonor, The Hooded One, Ominous Altars | 291: t187–t207; 294 (injured Hooded One): t168–t185 | yes | complete |
+| Finn | Introduction, Renly, Survival (+ after Devourer), Home, The Red Vale, Count Geonor, The Hooded One, Ominous Altars | 291: t187–t207; 294 (injured Hooded One) has t168–t185, which the client does not read: he offers 291's | yes | complete |
 | Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **fixed** (2026-12-01): summoned at the "Summon Finn" points (see "Per NPC"); his options play their talk (7638/7639, 7658) before FinishNPCChat and `SetStateTo(depart, 1)`, and t208 gives the quest (its `_5` CanopyQuestReceived) | the points' real show condition is not in the bundles (shown from entry; the boss point after the King) |
 | The Hooded One (camp) | Identify Items, Refund Passives (function); Act 2–3 options under the later NPCs | 279: t278–t289; 281: t290–t294 | yes; Refund Passives opens the tree (`Game_POE2_OPEN_SCREENS`) | complete |
 | The Hooded One (Grelwood tree) | "first met in The Grelwood"; poe2db: barks HoodedOneHelpWild1–3, HoodedOneReleasedTalk | 300: none; NPCTextAudio 7704–7709 | no option, as the data; 7704–7706 (1.0: 7624–7626) sent as a bark (`0x1f2`) | the Hooded One fix (the tree's talk is the summoned Una's); the bark not seen live |
