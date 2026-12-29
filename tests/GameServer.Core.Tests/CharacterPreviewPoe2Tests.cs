@@ -153,4 +153,57 @@ public class CharacterPreviewPoe2Tests
         Assert.Equal(both[8..], effect[8..]);
         Assert.Equal((0x0c03, 200u), (BinaryPrimitives.ReadUInt16LittleEndian(effect.AsSpan(8)), BinaryPrimitives.ReadUInt32LittleEndian(effect.AsSpan(10))));
     }
+
+    [Fact]
+    public void Switching_active_weapon_sets_keeps_each_sets_unique_art_isolated_in_preview()
+    {
+        var dawn = new Poe2Uniques.Unique("Dawnbreaker", 0x7777, Blade.Id, 61234, "Sword", 90, null, null, null, false, []);
+        var setTwoSword = new SavedItem(15, 0, 0, Blade.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [0x7777]);
+        var uniques = new Poe2Uniques([Echo, dawn]);
+        var sets = new List<byte>();
+
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 58), walkSpeed: 10,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade },
+            items: [Sword, setTwoSword], onWeaponSet: sets.Add) { SendHandLooks = true };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+
+        byte[] PreviewOf(IEnumerable<SavedItem> items) => CharacterPreviewPoe2.Blob(Poe2Equipment.Preview(items, Types, uniques));
+        static (ushort Skin, ushort Look) ReadSlot(byte[] blob, int offset) =>
+            (BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(offset + 1)), BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(offset + 16)));
+
+        // Standalone baselines for each weapon alone.
+        var setOneAlone = PreviewOf([Sword]);
+        var setTwoAlone = PreviewOf([setTwoSword]);
+        // Slot 0 starts at byte 0 (21 bytes); slot 1 is empty (1 byte); slot 2 starts at byte 22 (21 bytes).
+        Assert.Equal((54589, 54589), ReadSlot(setOneAlone, 0));
+        Assert.Equal(0, setOneAlone[22]);
+        Assert.Equal(0, setTwoAlone[0]);
+        Assert.Equal((61234, 61234), ReadSlot(setTwoAlone, 2));
+
+        // Before switching (set 0 active): both sets keep their own visual references with zero cross-contamination.
+        var beforeSwap = PreviewOf(session.SavedItems);
+        Assert.Equal((54589, 54589), ReadSlot(beforeSwap, 0));
+        Assert.Equal(0, beforeSwap[21]);
+        Assert.Equal((61234, 61234), ReadSlot(beforeSwap, 22));
+        Assert.Equal(setOneAlone[..21], beforeSwap[..21]);
+        Assert.Equal(setTwoAlone[2..23], beforeSwap[22..43]);
+
+        // Switch to weapon set II (C->S 0xfe: u16 id, u8 route, u8 set 1) without moving either item.
+        var swapToTwo = session.Handle(Convert.FromHexString("00FE0001"), 1);
+        Assert.Equal((byte)1, session.WeaponSet);
+        Assert.Equal([1], sets);
+        Assert.Contains(swapToTwo, m => m.AsSpan().SequenceEqual(InstanceEquipmentPoe2.ActiveWeaponSet(InstanceSessionPoe2.DefaultPlayerId, 1)));
+
+        var afterSwap = PreviewOf(session.SavedItems);
+        Assert.Equal(beforeSwap, afterSwap);
+        Assert.Equal(setOneAlone[..21], afterSwap[..21]);
+        Assert.Equal(setTwoAlone[2..23], afterSwap[22..43]);
+
+        // Switch back to weapon set I (set 0) without moving either item.
+        var swapToOne = session.Handle(Convert.FromHexString("00FE0000"), 2);
+        Assert.Equal((byte)0, session.WeaponSet);
+        Assert.Equal([1, 0], sets);
+        Assert.Contains(swapToOne, m => m.AsSpan().SequenceEqual(InstanceEquipmentPoe2.ActiveWeaponSet(InstanceSessionPoe2.DefaultPlayerId, 0)));
+        Assert.Equal(beforeSwap, PreviewOf(session.SavedItems));
+    }
 }

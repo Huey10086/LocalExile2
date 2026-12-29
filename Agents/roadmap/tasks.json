@@ -7453,8 +7453,8 @@
     "test": "CharacterPreviewPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · CharacterPreviewPoe2Tests.Switching_active_weapon_sets_keeps_each_sets_unique_art_isolated_in_preview passed (12/12): equipping distinct unique weapons in Set I and Set II and switching active sets via 0xfe without moving items keeps both preview visual references isolated per set and matching each standalone weapon preview."
   },
   {
     "id": "CLIENT-14",
