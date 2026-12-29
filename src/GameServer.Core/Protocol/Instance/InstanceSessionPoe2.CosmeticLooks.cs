@@ -71,7 +71,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (CosmeticLooks is not { } table) yield break;
         var worn = WornPairs();
-        bool any = worn.Count > 0 || _cosmeticSlotsUsed.Count > 0 || _cosmeticStats.Count > 0 || _pets.Count > 0;
+        // A pick always: with the last skin taken off nothing is worn any more, and the item's own look must go out again.
+        bool any = pickedSlot is not null || worn.Count > 0 || _cosmeticSlotsUsed.Count > 0 || _cosmeticStats.Count > 0 || _pets.Count > 0;
         if (!any) yield break;
         if (SendEquipmentLook)
         {

@@ -214,6 +214,34 @@ public class MonsterRarityPoe2Tests : SharedState
             Assert.Equal(2, (int)Assert.Single(Poe2MonsterRarity.Apply(Table(), kept, Pack, rarities, new Random(seed), rareFirst: Companion), m => m.Object.Rarity == MonsterRarity.Rare).Object.GridX);
     }
 
+    // Recorded on the official server (27 Dec 2026), three packs of three: the others carry RareMonsterPack and the rare's suffixes, not its prefixes.
+    [Fact]
+    public void The_others_of_a_rares_pack_carry_its_suffixes_and_more_life()
+    {
+        var pack = new Poe2MonsterRarity.Mod("RareMonsterPack", 24422, "", false, 1, ["RareMonsterPack"],
+            [("monster_life_+%_final_from_rarity", 94, 94), ("monster_energy_shield_+%_final_from_rarity", 70, 70)], [], false);
+        var variety = new Poe2Monsters.Variety(Zombie, 1, Components);
+        var monsters = Enumerable.Range(0, 4).Select(i => new Poe2Monster(Zombie, 1, 10, Object(100) with { GridX = i }, variety)).ToList();
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var result = Poe2MonsterRarity.Apply(Table() with { RarePack = pack }, monsters, _ => 0, [MonsterRarity.Rare], new Random(seed), full: true);
+            var rare = Assert.Single(result, m => m.Object.Rarity == MonsterRarity.Rare);
+            var suffixes = rare.Object.Mods.Where(m => rare.Rolled!.Affixes.Any(a => a.Hash == m.Hash && !a.Prefix)).Select(m => m.Hash);
+            foreach (var m in result.Where(m => m != rare))
+            {
+                Assert.Equal(MonsterRarity.Normal, m.Object.Rarity);
+                Assert.Equal(194u, m.Object.Life);
+                Assert.Equal([(ushort)24422, .. suffixes], m.Object.Mods.Select(x => x.Hash));
+            }
+        }
+    }
+
+    [Fact]
+    public void Without_the_minimums_an_area_has_only_what_its_chances_give()
+    {
+        Assert.All(Enumerable.Range(0, 30), seed => Assert.All(Poe2MonsterRarity.PackRarities(Enumerable.Repeat(true, 40).ToList(), Clearfell, new Random(seed)), r => Assert.Equal(MonsterRarity.Normal, r)));
+    }
+
     [Fact]
     public void An_area_with_four_packs_has_a_rare()
     {
@@ -243,7 +271,7 @@ public class MonsterRarityPoe2Tests : SharedState
         var upgrade = Enumerable.Repeat(true, packs).ToList();
         for (int seed = 0; seed < runs; seed++)
         {
-            var r = Poe2MonsterRarity.PackRarities(upgrade, rules, new Random(seed));
+            var r = Poe2MonsterRarity.PackRarities(upgrade, rules, new Random(seed), minimums: true);
             int m = r.Count(x => x == MonsterRarity.Magic), k = r.Count(x => x == MonsterRarity.Rare);
             (magic, rare, minMagic, minRare) = (magic + m, rare + k, Math.Min(minMagic, m), Math.Min(minRare, k));
         }
@@ -276,7 +304,7 @@ public class MonsterRarityPoe2Tests : SharedState
     [Fact]
     public void An_area_with_too_few_packs_gives_them_all_and_never_more()
     {
-        var r = Poe2MonsterRarity.PackRarities([true, true], Bluff, new Random(1));
+        var r = Poe2MonsterRarity.PackRarities([true, true], Bluff, new Random(1), minimums: true);
         Assert.All(r, x => Assert.Equal(MonsterRarity.Rare, x));
         Assert.Empty(Poe2MonsterRarity.PackRarities([], Bluff, new Random(1)));
     }
@@ -393,6 +421,24 @@ public class MonsterRarityPoe2Tests : SharedState
             Poe2MonsterRarity.UseAreaRules = false;
             try { Assert.Null(table.RulesFor("G1_2")); }
             finally { Poe2MonsterRarity.UseAreaRules = true; }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void The_table_reads_what_a_rares_pack_carries()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"monster-mods-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, """
+            {"innate":{},"affixes":[],"words":{"prefix":[],"suffix":[]},"tags":{},
+             "rarePack":{"id":"RareMonsterPack","hash":24422,"name":"","kind":"suffix","level":1,"families":["RareMonsterPack"],
+               "stats":[["monster_life_+%_final_from_rarity",94,94]],"spawnWeights":[],"buff":true,"skill":false,"onDeath":false}}
+            """);
+        try
+        {
+            var pack = Poe2MonsterRarity.Load(path).RarePack!;
+            Assert.Equal((ushort)24422, pack.Hash);
+            Assert.Equal([("monster_life_+%_final_from_rarity", 94, 94)], pack.Stats);
         }
         finally { File.Delete(path); }
     }

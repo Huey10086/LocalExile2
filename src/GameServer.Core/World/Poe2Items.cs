@@ -179,13 +179,13 @@ public static class Poe2Items
 
     public static ItemSocket[] AugmentSockets(int count) => [.. Enumerable.Repeat(new ItemSocket(Poe2Crafting.AugmentSocketColour), Math.Clamp(count, 0, 6))];
 
-    public const int DefaultDropChance = 10;
+    public const int DefaultDropChance = 5;
 
     static int _dropChance = DefaultDropChance;
 
     /// <summary>The chance (percent) that a monster without item quantity drops an item (gold piles apart,
-    /// <see cref="Poe2Drops.GoldChance"/>); item quantity multiplies it (<see cref="Poe2Drops.Count"/>): 10 by default,
-    /// ours (PoE2's is server-side; PoE1's is 16 % for every kind, PoE2's normal monsters drop less). The Gateway sets
+    /// <see cref="Poe2Drops.GoldChance"/>); item quantity multiplies it (<see cref="Poe2Drops.Count"/>). Measured, the
+    /// number is not in the client: 31 items from 616 normal monsters on the official server (27 Dec 2026, areas 1 to 5; 95 %: 3.4 to 7.1). The Gateway sets
     /// it from Game_POE2_DROP_CHANCE.</summary>
     public static int DropChance
     {

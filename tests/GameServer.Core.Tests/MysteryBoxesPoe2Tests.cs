@@ -320,4 +320,77 @@ public class MysteryBoxesPoe2Tests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Fact]
+    public void Opening_the_middle_box_of_a_grant_leaves_the_others_also_after_a_reconnect()
+    {
+        var saves = new Saves();
+        var session = InWorld(300, saves);
+        uint[] ids = [.. session.Handle(Purchase("MysteryPackCurseOfTheAllflameBoxBundle", 250), 1).Take(5).Select(a => AddedOf(a).Id)];
+        Assert.Equal(5, ids.Distinct().Count());
+        Assert.Equal(InstanceMysteryBoxesPoe2.RecordRemoved(ids[2]), session.Handle(Open(ids[2]), 2)[^1]);
+        Assert.Equal(4, session.UnopenedMysteryBoxes.Count);
+        Assert.Empty(session.Handle(Open(ids[2]), 3));                  // it is gone
+        Assert.Equal(4, saves.Boxes[^1].Count);
+
+        var next = InWorld(50, saves, owned: session.OwnedMicrotransactions, unopened: saves.Boxes[^1], sendLists: true);
+        for (uint n = 0; n < 4; n++)
+        {
+            uint id = InstanceMysteryBoxesPoe2.FirstBoxRecordId + n;    // four records, numbered anew
+            Assert.Equal(InstanceMysteryBoxesPoe2.RecordRemoved(id), next.Handle(Open(id), 1 + n)[^1]);
+            Assert.Equal(3 - (int)n, next.UnopenedMysteryBoxes.Count);
+        }
+        Assert.Empty(next.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId + 4), 9));
+        Assert.Equal(50u, next.ShopPoints);
+    }
+
+    [Fact]
+    public void A_prize_won_is_out_of_the_next_draw_with_or_without_a_reload_between()
+    {
+        var third = new Poe2MysteryBoxes.Prize("Third", 101, 777);
+        var box = Allflame with { Prizes = [Otter, Horns, third] };
+        InstanceSessionPoe2 Enter(IEnumerable<uint> owned, IEnumerable<uint> unopened, int seed)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10) { MysteryBoxRandom = new Random(seed) };
+            s.SetUpShop(0, owned, Mtx, null);
+            s.SetUpMysteryBoxes(unopened, new([box]), null);
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var first = new HashSet<uint>();
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var session = Enter([third.Hash], [box.Hash, box.Hash], seed);
+            session.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId), 1);
+            uint won = session.OwnedMicrotransactions.Single(h => h != third.Hash);
+            first.Add(won);
+            uint left = won == Otter.Hash ? Horns.Hash : Otter.Hash;
+            var reloaded = Enter(session.OwnedMicrotransactions, session.UnopenedMysteryBoxes, seed);
+            Assert.Equal(InstanceMysteryBoxesPoe2.Reveal(left), reloaded.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId), 1)[0]);
+            WornStats.Set(session, "<MysteryBoxRandom>k__BackingField", new Random(seed));        // the draw that gave the first prize
+            Assert.Equal(InstanceMysteryBoxesPoe2.Reveal(left), session.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId + 1), 2)[0]);
+            Assert.Equal(3, session.OwnedMicrotransactions.Count);
+        }
+        Assert.Equal(2, first.Count);
+    }
+
+    [Fact]
+    public void A_box_without_a_prize_of_any_weight_is_neither_sold_nor_opened()
+    {
+        InstanceSessionPoe2 Enter(uint weight)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10) { MysteryBoxRandom = new Random(1) };
+            s.SetUpShop(70, [777], Mtx, null);
+            s.SetUpMysteryBoxes([Allflame.Hash], new([Allflame with { Prizes = [Otter with { Weight = (int)weight }, Horns with { Weight = 0 }] }]), null);
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var some = Enter(1);
+        Assert.Equal(InstanceMysteryBoxesPoe2.Reveal(Otter.Hash), some.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId), 1)[0]);
+        var none = Enter(0);
+        Assert.Empty(none.Handle(Open(InstanceMysteryBoxesPoe2.FirstBoxRecordId), 1));
+        Assert.Empty(none.UnopenedMysteryBoxes);                        // the table has no such box: a saved one is not listed
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(Assert.Single(none.Handle(Purchase(Allflame.Id, 50), 2))));
+        Assert.Equal((777u, 70u), (Assert.Single(none.OwnedMicrotransactions), none.ShopPoints));
+    }
 }

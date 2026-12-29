@@ -221,7 +221,7 @@ public class Poe2AreasTests
         Assert.Equal(8, Area("G1_8").AtLevel(null).Level);
         // The client is told: the level byte after the three flag bytes of 0x1e.
         byte[] entry = AreaInstancePoe2.For(1, 0x918a, 7, Area("G1_8").AtLevel(["Visited-G1_9"])).Encode();
-        Assert.Equal("000000" + "09" + "00" + "3C", Convert.ToHexString(entry, 19, 6));
+        Assert.Equal("000080" + "09" + "00" + "3C", Convert.ToHexString(entry, 19, 6));
     }
 
     [Fact]

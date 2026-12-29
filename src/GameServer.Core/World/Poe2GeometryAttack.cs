@@ -139,6 +139,8 @@ public static class Poe2GeometryAttack
 
     static readonly HashSet<string> EachContact = new(StringComparer.Ordinal)
     {
+        // Nine swords from left to right, 1.34 to 1.61 s; recorded once on the official server (27 Dec 2026, 1.0.1): four and five of them hit one player, 1.35 to 1.58 s.
+        "RustKingSwordRainTriggerGS",
         "GAGemlingBossSlipAttackLeft", "GAGemlingBossSlipAttackRight", "GARatKingRollingSlam", "GABreachEliteFallenLunarisMonsterMeleeFlurry",
         "GASharkBossBurrowedBite", "GAMarakethSentinelMaceBossMultiSlam", "GAFallenGodHexblastSlam", "GAFallenGodHexblastSlamChaos",
         // The breaths and beams of bosses, and the Brew-breather's vomit.

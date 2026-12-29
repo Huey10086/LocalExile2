@@ -289,4 +289,95 @@ public class VendorsPoe2Tests
         Assert.Contains(rolled, o => types[o.TypeId].Armour is not null);
         Assert.Contains(rolled, o => types[o.TypeId].Weapon is not null);
     }
+
+    static InstanceSessionPoe2 At(string npc, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Poe2VendorStocks stocks, uint gold = 100000, int seed = 1, Poe2UniquePool? uniques = null)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, itemTypes: types, gold: gold, random: new Random(seed), mods: Mods,
+            serverObjects: [new(npc, 210, 200, ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"], SharedStates: [1])
+            {
+                StateDefaults = [("visible", 1)],
+                Talks = new Dictionary<int, NpcTalk> { [21] = new(21, "BuyItems") },
+            }], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town")) { SaleWithShop = true, VendorStocks = stocks, Uniques = uniques };
+        WornStats.Set(session, "_level", 20);
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        session.Handle(Convert.FromHexString("01A5002000C2660400FF0800001001000000D2000000C8"), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        session.Handle(Convert.FromHexString("00A10015"), 1);
+        return session;
+    }
+
+    static readonly Dictionary<string, Poe2Items.ItemType> WithGold = new(Types) { [Gold.Id] = Gold };
+    const string Finn = "Metadata/NPC/Four_Act1/Finn", Renly = "Metadata/NPC/Four_Act1/Renly";
+    static byte[] Buy(uint id) => Convert.FromHexString("00AD" + "00" + id.ToString("X8") + "00");
+
+    [Fact]
+    public void A_gamble_gives_the_class_and_costs_the_gold_of_its_own_line_whichever_tab()
+    {
+        var rarities = new HashSet<ItemRarity>();
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var stocks = new Poe2VendorStocks();
+            stocks.Set(Poe2Shops.ShopRow(Finn), new(Finn, 20, [
+                new("Armour", [.. Enumerable.Range(0, 3).Select(n => new Poe2Shops.Offer(BodyGamble.Id, 1, 350 + n, Restock: false))]),
+                new("Jewellery", [.. Enumerable.Range(0, 3).Select(n => new Poe2Shops.Offer(RingGamble.Id, 1, 360 + n, Restock: false))])]));
+            var session = At(Finn, WithGold, stocks, seed: seed);
+            uint[] lines = [.. session.ShopItems.Order()];
+            Assert.Equal(6, lines.Length);
+            foreach (int n in new[] { 0, 3, 1, 4, 5, 2 })
+            {
+                var had = session.MainInventory.Select(e => e.Id).ToHashSet();
+                uint gold = session.Gold;
+                session.Handle(Buy(lines[n]), 2);
+                var got = session.MainInventory.Single(e => !had.Contains(e.Id)).Item;
+                Assert.Equal(gold - (uint)(n < 3 ? 350 + n : 357 + n), session.Gold);
+                Assert.Contains(got.TypeHash, n < 3 ? new[] { Cuirass.Hash, Plate.Hash } : [Ring.Hash]);
+                Assert.Equal(20, got.ItemLevel);
+                rarities.Add(got.Rarity);
+            }
+        }
+        Assert.Equal([ItemRarity.Magic, ItemRarity.Rare], rarities.Order());
+    }
+
+    [Fact]
+    public void A_gamble_whose_unique_pool_has_no_unique_of_the_base_gives_a_rare_of_the_base()
+    {
+        Poe2UniquePool Pool(params Poe2Items.ItemType[] bases) => new([.. bases.Select(b => new Poe2UniqueDrop("U" + b.Row, b.Id))],
+            (u, level, r) => Poe2Items.Create(Types[u.BaseId]) with { Rarity = ItemRarity.Unique, ItemLevel = (byte)level });
+        int uniques = 0;
+        for (int seed = 0; seed < 600; seed++)
+        {
+            Item Roll(Poe2UniquePool? pool)
+            {
+                var stocks = new Poe2VendorStocks();
+                stocks.Set(Poe2Shops.ShopRow(Finn), new(Finn, 20, [new("Armour", [new(BodyGamble.Id, 1, 350, Restock: false)])]));
+                var session = At(Finn, WithGold, stocks, seed: seed, uniques: pool);
+                session.Handle(Buy(session.ShopItems.Single()), 2);
+                Assert.Equal(100000u - 350, session.Gold);
+                return Assert.Single(session.MainInventory).Item;
+            }
+            var (good, foreign, empty) = (Roll(Pool(Cuirass, Plate)), Roll(Pool(Ring, Club, Hybrid)), Roll(Pool()));
+            Assert.All([good, foreign, empty], i => Assert.Contains(i.TypeHash, new[] { Cuirass.Hash, Plate.Hash }));
+            if (good.Rarity != ItemRarity.Unique) { Assert.Equal(good.Rarity, foreign.Rarity); continue; }
+            uniques++;
+            Assert.Equal((ItemRarity.Rare, ItemRarity.Rare), (foreign.Rarity, empty.Rarity));
+            Assert.Equal((good.TypeHash, good.TypeHash), (foreign.TypeHash, empty.TypeHash));
+        }
+        Assert.InRange(uniques, 1, 60);
+    }
+
+    [Fact]
+    public void A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices()
+    {
+        var stocks = new Poe2VendorStocks();
+        stocks.Set(Poe2Shops.ShopRow(Renly), new(Renly, 20, [new("Armour", [new(Cuirass.Id, 1, 50, Restock: false), new(Plate.Id, 1, 60, Restock: false), new(Hybrid.Id, 1, 55, Restock: false)])]));
+        var without = WithGold.Where(t => t.Key != Plate.Id).ToDictionary();
+        var session = At(Renly, without, stocks);
+        uint[] lines = [.. session.ShopItems.Order()];
+        Assert.Equal(2, lines.Length);
+        session.Handle(Buy(lines[1]), 2);
+        Assert.Equal((100000u - 55, Hybrid.Hash), (session.Gold, Assert.Single(session.MainInventory).Item.TypeHash));
+        var restored = At(Renly, WithGold, stocks);
+        Assert.Equal(2, restored.ShopItems.Count);
+    }
 }

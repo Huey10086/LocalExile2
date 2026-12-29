@@ -296,5 +296,67 @@ public class ImplicitsPoe2Tests
         Assert.Null(Poe2Currency.Apply(Poe2Currency.OrbOfAugmentation, item, type, table, new Random(1)));
         Assert.Null(Poe2Currency.Apply(Poe2Currency.ScrollOfWisdom, item with { Identified = true }, type, table, new Random(1)));
     }
-}
 
+    [Fact]
+    public void An_implicits_roll_outlives_a_change_of_the_affixes_and_two_reloads()
+    {
+        var chaos = new Poe2Items.ItemType(Poe2Crafting.ChaosOrb, 1, "Chaos Orb", 0x72000001, 1, 1, 1, 2000, ["Base", "Usable", "Stack"], 20);
+        InstanceSessionPoe2 Enter(IEnumerable<SavedItem> items)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), itemTypes: Types.Values.Append(chaos).ToDictionary(t => t.Id),
+                items: items, mods: Table, random: new Random(3));
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var session = Enter([new(Main, 0, 0, chaos.Hash, 1), new(Main, 2, 0, LazuliRing.Hash, 1, ItemLevel: 10, Rarity: 2, RequiredLevel: 1,
+            Mods: [new(Strength.Hash, [6])], Implicits: [new(10576, [27])], Name: [Dire.Hash, Bind.Hash])]);
+        Item Ring() => session.MainInventory.Single(e => e.Item.TypeHash == LazuliRing.Hash).Item;
+        string Of(ModSection section) => string.Join(' ', Ring().Mods.Where(m => m.Section == section).Select(m => m.Hash + ":" + string.Join(',', m.Values)));
+        Assert.Equal("10576:27", Of(ModSection.Implicit));
+        string affix = Of(ModSection.Explicit);
+        session.Handle(Convert.FromHexString($"008F00{Main:X8}{session.MainInventory.Single(e => e.Item.TypeHash == chaos.Hash).Id:X8}{Main:X8}{session.MainInventory.Single(e => e.Item.TypeHash == LazuliRing.Hash).Id:X8}"), 0);
+        string changed = Of(ModSection.Explicit);
+        Assert.NotEqual(affix, changed);
+        for (int visit = 0; visit < 3; visit++)
+        {
+            Assert.Equal(("10576:27", changed), (Of(ModSection.Implicit), Of(ModSection.Explicit)));
+            session = Enter(session.SavedItems);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, "1A01", 2)]
+    [InlineData(true, false, "1A00", 0)]
+    [InlineData(false, true, "1A00", 0)]
+    public void A_rare_name_has_both_words_or_none(bool first, bool second, string flags, int words)
+    {
+        var table = new Poe2ModTable([Life], [.. new[] { Dire }.Where(_ => first), .. new[] { Bind }.Where(_ => second), MapOnly]);
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var name = table.RareName(["ring", "default"], new Random(seed));
+            Assert.Equal(words, name.Count);
+            var item = Poe2Items.Create(IronRing) with { Rarity = ItemRarity.Rare, RequiredLevel = 1, NameWords = name };
+            Assert.Contains(flags + "0001251B", Convert.ToHexString(item.Payload()));
+        }
+    }
+
+    [Fact]
+    public void An_upgrade_to_rare_fills_up_to_the_limits_its_implicit_moved()
+    {
+        var most = (0, 0);
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var item = Poe2Items.Create(PenumbraRing) with { Rarity = ItemRarity.Magic, ItemLevel = 80 };
+            item = item with { Mods = [.. item.Mods, new(ModSection.Explicit, Life.Hash, [12])] };
+            var context = new Poe2Crafting.Context(Table, new Random(seed)) { TypeOf = id => Types.GetValueOrDefault(id) };
+            item = Poe2Crafting.Apply(Poe2Crafting.RegalOrb, item, PenumbraRing, context)!.Item;
+            while (Poe2Crafting.Apply(Poe2Crafting.ExaltedOrb, item, PenumbraRing, context) is { } more) item = more.Item;
+            var affixes = item.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
+            var count = (affixes.Count(m => Table.KindOf(m) == Poe2ModTable.Prefix), affixes.Count(m => Table.KindOf(m) == Poe2ModTable.Suffix));
+            Assert.True(count.Item1 <= 5 && count.Item2 <= 1, count.ToString());
+            Assert.Equal(64546, Assert.Single(item.Mods, m => m.Section == ModSection.Implicit).Hash);
+            if (count.CompareTo(most) > 0) most = count;
+        }
+        Assert.Equal((4, 1), most);                                             // all four prefix families of the table, and one suffix
+    }
+}

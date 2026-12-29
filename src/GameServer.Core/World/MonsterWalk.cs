@@ -310,9 +310,25 @@ public sealed class MonsterWalk
         _driftAt = (x, y);
     }
 
+    private const int JumpCells = 6;
+    private const double JumpTold = 0.3;    // ours: more than a message's way there, the client's frame and the way back
+    private ((int X, int Y) From, double At)? _jumped;
+
+    /// <summary>Whether <paramref name="cell"/>, told by the client as the object's own, is still from before the estimate was put elsewhere: it was sent
+    /// while the message that moves the object was on its way.</summary>
+    public bool FromBeforeAJump((int X, int Y) cell, double now)
+    {
+        if (_jumped is not { } j || now - j.At > JumpTold) return false;
+        var at = Cell(now);
+        double Off((int X, int Y) a) => Math.Pow(a.X - cell.X, 2) + Math.Pow(a.Y - cell.Y, 2);
+        return Off(j.From) < Off(at);
+    }
+
     /// <summary>Puts the estimate on <paramref name="cell"/> at once, walking nowhere (no message; the caller sends any).</summary>
     public void Place((int X, int Y) cell, double now)
     {
+        var from = Cell(now);
+        if (Math.Abs(from.X - cell.X) + Math.Abs(from.Y - cell.Y) >= JumpCells) _jumped = (from, now);
         TrackDrift(now);
         (_fromX, _fromY, To, Start, Arrive, Walking) = (cell.X, cell.Y, cell, now, now, false);
         _plans.Clear();
@@ -347,6 +363,22 @@ public sealed class MonsterWalk
         double dx = To.X - x, dy = To.Y - y;
         (_fromX, _fromY, Start, Arrive) = (x, y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
         if (Simulating) Replan(x, y, now);
+    }
+
+    private double _pausedUntil = double.NegativeInfinity;
+
+    /// <summary>Whether it stands still on its way (<see cref="Pause"/>).</summary>
+    public bool Paused(double now) => Walking && now < _pausedUntil;
+
+    /// <summary>Stands until <paramref name="until"/> and then walks on the same way: the client keeps an object's walk through a flinch. No message.</summary>
+    public void Pause(double now, double until)
+    {
+        if (!Walking || until <= now) return;
+        TrackDrift(now);
+        var (x, y) = Position(now);
+        double left = Math.Max(0, Arrive - Math.Max(now, Start));
+        (_fromX, _fromY, Start, Arrive, _pausedUntil) = (x, y, until, until + left, until);
+        if (Simulating) Replan(x, y, until);
     }
 
     /// <summary>Stands where the estimate is at <paramref name="now"/>; the stop to send when it was walking.</summary>

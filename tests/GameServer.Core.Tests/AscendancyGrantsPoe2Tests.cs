@@ -295,13 +295,17 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
 
     // ---- Invoker ----
 
+    // With the body it has in the game data (size 3): the step of a strike ends before it. Without one the step ends in the monster's own
+    // cell, and a projectile made there touches nothing of size 0 (Poe2Projectiles.StartTouches).
+    static Poe2Monster Bodied(int x) => Still(x) with { Variety = new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents], ObjectSize: 3) };
+
     [Fact]
     public void Elemental_Expression_comes_with_a_melee_critical_hit_by_the_attributes()
     {
         if (!Ready) return;
         (int Dealt, int Behind, int Set) Strike(bool critical, double roll, params int[] nodes)
         {
-            var s = World(nodes, monsters: [Still(205), Still(216)], @class: ClassOf(52448));
+            var s = World(nodes, monsters: [Bodied(205), Bodied(216)], @class: ClassOf(52448));
             Critical(s, critical);
             s.CombatRandom = new Rolls(roll);
             Use(s, Poe2StartingSkills.WeaponAttackId, 2, 1.6);

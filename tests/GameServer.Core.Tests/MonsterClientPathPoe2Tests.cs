@@ -208,4 +208,37 @@ public class MonsterClientPathPoe2Tests
         Assert.Equal(fell, session.MonsterCell(0, t + 120));
         Assert.Equal(before, searches);
     }
+
+    [Fact]
+    public void A_target_round_the_corner_is_followed_alike_at_every_tick()
+    {
+        const int w = 4 * 23;
+        var cells = new byte[w * w];
+        Array.Fill(cells, (byte)5);
+        for (int y = 30; y < 62; y++) for (int x = 30; x < 62; x++) cells[y * w + x] = 0;
+        var area = Poe2Pathfinder.Area.FromGrid(cells, w, w);
+        // Between two re-paths (2.0 and 2.25) the target goes from above the block to its far corner.
+        (string Plans, string Places, double Arrive) Follow(double tick)
+        {
+            var plans = new List<double>();
+            var walk = Walker(area, 10, 24, 20, plans);
+            walk.Go((66, 24), 0, correction: double.PositiveInfinity);
+            var places = new List<string>();
+            bool turned = false;
+            for (int k = 1; k * tick <= 4.5; k++)
+            {
+                double t = k * tick;
+                if (!turned && t >= 2.1) { walk.Go((66, 70), 2.1, correction: double.PositiveInfinity); turned = true; }
+                var p = walk.Position(t);
+                // Never more than the edge of the block: a whole cell inside it would be a way through the corner.
+                Assert.False(p.X is > 31 and < 60 && p.Y is > 31 and < 60, $"{p} at {t}");
+                if (k % (int)Math.Round(0.25 / tick) == 0) places.Add($"{p.X:0.000},{p.Y:0.000}");
+            }
+            return (string.Join(' ', plans.Select(x => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))), string.Join(' ', places), walk.Arrive);
+        }
+        var coarse = Follow(0.25);
+        Assert.Equal("0 0.25 0.5 0.75 1 1.25 1.5 1.75 2 2.1 2.35 2.6 2.85 3.1 3.35 3.6 3.85 4.1 4.35", coarse.Plans);
+        Assert.Equal(coarse, Follow(0.05));
+        Assert.Equal(coarse, Follow(0.01));
+    }
 }

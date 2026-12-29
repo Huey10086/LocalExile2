@@ -57,6 +57,21 @@ public static class HitBuildupPoe2
         return best;
     }
 
+    /// <summary>What the client's bar gains from a hit with this byte: value x scale x threshold / modifiers, to the nearest whole number (1.0:
+    /// 0x14221b000, rounded by 0x14065fcc0).</summary>
+    public static double Gain(byte b, double scale, double threshold, double modifiers) => Math.Floor(Decode(b) * scale * threshold / Math.Max(0.01, modifiers) + 0.5);
+
+    /// <summary>The largest byte whose <see cref="Gain"/> is at most <paramref name="most"/> (0: none is), no larger than the nearest to a share.</summary>
+    public static byte EncodeUpTo(double share, double most, double scale, double threshold, double modifiers)
+    {
+        byte b = Encode(share);
+        while (b > 0 && Gain(b, scale, threshold, modifiers) > most) b--;
+        return b;
+    }
+
+    /// <summary>Marks one of an action hit's bars as filled by it, whatever it had.</summary>
+    public static void Fill(byte[] actionHit, int bar) { if (actionHit.Length >= 4) actionHit[At(actionHit) + bar] = Full; }
+
     // Where an action hit's kind byte is: the id, the object header and the flags before it.
     internal const int KindAt = 15;
 
@@ -92,7 +107,7 @@ public static class Poe2AilmentConstants
     /// <summary>LightStunRatioScale 58 and LightStunRatioScalePlayer 44 (GameConstants rows 25 and 27, Divisor 1): a hit's light stun
     /// chance (percent) is its stun damage's share of the threshold × these; Player: the target is a player. The minimum of 15 (rows 24
     /// and 26) is <see cref="StunPoe2.MinimumLightStunChance"/>. Used only with
-    /// <see cref="InstanceSessionPoe2.LightStunScale"/>: two pieces of client evidence contradict each other.</summary>
+    /// <see cref="InstanceSessionPoe2.LightStunScale"/>.</summary>
     public const double LightStunRatioScale = 0.58, LightStunRatioScalePlayer = 0.44;
 
     public const double FreezeDamageScale = 2.10, FreezeDamageScalePlayer = 2.00;

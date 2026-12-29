@@ -285,12 +285,12 @@ public class AreaAttackPoe2Tests
     public void A_gamepad_attacks_where_the_player_stands_instead_of_running_to_its_far_aim()
     {
         var session = WithClip();
-        Assert.Equal(0x0401, Flags(session.Handle(PadUseAt(SlamId, 0, 80), 0)[0]));
+        Assert.Equal(Protocol.Poe2Build.Is101 ? 0x0440 : 0x0401, Flags(session.Handle(PadUseAt(SlamId, 0, 80), 0)[0]));
         Assert.Equal(0x0400, Flags(WithClip().Handle(UseAt(SlamId, 0, 80), 0)[0]));
 
         // A basic attack stays too, and strikes what is within the weapon's reach (8 cells) on the way.
         session = InWorld((206, 200), (212, 200));
-        Assert.Equal(0x0401, Flags(session.Handle(PadUseAt(Poe2StartingSkills.PunchId, 60, 0, 1), 0)[0]));
+        Assert.Equal(Protocol.Poe2Build.Is101 ? 0x0440 : 0x0401, Flags(session.Handle(PadUseAt(Poe2StartingSkills.PunchId, 60, 0, 1), 0)[0]));
         session.Tick(0.4);
         Assert.Equal((200, 200), session.Walk.Cell(0.4));
         Assert.InRange(session.MonsterLife(0), 92, 98);

@@ -947,6 +947,65 @@ public sealed partial class InstanceSessionPoe2
     /// same counter as the dropped items and minions.</summary>
     internal uint NewObjectId() => _nextItemId++;
 
+    // The objects that go when the monster that made them dies.
+    private readonly List<(int Monster, uint Id)> _ownObjects = [];
+
+    internal byte[] SpawnOwnObject(int monster, string typePath, byte[] blob, double now, double seconds)
+    {
+        _ownObjects.RemoveAll(o => _removals.All(r => r.Id != o.Id));
+        var made = SpawnObject(typePath, blob, now, seconds);
+        _ownObjects.Add((monster, made.Id));
+        return made.Create;
+    }
+
+    private void OwnObjectsEnd(int monster, double now)
+    {
+        foreach (var (_, id) in _ownObjects.Where(o => o.Monster == monster))
+            for (int r = 0; r < _removals.Count; r++) if (_removals[r].Id == id && _removals[r].At > now) _removals[r] = (now, id);
+        _ownObjects.RemoveAll(o => o.Monster == monster);
+    }
+
+    // What a boss's fight leaves standing in his arena (the Devourer's holes and bodies): it outlives him, and goes when his fight starts over.
+    private readonly List<(int Monster, uint Id, ServerObjectPoe2 Object)> _bossProps = [];
+
+    internal (uint Id, byte[] Create) StandProp(int monster, ServerObjectPoe2 prop, double now)
+    {
+        var made = SpawnObject(prop.TypePath, prop.Blob(), now);
+        _bossProps.Add((monster, made.Id, prop));
+        return made;
+    }
+
+    /// <summary>A standing object's shared state changes: its .ot's on_state_* events run on the client.</summary>
+    internal IEnumerable<byte[]> PropState(uint id, string state, int value) => PropBecomes(id, o => o with { SharedStates = o.WithState(state, value).SharedStates });
+
+    /// <summary>A standing object goes over into its .ot's on_transition and is removed after so many seconds.</summary>
+    internal IEnumerable<byte[]> PropFades(uint id, double now, double seconds)
+    {
+        var sent = PropBecomes(id, o => o with { TransitionState = 2 });
+        _bossProps.RemoveAll(p => p.Id == id);
+        _removals.Add((now + seconds, id));
+        return sent;
+    }
+
+    internal byte[]? PropGone(uint id) => _bossProps.RemoveAll(p => p.Id == id) > 0 ? RemoveWorldObject(id) : null;
+
+    private List<byte[]> PropBecomes(uint id, Func<ServerObjectPoe2, ServerObjectPoe2> change)
+    {
+        int k = _bossProps.FindIndex(p => p.Id == id);
+        if (k < 0) return [];
+        var (monster, _, before) = _bossProps[k];
+        var after = change(before);
+        _bossProps[k] = (monster, id, after);
+        return [.. InPlaceUpdates(id, before, after)];
+    }
+
+    private IEnumerable<byte[]> BossPropsGone(int monster)
+    {
+        var gone = _bossProps.Where(p => p.Monster == monster).Select(p => RemoveWorldObject(p.Id)).ToList();
+        _bossProps.RemoveAll(p => p.Monster == monster);
+        return gone;
+    }
+
     /// <summary>Creates an object of <paramref name="typePath"/> (its metadata path) with its creation blob, and removes it
     /// (0x2fa) after <paramref name="seconds"/> when that is finite. Returns its id and the create message (0x2f7).</summary>
     internal (uint Id, byte[] Create) SpawnObject(string typePath, byte[] blob, double now, double seconds = double.PositiveInfinity)

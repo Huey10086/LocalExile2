@@ -234,6 +234,10 @@ public static class Poe2LaterQuests
         ["Act5BossDefeatedJustNow"] = ["Act5HoodedMentorSummonedLumerius"],
     };
 
+    /// <summary>Those of <see cref="Implied"/> whose implied flag takes a quest item from the player.</summary>
+    public static readonly IReadOnlySet<string> HandIns = new HashSet<string>(StringComparer.Ordinal)
+        { "ZarkaA2RubyReceived", "ZarkaA2TusksReceived", "ZarkaA2EssenceReceived", "SuicideNoteDelivered" };
+
     /// <summary>The flags with the ones they imply (<see cref="Implied"/>), in order, without repeats.</summary>
     public static IReadOnlyList<string> WithImplied(IEnumerable<string> flags) =>
         [.. flags.SelectMany(f => Implied.TryGetValue(f, out var more) ? [f, .. more] : new[] { f }).Distinct(StringComparer.Ordinal)];

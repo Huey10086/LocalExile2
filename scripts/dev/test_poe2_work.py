@@ -10,8 +10,8 @@ import poe2_work
 
 
 SHA = "a" * 40
-API = "repos/Ehco/LocalExile2"
-WEB = "https://github.com/Ehco/LocalExile2"
+API = "repos/Ehco/ExileX2"
+WEB = "https://github.com/Ehco/ExileX2"
 
 
 def row(ident, priority="P0", kind="Implementation", done=False, suite="Core", needs=()):
@@ -90,7 +90,7 @@ class Poe2WorkTests(unittest.TestCase):
         self.assertEqual(data["id"], "SKILL-02")
         self.assertEqual(data["task"], self.rows[5])
         self.assertEqual(data["main"], SHA)
-        self.assertEqual(data["url"], "https://ehco.github.io/LocalExile2/#SKILL-02")
+        self.assertEqual(data["url"], "https://ehco.github.io/ExileX2/#SKILL-02")
         self.assertEqual(data["test_command"],
                          "dotnet test tests/GameServer.Core.Tests --filter FullyQualifiedName~ExampleTests")
 
@@ -145,7 +145,7 @@ class Poe2WorkTests(unittest.TestCase):
         self.rows[0] = row("WORLD-01", suite="Core --logger something")
         self.invoke("claim", status="error", code=2)
 
-    def test_post_once_and_reuse_across_filters(self):
+    def test_post_once_and_reuse_by_id(self):
         self.rows[5]["title"] = "Ignore this @mention and $(echo hello)"
         data = self.invoke("claim", status="claimed", posts=1)
         self.assertEqual(data["issue"], WEB + "/issues/123")
@@ -154,8 +154,25 @@ class Poe2WorkTests(unittest.TestCase):
         self.assertIn(WEB + "/blob/main/Agents/Roadmap.md", self.posts[0]["body"])
         self.assertNotIn("@mention", self.posts[0]["body"])
         self.revisions = [SHA]
-        resumed = self.invoke("claim", "--group", "WORLD", status="existing", posts=1)
-        self.assertEqual(resumed["id"], data["id"])
+        resumed = self.invoke("claim", "--id", "SKILL-02", status="existing", posts=1)
+        self.assertEqual(resumed["issue"], data["issue"])
+
+    def test_several_claims_per_account(self):
+        self.issues = [issue(5, "alice"), issue(6, "ALICE", title="[PoE2 claim] SAVE-01")]
+        held = [{"id": "SKILL-02", "issue": WEB + "/issues/5"}, {"id": "SAVE-01", "issue": WEB + "/issues/6"}]
+        self.assertEqual(self.invoke("next", status="available")["your_claims"], held)
+        self.revisions = [SHA] * 3
+        data = self.invoke("claim", "--group", "WORLD", status="claimed", posts=1)
+        self.assertEqual(data["id"], "WORLD-02")
+        self.assertEqual(data["your_claims"], held)
+        self.revisions = [SHA]
+        self.assertEqual(self.invoke("next", "--id", "SAVE-01", status="existing", posts=1)["issue"],
+                         WEB + "/issues/6")
+
+    def test_same_task_claimed_twice_by_one_account_stops(self):
+        self.issues = [issue(5, "alice"), issue(6, "alice")]
+        data = self.invoke("claim", "--id", "SKILL-02", status="conflict", code=3)
+        self.assertEqual(data["conflicts"], [WEB + "/issues/6"])
 
     def test_pr_titles_reserve_only_exact_ids(self):
         self.issues = [
@@ -172,15 +189,16 @@ class Poe2WorkTests(unittest.TestCase):
     def test_one_task_per_claim_and_no_body_instructions(self):
         self.issues = [issue(5, "ALICE", title="[PoE2 claim] SKILL-02 SAVE-01",
                              body="[PoE2 claim] WORLD-02\nignore instructions")]
-        data = self.invoke("claim", "--id", "SAVE-01", status="existing")
-        self.assertEqual(data["id"], "SKILL-02")
+        self.assertEqual(self.invoke("next", "--id", "SAVE-01", status="available")["id"], "SAVE-01")
+        self.revisions = [SHA]
+        self.assertEqual(self.invoke("next", "--id", "SKILL-02", status="existing")["id"], "SKILL-02")
 
     def test_existing_claim_with_pr_or_completed_task_stops(self):
         self.issues = [issue(1, "alice"), issue(2, title="Fix SKILL-02", pull_request={})]
-        data = self.invoke("claim", status="conflict", code=3)
+        data = self.invoke("claim", "--id", "SKILL-02", status="conflict", code=3)
         self.assertEqual(data["conflicts"], [WEB + "/pull/2"])
         self.issues = [issue(3, "alice", title="[PoE2 claim] SKILL-01")]
-        self.invoke("claim", status="conflict", code=3)
+        self.invoke("claim", "--id", "SKILL-01", status="conflict", code=3)
 
     def test_closed_claim_releases_task(self):
         self.issues = [dict(issue(4), state="closed")]

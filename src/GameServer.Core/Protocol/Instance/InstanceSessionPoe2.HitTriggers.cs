@@ -361,7 +361,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var b in FixedBodiesRound(i, now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0));
         foreach (var b in MinionBodies(now)) bodies.Add(new(FixedBody, (b.X, b.Y), b.Size, 0, Owner: PlayersBody));
         for (int j = 0; j < _monsters.Count; j++)
-            if (j != i && _monsterLife[j] > 0 && !WaitingToEmerge(j)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
+            if (j != i && InTheWay(j, now)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
         bodies.RemoveAll(b => Distance(b.Cell, at) > far + b.Size + ShoveRoom);
         if (Poe2Shove.Aside(pushed, to, bodies) is { } all) return (to, all);
         ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) last = (at, []);

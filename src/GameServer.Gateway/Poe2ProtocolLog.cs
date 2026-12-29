@@ -25,7 +25,7 @@ internal sealed class Poe2ProtocolLog : IDisposable
         if (Environment.GetEnvironmentVariable("Game_POE2_PROTOCOL_LOG") is not { Length: > 0 } path) return null;
         try
         {
-            var log = new Poe2ProtocolLog(path, Environment.GetEnvironmentVariable("Game_POE2_PROTOCOL_SOURCE") ?? "unmarked", Poe2Build.Is100 ? "1.0" : "0.5.5");
+            var log = new Poe2ProtocolLog(path, Environment.GetEnvironmentVariable("Game_POE2_PROTOCOL_SOURCE") ?? "unmarked", Poe2Build.Profile);
             Console.WriteLine($"[gateway] Game_POE2_PROTOCOL_LOG: the clients' instance messages go to {path}");
             return log;
         }

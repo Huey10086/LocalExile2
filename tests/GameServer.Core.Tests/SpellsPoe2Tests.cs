@@ -93,6 +93,21 @@ public class SpellsPoe2Tests
 
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
+    // The monsters (by index) the hits name, in order.
+    static List<int> Struck(InstanceSessionPoe2 s, IEnumerable<byte[]> sent, int monsters) => [.. sent.Where(m => m[0] == 0x01 && m[1] == 0xcd).Select(m =>
+    {
+        int at = 16 + ((m[15] & 0x10) != 0 ? 2 : 0) + ((m[15] & 0x20) != 0 ? 1 : 0);     // the target, a compact unsigned int
+        uint id = m[at] < 0x80 ? m[at] : (uint)((m[at] & 0x3f) << 8 | m[at + 1]);
+        return Enumerable.Range(0, monsters).Single(i => s.MonsterId(i) == id);
+    })];
+
+    static void Send(InstanceSessionPoe2 s, int monster, int x, int y, double now)
+    {
+        var walk = s.MonsterWalkOf(monster);
+        walk.Speed = 1000;
+        walk.Go((x, y), now);
+    }
+
     static List<byte[]> Run(InstanceSessionPoe2 s, double from, double to, double step = 0.033)
     {
         var all = new List<byte[]>();
@@ -383,6 +398,45 @@ public class SpellsPoe2Tests
             Assert.InRange(afterHit - s.MonsterLife(0), 33, 38);
             Assert.Equal(0, s.MonsterSpellDot(0));
         }
+
+        [Fact]
+        public void A_spark_whose_target_dies_during_the_cast_flies_to_its_last_place()
+        {
+            (string Points, int Mana, double At) Shoot(bool target)
+            {
+                var s = InWorld(Spark, 1000, (230, 200), (250, 200));
+                if (!target) _ = s.DamageMonsterQuietly(0, 1000, 0).Count();
+                Cast(s, target ? CastOn(s.MonsterId(0), 230, 200) : CastAt(30, 0), 0);
+                Run(s, 0.033, 0.2);
+                if (target) _ = s.DamageMonsterQuietly(0, 1000, 0.2).Count();
+                Send(s, 1, 230, 200, 0.2);
+                Assert.Equal(0, s.MonsterLife(0));
+                double at = 0;
+                for (double t = 0.233; t < 2 && at == 0; t += 0.01)
+                {
+                    s.Tick(t);
+                    if (s.MonsterLife(1) < 1000) at = Math.Round(t, 2);
+                }
+                var (release, points) = s.LastRelease!.Value;
+                return (string.Join(' ', points.Select(p => $"{p.X:0.0},{p.Y:0.0}")), s.PlayerMana, at);
+            }
+            var ground = Shoot(false);
+            Assert.True(ground.At > 0 && ground.Mana < 48);          // the survivor behind the dead one is struck
+            Assert.Equal(ground, Shoot(true));
+        }
+
+        [Fact]
+        public void A_piercing_bolts_explosion_is_a_second_hit_round_the_place_it_stopped()
+        {
+            // It flies 50 cells and stops at (250, 200); the explosion reaches 22 cells and the body.
+            var s = InWorld(Frostbolt, 1000, (215, 200), (240, 200), (250, 218), (250, 232), (268, 200));
+            Cast(s, CastAt(50, 0), 0);
+            var hits = Struck(s, Run(s, 0.033, 3), 5);
+            int[] count = [.. Enumerable.Range(0, 5).Select(i => hits.Count(h => h == i))];
+            Assert.Equal([1, 2, 1, 0], count[..4]);                  // pierced; pierced and in the blast; the blast alone; neither
+            Assert.InRange(count[4], 0, 2);
+            Assert.Equal(1, hits.IndexOf(1));
+        }
     }
 
     public class Areas
@@ -474,6 +528,28 @@ public class SpellsPoe2Tests
             Assert.True(s.IsMonsterFrozen(0, 3.0));
             Assert.False(s.IsMonsterFrozen(0, 8.0));
         }
+
+        [Fact]
+        public void A_delayed_area_takes_the_monsters_that_are_there_when_it_detonates()
+        {
+            foreach (bool exchange in new[] { true, false })
+            {
+                var s = InWorld(FrostBomb, 100, (240, 200), (290, 200));
+                Cast(s, CastAt(40, 0), 0);
+                Run(s, 0.033, 1);
+                if (exchange) { Send(s, 0, 290, 200, 1); Send(s, 1, 240, 200, 1); }
+                Run(s, 1.033, 4.4);
+                Assert.Equal((100, 100), (s.MonsterLife(0), s.MonsterLife(1)));
+                Run(s, 4.433, 4.7);
+                var (inside, outside) = exchange ? (1, 0) : (0, 1);
+                Assert.InRange(s.MonsterLife(inside), 89, 93);
+                Assert.Equal(100, s.MonsterLife(outside));
+                int left = s.MonsterLife(inside);
+                s.Tick(4.7);
+                Run(s, 4.7, 7);
+                Assert.Equal(left, s.MonsterLife(inside));
+            }
+        }
     }
 
     public class Chains
@@ -500,6 +576,22 @@ public class SpellsPoe2Tests
             Assert.Equal(1000, s.MonsterLife(4));
         }
 
+
+        [Fact]
+        public void Of_two_equally_near_monsters_the_arc_takes_the_earlier_one_and_none_twice()
+        {
+            foreach (bool turned in new[] { false, true })
+            {
+                (int, int)[] at = [(240, 190), (240, 210), (252, 200)];
+                if (turned) Array.Reverse(at);
+                var s = InWorld(Arc, 1000, at);
+                Cast(s, CastAt(40, 0), 0);
+                var struck = Struck(s, Run(s, 0.033, 1.5), 3);
+                Assert.Equal(turned ? 1 : 0, struck[0]);
+                Assert.Equal(3, struck.Count);
+                Assert.Equal(3, struck.Distinct().Count());
+            }
+        }
     }
 
     /// <summary>The sustained orbs as the client's own action classes run them, Steam build 26744644 (<see
@@ -673,6 +765,22 @@ public class SpellsPoe2Tests
             Assert.Single(s.SpellOrbs);
             Run(s, 2.233, 11);
             Assert.Empty(s.SpellOrbs);
+        }
+
+        [Fact]
+        public void A_pulse_with_nobody_near_strikes_nothing_and_the_next_one_takes_who_is_there()
+        {
+            var s = InWorld(OrbOfStorms, 1000, (225, 200), (235, 210));
+            Cast(s, CastAt(25, 0), 0);
+            Run(s, 0.033, 1);
+            Send(s, 0, 325, 200, 1);
+            Send(s, 1, 335, 210, 1);
+            Assert.Equal(0, Hits(Run(s, 1.033, 5)));                          // the pulse of 4.4 s
+            Assert.Single(s.SpellOrbs);
+            Send(s, 1, 235, 205, 5);
+            Assert.Equal([1, 1], Struck(s, Run(s, 5.033, 13), 2));            // the third and the last pulse
+            Assert.Empty(s.SpellOrbs);
+            Assert.Equal(0, Hits(Run(s, 13.033, 20)));
         }
     }
 
@@ -914,6 +1022,76 @@ public class SpellsPoe2Tests
             Run(s, 1.633, 3);
             Assert.Equal(0, s.MonsterLife(1));
         }
+
+        [Fact]
+        public void A_storm_ticked_rarely_strikes_as_often_as_one_ticked_often()
+        {
+            (int Hits, int Life) Storm(double step)
+            {
+                var s = InWorld(Thunderstorm, 1000, (240, 200));
+                Cast(s, CastAt(40, 0), 0);
+                var sent = new List<byte[]>(Run(s, 0.033, 0.65));
+                for (double t = 0.65 + step; t < 6; t += step) { sent.AddRange(s.Tick(t)); sent.AddRange(s.Tick(t)); }
+                return (sent.Count(m => m[0] == 0x01 && m[1] == 0xcd), s.MonsterLife(0));
+            }
+            var often = Storm(0.033);
+            Assert.Equal(5, often.Hits);
+            Assert.Equal(often, Storm(0.8));                                 // two pulses or more in a step
+            Assert.Equal(often, Storm(5));
+        }
+
+        [Fact]
+        public void A_burning_wall_strikes_once_and_burns_only_who_stands_in_it()
+        {
+            var s = InWorld(FlameWall, 1000, (230, 215));
+            Cast(s, CastAt(30, 0), 0);
+            var sent = Run(s, 0.033, 1);
+            double from = 1.033;
+            void Until(double at, double dot, int ground) { sent.AddRange(Run(s, from, at)); from = at + 0.033; Assert.Equal((dot, ground), (s.MonsterSpellDot(0), s.SpellGroundEffects)); }
+            Until(1.2, 1.75, 1);
+            Send(s, 0, 300, 215, 1.2);
+            Until(1.8, 0, 1);                                                // out of it the burn ends at once
+            Send(s, 0, 230, 215, 1.8);
+            Until(2.4, 1.75, 1);                                             // in again: the same burn, not a second one on top
+            Send(s, 0, 300, 215, 2.4);
+            Until(3, 0, 1);
+            Send(s, 0, 230, 215, 3);
+            Until(4.5, 1.75, 1);
+            Assert.Equal([0], Struck(s, sent, 1));                           // the impact is the wall's first contact only
+            Until(6, 0, 0);                                                  // the wall is gone, and the burn with it
+            int left = s.MonsterLife(0);
+            Assert.InRange(left, 986, 994);
+            Send(s, 0, 300, 215, 6);
+            Until(6.6, 0, 0);
+            Send(s, 0, 230, 215, 6.6);
+            Until(9, 0, 0);
+            Assert.Equal(left, s.MonsterLife(0));
+        }
+
+        [Fact]
+        public void Two_contagions_that_spread_at_once_give_the_survivor_one()
+        {
+            // Infected one second apart; both die in the same moment.
+            List<double> Survivor(params int[] killed)
+            {
+                var s = InWorld(Contagion, 1000, (240, 200), (242, 206), (252, 200));
+                Cast(s, CastOn(s.MonsterId(0), 240, 200), 0);
+                Run(s, 0.033, 0.99);
+                Cast(s, CastOn(s.MonsterId(1), 242, 206), 1);
+                Run(s, 1.033, 1.9);
+                Assert.True(s.MonsterSpellDot(0) > 0 && s.MonsterSpellDot(1) > 0 && s.MonsterSpellDot(2) == 0);
+                foreach (int i in killed) _ = s.DamageMonsterQuietly(i, 1000, 1.9).Count();
+                var trace = new List<double>();
+                for (double t = 1.9; t < 9; t += 0.1) { s.Tick(t); trace.Add(s.MonsterSpellDot(2)); trace.Add(s.MonsterLife(2)); }
+                return trace;
+            }
+            var both = Survivor(0, 1);
+            Assert.Equal(both, Survivor(1, 0));
+            Assert.Equal(both, Survivor(1));                                 // no more than one spread alone gives
+            Assert.Contains(19.5, both);
+            Assert.Equal(0, both[^2]);
+            Assert.InRange(1000 - both[^1], 80, 100);                        // 19.5 a second for the five seconds of a fresh contagion
+        }
     }
 
     public class Debuffs
@@ -971,6 +1149,36 @@ public class SpellsPoe2Tests
             Assert.InRange(1000 - s.MonsterLife(0), 36, 44);                // 20 a second for 2 s
             Assert.Equal(1000, s.MonsterLife(1));
         }
+
+        [Fact]
+        public void A_bomb_goes_with_its_monster_and_bursts_at_its_death_but_not_at_its_end()
+        {
+            // The bearer, an observer at the place it was marked and one where it goes to.
+            (int Old, int New, double At) Bomb(bool moves, int? damage)
+            {
+                var s = InWorld(LivingBomb, 1000, (230, 200), (232, 215), (330, 215));
+                Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
+                Run(s, 0.033, 0.7);
+                if (moves) Send(s, 0, 330, 200, 0.7);
+                Run(s, 0.733, 1.5);
+                Assert.Equal((1000, 1000), (s.MonsterLife(1), s.MonsterLife(2)));
+                if (damage is { } d) _ = s.DamageMonsterQuietly(0, d, 1.5).Count();
+                double at = 0;
+                for (double t = 1.5; t < 8; t += 0.05) { s.Tick(t); if (at == 0 && s.MonsterLife(1) + s.MonsterLife(2) < 2000) at = t; }
+                return (1000 - s.MonsterLife(1), 1000 - s.MonsterLife(2), at);
+            }
+            Assert.Equal((0, 0, 0.0), Bomb(true, null));                     // its two seconds run out: nothing
+            foreach (int damage in new[] { 200, 1000 })                      // its threshold, and its bearer's death
+            {
+                var (old, at, when) = Bomb(true, damage);
+                Assert.Equal(0, old);
+                Assert.InRange(at, 10, 15);
+                Assert.InRange(when, 1.5, 2);
+                (old, at, _) = Bomb(false, damage);
+                Assert.InRange(old, 10, 15);
+                Assert.Equal(0, at);
+            }
+        }
     }
 
     public class Channels
@@ -996,6 +1204,27 @@ public class SpellsPoe2Tests
             s.Handle(InstanceCombatPoe2Tests.Release, 1.2);
             var after = Run(s, 1.4, 2.5);
             Assert.DoesNotContain("01CD", Ids(after));
+        }
+
+        [Fact]
+        public void A_channel_ends_with_the_mana_and_a_press_after_recovery_works()
+        {
+            var gem = SpellGem("IncineratePlayer", ["Spell", "Fire", "Channel", "Area", "DamageOverTime"], 250,
+                [new("IncineratePlayer", ["is_area_damage"], S(("incinerate_cone_angle", 20), ("active_skill_base_area_of_effect_radius", 58)),
+                    S(("spell_minimum_base_fire_damage", 2), ("spell_maximum_base_fire_damage", 4)))], mana: 20);
+            var s = InWorld(gem, 10_000, (230, 205));
+            s.Handle(CastAt(30, 0), 0);
+            var hits = new List<double>();
+            for (double t = 0.02; t < 4; t += 0.02) if (s.Tick(t).Any(m => m[0] == 0x01 && m[1] == 0xcd)) hits.Add(Math.Round(t, 2));
+            Assert.True(hits.Count == 2 && hits[^1] < 0.7 && s.PlayerMana < 20, string.Join(' ', hits) + " mana " + s.PlayerMana);
+            s.Handle(InstanceCombatPoe2Tests.Release, 4);
+            s.Handle(CastAt(30, 0), 4.1);
+            Assert.DoesNotContain("01CD", Ids(Run(s, 4.1, 5)));
+            s.Handle(InstanceCombatPoe2Tests.Release, 5);
+            double back = 5;
+            for (; s.PlayerMana < 20 && back < 200; back += 0.25) s.Tick(back);
+            s.Handle(CastAt(30, 0), back);
+            Assert.Contains("01CD", Ids(Run(s, back + 0.033, back + 1)));
         }
     }
 

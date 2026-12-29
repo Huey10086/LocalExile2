@@ -316,4 +316,33 @@ public class SprintPoe2Tests
         Assert.True(session.Sprinting);
         Assert.Equal("01C8", Convert.ToHexString(session.Handle(DodgeUse, 2.3).Single(), 0, 2));
     }
+
+    [Theory]
+    [InlineData(0.55, false, false)]
+    [InlineData(0.6, false, false)]
+    [InlineData(0.62, false, true)]
+    [InlineData(0.7, false, true)]
+    [InlineData(0.55, true, false)]
+    [InlineData(0.7, true, true)]
+    public void A_roll_let_go_round_the_sprints_start_leaves_a_plain_walk(double release, bool oneTick, bool sprinted)
+    {
+        var s = InWorld();
+        s.Handle(East, 0);
+        s.Handle(DodgeUse, 0.1);
+        var sent = new List<byte[]>();
+        if (oneTick) sent.AddRange(s.Tick(release - 0.001));
+        else for (double t = 0.15; t < release - 0.001; t += 0.01) sent.AddRange(s.Tick(t));
+        Assert.Equal(sprinted, s.Sprinting);
+        sent.AddRange(s.Handle(DodgeReleased, release));
+        Assert.False(s.Sprinting);
+        for (double t = release + 0.01; t < 2; t += 0.01) sent.AddRange(s.Tick(t));
+        Assert.Equal(sprinted ? 1 : 0, Hex(sent).Count(h => h == Convert.ToHexString(SprintStats(true))));
+        Assert.Equal(sprinted ? 1 : 0, Hex(sent).Count(h => h == Convert.ToHexString(SprintStats(false))));
+        Assert.Equal(DirectionWalk.DefaultSpeed, s.Walk.Speed);
+        int at = s.Walk.Cell(2).X;
+        s.Handle(Stop, 2);
+        s.Handle(East, 2.1);
+        for (double t = 2.12; t < 3.1; t += 0.02) sent.AddRange(s.Tick(t));
+        Assert.Equal(at + 37, s.Walk.Cell(3.1).X);
+    }
 }

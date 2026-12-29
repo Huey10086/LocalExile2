@@ -1,9 +1,15 @@
+using GameServer.Core.World;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A tile object the server creates itself: an area transition or a waypoint, at a grid cell, with its
 /// object type (.ot), its model, its angle, its height (the record's z, negative is up), its tile's
 /// orientation code and a room line's <c>transition</c> value (<see cref="Poe2Teleports"/>).</summary>
-public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null);
+public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null)
+{
+    /// <summary>The object's lean, size and mirroring as placed, or null for none.</summary>
+    public Poe2Pose? Pose { get; init; }
+}
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
 /// loop of the doodad stage <c>0x142040770</c>): its origin and its unturned size (room data +0x138 / +0x139) in grid
@@ -12,7 +18,15 @@ public sealed record PlacedArmRoom(string Path, int X, int Y, int Width, int Hei
 
 /// <summary>A named point of a placed .arm room in area cells (<see cref="AreaObjects.RoomPoints"/>): its name, cell,
 /// angle and room.</summary>
-public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room);
+public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room)
+{
+    /// <summary>The ground of the point's room, in area cells.</summary>
+    public (int X, int Y, int Width, int Height) Ground { get; init; }
+}
+
+/// <summary>A camp of the Conquerors league in a placed room (<see cref="AreaObjects.Poe2Camps"/>): its spawner, and the line that
+/// marks its chest's place, null without one.</summary>
+public sealed record Poe2Camp(Poe2PlacedObject Spawner, Poe2PlacedObject? Chest);
 
 /// <summary>The area transitions and waypoints of a generated grid, placed as <see cref="DoodadStage"/>'s tile lines
 /// place tile objects (<c>0x142041200</c>): row by row, every tile origin's objects (the record master's Reskin copy
@@ -58,6 +72,8 @@ public static class AreaObjects
         "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellChance", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellAlchemy",
         "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellRegal", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellCosmeticAnimated",
         "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelCosmetic", "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelBlockerCosmetic",
+        // The secret doors of the Mausoleum of the Praetor (G1_8) and their switches.
+        Poe2SwitchDoors.CryptSwitch, Poe2SwitchDoors.CryptDoor, Poe2SwitchDoors.MausoleumSwitch, Poe2SwitchDoors.MausoleumDoor,
     };
 
     /// <summary>The Ziggurat Encampment's door to the Temple of Kopec (Act 3), which a tile of the town places.</summary>
@@ -109,6 +125,15 @@ public static class AreaObjects
     /// record (<see cref="TileObject.ClientModel"/>).</summary>
     public static List<PlacedTileObject> Poe2TileChests(TerrainCache files, GenerationResult result) =>
         Place(files, result, IsPoe2TileChest, _ => false);
+
+    /// <summary>Whether a tile object is a spawner the client leaves to the server: the Mud Burrow's wall golems
+    /// (<c>MudGolemSpawnerBase…</c>), which no room line places.</summary>
+    public static bool IsPoe2TileSpawner(string type) =>
+        type.StartsWith("Metadata/Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The monster spawners a generated grid's tiles place.</summary>
+    public static List<PlacedTileObject> Poe2TileSpawners(TerrainCache files, GenerationResult result) =>
+        Place(files, result, IsPoe2TileSpawner, _ => false);
 
     /// <summary>Every object a generated grid's tiles place, whatever its type (`poe2 tileobjects`: the search for types
     /// the server does not create).</summary>
@@ -201,11 +226,47 @@ public static class AreaObjects
                     var (cx, cy) = Orientation.Map(code, (int)p.X, (int)p.Y, room.Room.Width * 23, room.Room.Height * 23);
                     float angle = code >= 4 ? MathF.PI * 2 - p.Angle : p.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
-                    var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path);
+                    var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path)
+                    {
+                        Ground = (code & 1) == 0 ? (room.X * 23, room.Y * 23, room.Room.Width * 23, room.Room.Height * 23) : (room.X * 23, room.Y * 23, room.Room.Height * 23, room.Room.Width * 23),
+                    };
                     if (!placed.Contains(point)) placed.Add(point);
                 }
             }
         return placed;
+    }
+
+    /// <summary>Whether a room line is a camp of the Conquerors league that the server fills with monsters
+    /// (Core's Poe2SupplyCamps). Their .ot has the league's category, so <see cref="Poe2Objects"/> leaves them out.</summary>
+    public static bool IsPoe2CampSpawner(string type) =>
+        type.StartsWith("Metadata/Terrain/Leagues/Conquerors/Encounters/Supplies/", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("Metadata/Terrain/Leagues/Conquerors/Encounters/Act1/G1_5SkeletonCountGuardCamp", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The camps the placed rooms have (<see cref="IsPoe2CampSpawner"/>), each with the line its room links to it as
+    /// "main_chest" (<see cref="Poe2WorldMap.RoomLinks"/>): the crate that marks the place of the camp's chest. The cells are
+    /// turned as every room line's (<see cref="Poe2Objects.RoomLines"/>).</summary>
+    public static List<Poe2Camp> Poe2Camps(TerrainCache files, GenerationResult result)
+    {
+        var camps = new List<Poe2Camp>();
+        foreach (var record in result.Records)
+            foreach (var room in record.Rooms)
+            {
+                var lines = room.Room.Doodads;
+                if (room.Orientation is < 0 or > 7 || !lines.Any(d => IsPoe2CampSpawner(d.Type))) continue;
+                Poe2PlacedObject At(int line)
+                {
+                    int code = room.Orientation;
+                    var d = lines[line];
+                    var (cx, cy) = Orientation.Map(code, (int)d.X, (int)d.Y, room.Room.Width * 23, room.Room.Height * 23);
+                    float angle = ((code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle) + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
+                    return new(d.Type, d.Model, room.Room.Path, room.X * 23 + cx, room.Y * 23 + cy, angle);
+                }
+                var links = Poe2WorldMap.RoomLinks(files.Text(room.Room.Path) ?? "").Where(l => l.Name == "main_chest").ToList();
+                for (int i = 0; i < lines.Count; i++)
+                    if (IsPoe2CampSpawner(lines[i].Type))
+                        camps.Add(new(At(i), links.Where(l => l.A == i && l.B >= 0 && l.B < lines.Count).Select(l => At(l.B)).FirstOrDefault()));
+            }
+        return camps;
     }
 
     /// <summary>The <see cref="QuestTypes"/> objects of a generated grid, placed as <see cref="Transitions"/>.</summary>
@@ -236,7 +297,8 @@ public static class AreaObjects
                     var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
                     string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own : o.ClientModel(tile.Path, files.Exists);
                     placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
-                        TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
+                        TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation)
+                        { Pose = Poe2Pose.Placed(e.Orientation, o.Pose) });
                 }
 
                 var objects = files.TileObjects(tile);
@@ -280,7 +342,7 @@ public static class AreaObjects
                 {
                     Span<float> a = [w * 250 - o.X, o.X, h * 250 - o.Y, o.Y];
                     float px = u * 250f + a[t1 + 2 * t0], py = v * 250f + a[(t0 == 0 ? 2 : 0) + t2];
-                    line(o, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle));
+                    line(o with { Pose = Poe2Pose.Placed(code, o.Pose) }, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle));
                 }
             }
     }

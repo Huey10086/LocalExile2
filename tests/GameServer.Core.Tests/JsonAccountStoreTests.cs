@@ -41,4 +41,47 @@ public class JsonAccountStoreTests : IDisposable
         Assert.NotNull(reloaded.FindAccount("first"));
         Assert.NotNull(reloaded.FindAccount("second"));
     }
+
+    [Fact]
+    public void A_missing_and_an_empty_account_store_start_and_a_blank_or_null_one_is_refused()
+    {
+        foreach (string? content in new[] { null, "{\"Accounts\":[],\"Characters\":[]}" })
+        {
+            File.Delete(_path);
+            if (content is not null) File.WriteAllText(_path, content);
+            new JsonAccountStore(_path).AddAccount(NewAccount("first"));
+            Assert.NotNull(new JsonAccountStore(_path).FindAccount("first"));
+        }
+        foreach (string content in new[] { "", "null" })
+        {
+            File.WriteAllText(_path, content);
+            Assert.Contains("left as it is", Assert.Throws<UnreadableSaveException>(() => new JsonAccountStore(_path)).Message);
+            Assert.Equal(content, File.ReadAllText(_path));
+        }
+    }
+
+    [Fact]
+    public void A_change_that_could_not_be_written_does_not_come_back_with_the_next_save()
+    {
+        // Its folder is gone during the write: that fails on every system, a file held open only on Windows.
+        string folder = _path + ".folder", path = Path.Combine(folder, "accounts.json");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var account = NewAccount("first");
+            var store = new JsonAccountStore(path);
+            store.AddAccount(account);
+            Directory.Move(folder, folder + ".away");
+            Assert.ThrowsAny<IOException>(() => store.UpdateAccount(account with { PasswordHash = "rejected" }));
+            Directory.Move(folder + ".away", folder);
+            Assert.Equal("hash", new JsonAccountStore(path).FindAccount("first")!.PasswordHash);
+            store.AddAccount(NewAccount("second"));
+            Assert.Equal("hash", new JsonAccountStore(path).FindAccount("first")!.PasswordHash);
+            Assert.Equal("hash", store.FindAccount("first")!.PasswordHash);
+        }
+        finally
+        {
+            foreach (string left in new[] { folder, folder + ".away" }) if (Directory.Exists(left)) Directory.Delete(left, recursive: true);
+        }
+    }
 }

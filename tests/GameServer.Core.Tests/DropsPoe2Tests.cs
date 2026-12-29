@@ -84,17 +84,17 @@ public class DropsPoe2Tests
     }
 
     [Fact]
-    public void A_normal_monster_drops_an_item_a_tenth_of_the_time_and_quantity_multiplies_it()
+    public void A_normal_monster_drops_an_item_a_twentieth_of_the_time_and_quantity_multiplies_it()
     {
         double Items(MonsterRarity rarity) => Many(Poe2Drops.ForMonster(10, rarity), 4000).Count(i => !IsGold(i)) / 4000.0;
         double Piles(MonsterRarity rarity) => Many(Poe2Drops.ForMonster(10, rarity), 4000).Count(IsGold) / 4000.0;
 
-        Assert.InRange(Items(MonsterRarity.Normal), 0.085, 0.115);          // 10 %
-        Assert.InRange(Items(MonsterRarity.Magic), 0.46, 0.54);             // × (1 + 400 %)
-        Assert.InRange(Items(MonsterRarity.Rare), 2.0, 2.2);                // × (1 + 1980 %), plus nothing guaranteed
-        Assert.InRange(Items(MonsterRarity.Unique), 2.45, 3.1);             // × (1 + 2400 %), and a rare when none came
-        Assert.InRange(Piles(MonsterRarity.Normal), 0.23, 0.27);            // 25 %
-        Assert.InRange(Piles(MonsterRarity.Rare), 5.1, 5.3);
+        Assert.InRange(Items(MonsterRarity.Normal), 0.04, 0.06);            // 5 %
+        Assert.InRange(Items(MonsterRarity.Magic), 0.22, 0.28);             // × (1 + 400 %)
+        Assert.InRange(Items(MonsterRarity.Rare), 0.98, 1.1);                // × (1 + 1980 %), plus nothing guaranteed
+        Assert.InRange(Items(MonsterRarity.Unique), 4.6, 5.1);              // × (1 + 2400 %), and a rare when none came
+        Assert.InRange(Piles(MonsterRarity.Normal), 0.05, 0.07);            // 6 %
+        Assert.InRange(Piles(MonsterRarity.Rare), 1.2, 1.3);
     }
 
     [Fact]
@@ -115,17 +115,17 @@ public class DropsPoe2Tests
     }
 
     [Fact]
-    public void Gear_is_most_of_the_items_currency_a_quarter()
+    public void Gear_is_most_of_the_items_currency_a_twelfth()
     {
         var items = Many(new Poe2DropContext(20, ItemQuantity: 900), 3000).Where(i => !IsGold(i)).ToList();
         double Share(Func<Item, bool> p) => items.Count(p) / (double)items.Count;
         var gear = new[] { Ring.Hash, Club.Hash };
         var currency = Types.Values.Where(t => t.Id.Contains("/Currency/")).Select(t => t.Hash).ToHashSet();
 
-        Assert.InRange(Share(i => gear.Contains(i.TypeHash)), 0.60, 0.66);  // 630 ‰
-        Assert.InRange(Share(i => currency.Contains(i.TypeHash)), 0.23, 0.27);
-        Assert.InRange(Share(i => i.TypeHash == LifeFlask.Hash), 0.04, 0.06);
-        Assert.InRange(Share(i => i.TypeHash == Charm.Hash), 0.015, 0.035);
+        Assert.InRange(Share(i => gear.Contains(i.TypeHash)), 0.83, 0.90);  // 850 ‰
+        Assert.InRange(Share(i => currency.Contains(i.TypeHash)), 0.07, 0.10);
+        Assert.InRange(Share(i => i.TypeHash == LifeFlask.Hash), 0.005, 0.015);
+        Assert.InRange(Share(i => i.TypeHash == Charm.Hash), 0.002, 0.008);
         Assert.DoesNotContain(items, i => i.TypeHash == Hatchet.Hash);       // an unreleased class
         Assert.DoesNotContain(items, i => i.TypeHash == Alteration.Hash);    // PoE1's currency
     }
@@ -504,5 +504,19 @@ public class DropsPoe2Tests
         Assert.Null(Poe2Drops.BossQuestItem(types, "Metadata/Monsters/Hags/UrchinHag1", _ => false));               // not a boss
         Assert.Null(Poe2Drops.BossQuestItem(Types, "Metadata/Monsters/CrowBell/CrowBellBoss_", _ => false));        // type unknown
         Assert.All(Poe2Drops.BossQuestItems.Values, id => Assert.StartsWith("Metadata/Items/QuestItems/Gallows/Act1/", id));
+    }
+
+    [Fact]
+    public void Two_encounters_drops_do_not_depend_on_their_order()
+    {
+        Poe2DropContext[] fights = [Poe2Drops.ForMonster(12, MonsterRarity.Rare), Poe2Drops.ForMonster(40, MonsterRarity.Unique)];
+        string Kill(int fight, Random random) => string.Join(' ', Poe2Drops.Roll(Tables, fights[fight], random).Select(i => (i.TypeHash, i.Rarity, i.StackSize)));
+        string[] Alone(int fight, int seed) { var r = new Random(seed); return [.. Enumerable.Range(0, 60).Select(_ => Kill(fight, r))]; }
+        Random first = new(5), second = new(9);
+        List<string> a = [], b = [];
+        for (int i = 0; i < 60; i++) { a.Add(Kill(0, first)); b.Add(Kill(1, second)); }
+        Assert.Equal(Alone(0, 5), a);
+        Assert.Equal(Alone(1, 9), b);
+        Assert.NotEqual(Alone(0, 6), a);
     }
 }

@@ -927,4 +927,102 @@ public sealed partial class Poe2InventorySavesTestsOverlap : SharedState
         var kept = _accounts.FindCharacter("First")!.Poe2Atlas!;
         Assert.Equal((state.Seed, true, true, told), (kept.Seed, kept.Completed.Contains(map.Node), kept.Open!.Completed, lost));
     }
+
+    // SAVE-10, SAVE-11: the later session by a login of its own or by the same ticket used twice.
+    async Task<(Client Before, Client Again)> Twice(bool sameTicket)
+    {
+        uint ticket = await Login("Shared", 0);
+        var before = Load(ticket);
+        return (before, sameTicket ? Load(ticket) : await Enter("Shared", 0, "First"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_late_progress_save_does_not_undo_the_trade_of_the_session_after_it(bool sameTicket)
+    {
+        Assert.True(_accounts.SetItems("First", [Coin], progress: new(10, 100)).Ok);
+        var (before, again) = await Twice(sameTicket);
+        var hold = before.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.Saves.SaveProgress(11, 100);
+        var late = before.Saves.Drain();
+        again.Saves.SaveTrade([Gem], new(12, 60));
+        Assert.True(await again.Saves.Drain());
+        hold.SetResult();
+        await late;
+        var reloaded = (await Enter("Shared", 0, "First")).Loaded;
+        Assert.Equal((12u, 60u, Gem), (reloaded.Experience, reloaded.Gold, Assert.Single(reloaded.Items!)));
+        // The account's other character saves as before, and stops nothing here.
+        var other = await Enter("Shared", 1, "Second");
+        other.Saves.SaveProgress(5, 6);
+        Assert.True(await other.Saves.Drain());
+        Assert.Equal((6u, 60u), (_accounts.FindCharacter("Second")!.Gold, _accounts.FindCharacter("First")!.Gold));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Late_quest_waypoint_and_build_saves_do_not_undo_the_newer_ones(bool sameTicket)
+    {
+        static ControlRequest[] Five(int n) =>
+        [
+            new() { Op = "set_quest_flags", Flags = [$"Flag{n}"] }, new() { Op = "set_waypoints", Flags = [$"Area{n}"] },
+            new() { Op = "set_passives", Values = [n] }, new() { Op = "set_gems", SkillGems = [new((uint)n, 1, 0)] },
+            new() { Op = "set_skill_slots", Values = [n] },
+        ];
+        var (before, again) = await Twice(sameTicket);
+        var refused = new List<string>();
+        var hold = before.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        foreach (var request in Five(3)) before.Saves.Report(request, saved => { if (!saved.Ok) refused.Add(request.Op); });
+        foreach (var request in Five(2)) again.Saves.Report(request, saved => Assert.True(saved.Ok, $"{request.Op}: {saved.Error}"));
+        Assert.True(await again.Saves.Drain());
+        hold.SetResult();
+        await before.Saves.Drain();
+        Assert.Equal(Five(3).Select(r => r.Op), refused);
+        var kept = (await Enter("Shared", 0, "First")).Loaded;
+        Assert.Equal(("Flag2", "Area2", 2, 2u, 2), (kept.QuestFlags!.Single(), kept.Waypoints!.Single(), kept.Passives!.Single(),
+            kept.SkillGems!.Single().TypeHash, kept.SkillSlots!.Single()));
+        var other = await Enter("Shared", 1, "Second");
+        foreach (var request in Five(4)) other.Saves.Report(request, saved => Assert.True(saved.Ok, $"{request.Op}: {saved.Error}"));
+        Assert.True(await other.Saves.Drain());
+        Assert.Equal("Flag4", _accounts.FindCharacter("Second")!.QuestFlags!.Single());
+    }
+
+    // SKILL-14: an uncut gem of level 3 raises the linked gem, or is cut into a new one.
+    [Theory]
+    [InlineData(true, Answer.Saved)]
+    [InlineData(true, Answer.Refused)]
+    [InlineData(true, Answer.Lost)]
+    [InlineData(false, Answer.Saved)]
+    [InlineData(false, Answer.Refused)]
+    [InlineData(false, Answer.Lost)]
+    public async Task A_gem_is_raised_or_cut_with_its_uncut_gem_or_neither(bool upgrade, Answer answer)
+    {
+        var uncut = new Poe2Gems.Uncut("Metadata/Items/Gems/SkillGemUncut3", 9, "Uncut 3", 0x2300, 3, Poe2Gems.SkillKind);
+        var types = new Dictionary<string, Poe2Items.ItemType>(ItemTypes) { [uncut.Id] = new(uncut.Id, uncut.Row, uncut.Name, uncut.Hash, 1, 1, 1, 9, ["Base", "Usable", "Stack"], 1) };
+        SavedGem[] had = upgrade ? [new(Granted.Hash, 1, 0), new(Support.Hash, 1, 0, 0)] : [];
+        Assert.True(_accounts.SetItems("First", [new(Bag, 0, 0, uncut.Hash, 1)], gems: had).Ok);
+        var loaded = (await Enter("Shared", 0, "First")).Loaded;
+        var client = new Client(loaded, request =>
+        {
+            if (answer == Answer.Refused) return Task.FromResult(new ControlResponse { Error = "refused" });
+            var reply = Ask(request);
+            return Task.FromResult(answer == Answer.Lost ? new() { Error = "no reply" } : reply);
+        });
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), itemTypes: types,
+            savedGems: loaded.SkillGems, gemTable: new([Granted, Support], [uncut]), items: loaded.Items, onItems: items => client.Saves.Save(items))
+        { OnGemsWithItems = client.Saves.GemsWithNextItems };
+        session.Handle(AreaGenerated, 0);
+        uint material = session.MainInventory.Single().Id;
+        string more = Poe2Build.Is100 ? new string('0', 28) : "";
+        Assert.NotEmpty(session.Handle(Hex(upgrade ? $"006000{Bag:X8}{material:X8}{63:X8}{session.SkillSlots.Single(s => s.Item.TypeHash == Granted.Hash).Id:X8}FF"
+            : $"005F00{Granted.Hash:X8}{Bag:X8}{material:X8}{more}"), 1));
+        Assert.Equal(answer == Answer.Saved, await client.Saves.Drain());
+        var kept = _accounts.FindCharacter("First")!;
+        bool stored = answer != Answer.Refused;
+        Assert.Equal(stored ? 0 : 1, kept.Items!.Count);
+        string[] Links(IEnumerable<SavedGem>? gems) => [.. (gems ?? []).Select(g => $"{g.TypeHash} {g.Level} {g.Slot} {g.Socket}").Order()];
+        SavedGem raised = new(Granted.Hash, 3, 0);
+        Assert.Equal(Links(!stored ? had : upgrade ? [raised, had[1]] : [raised]), Links(kept.SkillGems));
+    }
 }

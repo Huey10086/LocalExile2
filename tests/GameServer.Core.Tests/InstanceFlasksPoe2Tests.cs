@@ -151,4 +151,27 @@ public class InstanceFlasksPoe2Tests
         Assert.Equal((ManaFlask.Hash, (byte)1, 60), (flask.Item.TypeHash, flask.X, flask.Item.Charges));
         Assert.Empty(InWorld(startingFlasks: false).Flasks);
     }
+
+    [Fact]
+    public void A_flask_heals_the_same_in_one_tick_as_in_many()
+    {
+        (int Life, long Charges) Heal(params double[] ticks)
+        {
+            var session = InWorld(57);
+            session.Tick(0);
+            session.Tick(1);
+            Assert.Equal(1, session.PlayerLife);
+            _ = session.DamageMonsterQuietly(0, 1000, 1).Count();
+            session.Handle(Use(FlaskBar, session.Flasks[0].Id), 1);
+            foreach (double t in ticks) session.Tick(t);
+            var after = (session.PlayerLife, (long)session.Flasks.Single(f => f.Item.TypeHash == LifeFlask.Hash).Item.Charges);
+            Assert.DoesNotContain(session.Tick(ticks[^1]).Concat(session.Tick(ticks[^1] + 1)), m => m[0] == 0x01 && m[1] == 0xcf);
+            Assert.Equal(after.PlayerLife, session.PlayerLife);
+            return after;
+        }
+        var once = Heal(6);
+        Assert.True(once is { Life: > 40 and < 58, Charges: 50 }, once.ToString());
+        Assert.Equal(once, Heal([.. Enumerable.Range(1, 150).Select(i => 1 + i / 30.0)]));
+        Assert.Equal(once, Heal(1.7, 2.9, 3.99, 6));
+    }
 }

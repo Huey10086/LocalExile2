@@ -274,4 +274,47 @@ public class BossesAct2And3Poe2Tests
             foreach (var m in Script(id).Phases.SelectMany(p => p.Moves))
                 Assert.DoesNotMatch(@"Walk(Left|Right)|Turn(Left|Right)|Dodge|Death|CloneMelee", m.Effect);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_lethal_blow_from_above_the_threshold_brings_the_pack_before_the_death(bool slow)
+    {
+        var monsters = new List<Poe2Monster> { Monster(Rathbreaker, 705, 205, 1000, boss: true) };
+        for (int n = 0; n < 4; n++) monsters.Add(Monster(Hyena, 699, 205, 40, dormant: true));
+        for (int n = 0; n < 3; n++) monsters.Add(Monster(Spearman, 703, 205, 60, dormant: true));
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills), monsters: monsters, random: new Random(3)) { BossTable = Table };
+        s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Run(s, 0, 0.3);
+        int Woken(int from, int count) => Enumerable.Range(from, count).Count(i => !s.IsDormant(i));
+        var sent = new List<byte[]>(Damage(s, 0, 5000, 0.4));
+        Assert.Equal(600, s.MonsterLife(0));                            // no blow goes past the threshold
+        sent.AddRange(Run(s, 0.4, slow ? 10 : 0.4));
+        Assert.Equal((slow ? 4 : 3, 0), (Woken(1, 4), Woken(5, 3)));
+        double t = slow ? 10.05 : 0.45;
+        sent.AddRange(Damage(s, 0, 5000, t));
+        Assert.Equal(0, s.MonsterLife(0));
+        sent.AddRange(Run(s, t, t + 15));
+        Assert.Equal((slow ? 4 : 3, 3), (Woken(1, 4), Woken(5, 3)));    // the spearmen once, and no more of the pack after his death
+        for (uint i = 1; i < 8; i++) Assert.Equal(s.IsDormant((int)i) ? 0 : 1, sent.Count(m => Creates(m, BossId + i)));
+    }
+
+    [Fact]
+    public void Two_summons_keep_their_own_varieties_in_either_order()
+    {
+        Poe2BossesLate.Skill Summon(string effect, params string[]? varieties) => new(effect, 1, "summon_specific_monsters_on_target", "Summon", "clip", 2000, 800, 30000, 1, [new Poe2BossesLate.StatSet("x", 1, 0, Summons: varieties)]);
+        const string guard = "Metadata/Monsters/Guard/GuardMelee", elite = "Metadata/Monsters/Guard/GuardMeleeElite";
+        foreach (bool reversed in new[] { false, true })
+        {
+            Poe2BossesLate.Skill[] skills = [Summon("SSMGuard", guard), Summon("SSMGuardElite", elite), Summon("SSMGuardLost", null)];
+            if (reversed) Array.Reverse(skills);
+            var boss = new Poe2BossesLate.Boss("Metadata/Monsters/Test/TwoSummons", 1, "Two", [new("G4_4_2", "Halls", 47, "act4")], AttackDistance: [5, 16], Skills: skills);
+            var script = InstanceSessionPoe2.LateScript(boss);
+            var moves = script.Phases[0].Moves.Where(m => m.Shape == BossShape.Summon && m.Variety is not null).ToDictionary(m => m.Effect!, m => (m.Variety, m.Count));
+            Assert.Equal((guard, 1), moves["SSMGuard"]);
+            Assert.Equal((elite, 1), moves["SSMGuardElite"]);
+            Assert.False(moves.ContainsKey("SSMGuardLost"));            // no variety of its own: none of another's
+            Assert.Equal([(guard, 1), (elite, 1)], script.Adds.OrderBy(a => a.Variety));
+        }
+    }
 }

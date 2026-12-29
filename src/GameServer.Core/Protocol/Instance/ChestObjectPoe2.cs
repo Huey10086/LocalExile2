@@ -38,6 +38,11 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     public static bool CanSerialize(IReadOnlyList<string> components) => components.Count > 0 && components[0] == "Positioned" &&
         components.Contains("Chest") && components.All(Supported.Contains);
 
+    /// <summary>Its level line's height, lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public float? Height { get; init; }
+    /// <inheritdoc cref="Height"/>
+    public World.Poe2Pose? Pose { get; init; }
+
     /// <summary>The Chest component's bit 0: the chest has been opened (or the breakable broken).</summary>
     public bool Opened { get; init; }
 
@@ -47,7 +52,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
 
     /// <summary>S→C 0x1f1 (wire 0x206; build 27491293: reader <c>0x1424706e0</c>, handler <c>0x14251f7d8</c>): the TriggerableBlockage of an
     /// object the client has goes on or off. After the object header a u8; when it is on, a u8 count and as many u8: the sections of
-    /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). Not seen live.</summary>
+    /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). Off works live (G1_8's crypt door, 2026-12-28); on was not sent live.</summary>
     public const ushort BlockageId = 0x1f1;
 
     public static byte[] BlockageMessage(uint objectId, bool on)
@@ -104,6 +109,15 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The strongbox it is (<see cref="GameServer.Core.World.Poe2Strongboxes"/>); null for any other chest.</summary>
     public GameServer.Core.World.Poe2Strongboxes.Placed? Strongbox { get; init; }
 
+    /// <summary>The supply camp it belongs to (<see cref="World.Poe2SupplyCamps"/>), by its number in the level; null for any other chest.</summary>
+    public int? Camp { get; init; }
+
+    /// <summary>A camp's chest that takes no click yet (SuppliesChestBase.ot: <c>on_or_create_state_unlocked_0</c>).</summary>
+    public bool Locked => Camp is not null && !Opened && States.Any(s => s is ("unlocked", 0));
+
+    /// <summary>The camp's chest with <c>unlocked</c> at 1.</summary>
+    public ChestObjectPoe2 Unlock() => this with { States = [.. States.Select(s => s.Name == "unlocked" ? (s.Name, 1) : s)] };
+
     /// <summary>The modifiers its ObjectMagicProperties carry (a strongbox's), in a monster's layout.</summary>
     public IReadOnlyList<ItemMod> Mods { get; init; } = [];
 
@@ -134,7 +148,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     public ChestObjectPoe2 Open() => this with
     {
         Opened = true,
-        States = [.. States.Select(s => Strongbox is not null && s.Name is "started" or "opened" ? (s.Name, 1) : s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
+        States = [.. States.Select(s => Camp is not null && s.Name is "unlocked" or "opened" ? (s.Name, 1) : Strongbox is not null && s.Name is "started" or "opened" ? (s.Name, 1) : s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
     };
 
     /// <summary>The StateMachine's .ot defaults, by state name (the type's sharedStates).</summary>
@@ -196,7 +210,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
         {
             switch (c)
             {
-                case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
+                case "Positioned": PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose); break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Chest": w.Bytes(ChestData()); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;

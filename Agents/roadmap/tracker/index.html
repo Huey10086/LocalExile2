@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>PoE2 roadmap · LocalExile2</title>
+<title>PoE2 roadmap · ExileX2</title>
 <style>
 *{box-sizing:border-box}
 :root{--bg:#101719;--surface:#182225;--high:#1f2c30;--stroke:#324144;--ink:#f1f3ed;--mute:#acc0c0;--gold:#ebc78e;--teal:#8edded;--mint:#83dcba;--rose:#ffa89b;--mono:ui-monospace,Consolas,monospace}
@@ -102,8 +102,8 @@ summary{grid-template-columns:1fr auto 14px;gap:7px;padding:14px}summary .title{
 </head>
 <body>
 <header><div>
-<a class="brand" href="https://github.com/Ehco/LocalExile2"><svg viewBox="0 0 36 44" aria-hidden="true"><path d="M18 2 34 15 29 33 18 42 7 33 2 15Z M18 2v40M2 15l16 18 16-18M9 21l9-13 9 13-9 6Z"/></svg> LocalExile2</a>
-<nav><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/Roadmap.md">Milestones</a><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/roadmap/START.md">Guide</a><a href="https://github.com/Ehco/LocalExile2">GitHub ↗</a></nav>
+<a class="brand" href="https://github.com/Ehco/ExileX2"><svg viewBox="0 0 36 44" aria-hidden="true"><path d="M18 2 34 15 29 33 18 42 7 33 2 15Z M18 2v40M2 15l16 18 16-18M9 21l9-13 9 13-9 6Z"/></svg> ExileX2</a>
+<nav><a href="https://github.com/Ehco/ExileX2/blob/main/Agents/Roadmap.md">Milestones</a><a href="https://github.com/Ehco/ExileX2/blob/main/Agents/roadmap/START.md">Guide</a><a href="https://github.com/Ehco/ExileX2">GitHub ↗</a></nav>
 </div></header>
 <section class="hero"><div>
 <svg class="chart" viewBox="-225 -225 450 450" fill="none" stroke="currentColor" aria-hidden="true">
@@ -115,7 +115,7 @@ summary{grid-template-columns:1fr auto 14px;gap:7px;padding:14px}summary .title{
 <div class="eyebrow">Path of Exile 2 &nbsp; / &nbsp; 1.0</div>
 <h1>Feature roadmap</h1>
 <p>Pick a task, check who’s working on it and claim it on GitHub. Each task includes the evidence, relevant files and a way to verify the result.</p>
-<div class="actions"><button id="work" class="primary">Work with AI</button><a class="button" href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/poe2-1.0.md">Set up &amp; test ↗</a></div>
+<div class="actions"><button id="work" class="primary">Work with AI</button><a class="button" href="https://github.com/Ehco/ExileX2/blob/main/Agents/docs/poe2-1.0.md">Set up &amp; test ↗</a></div>
 </div></section>
 <main>
 <div class="line"><div class="sync" id="sync" role="status">Checking main and GitHub issues…</div><button id="refresh">↻ Refresh</button></div>
@@ -128,22 +128,22 @@ summary{grid-template-columns:1fr auto 14px;gap:7px;padding:14px}summary .title{
 </div>
 <div class="line"><span id="results" aria-live="polite"></span><button class="plain" id="reset">Clear filters</button></div>
 <div id="list"></div><p id="empty" hidden>No matching tasks. Try another area or clear the filters.</p>
-<noscript>JavaScript is required for shared status. <a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/Roadmap.md">Read the roadmap on GitHub.</a></noscript>
+<noscript>JavaScript is required for shared status. <a href="https://github.com/Ehco/ExileX2/blob/main/Agents/Roadmap.md">Read the roadmap on GitHub.</a></noscript>
 </main>
-<footer><span>Claims come from open issues. Completion requires evidence on main.</span><a href="https://github.com/Ehco/LocalExile2/issues">Issues &amp; claims ↗</a></footer>
+<footer><span>Claims come from open issues. Completion requires evidence on main.</span><a href="https://github.com/Ehco/ExileX2/issues">Issues &amp; claims ↗</a></footer>
 <dialog id="modal" aria-labelledby="headline">
 <div class="row"><h2 id="headline">Work with AI</h2><button id="close">Close</button></div>
 <p id="intro"></p><textarea readonly id="prompt" aria-label="AI prompt"></textarea>
-<div class="actions"><button class="primary" id="copy">Copy prompt</button><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/roadmap/START.md">Read the guide ↗</a></div>
+<div class="actions"><button class="primary" id="copy">Copy prompt</button><a href="https://github.com/Ehco/ExileX2/blob/main/Agents/roadmap/START.md">Read the guide ↗</a></div>
 </dialog>
 <div id="toast" role="status"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const repo='https://github.com/Ehco/LocalExile2', api='https://api.github.com/repos/Ehco/LocalExile2';
-const dir=repo+'/blob/main/Agents/roadmap/', guide=dir+'START.md', board='https://ehco.github.io/LocalExile2/';
+const repo='https://github.com/Ehco/ExileX2', api='https://api.github.com/repos/Ehco/ExileX2';
+const dir=repo+'/blob/main/Agents/roadmap/', guide=dir+'START.md', board='https://ehco.github.io/ExileX2/';
 const labels={all:'All tasks',available:'Available',claimed:'Claimed',review:'In review',blocked:'Blocked',done:'Verified',unknown:'Unconfirmed'};
-const groups={SAVE:'Saves & recovery',ITEM:'Items & crafting',WORLD:'World & travel',QUEST:'Campaign & quests',SKILL:'Skills & supports',COMBAT:'Combat & movement',BUILD:'Passives & ascendancy',BOSS:'Monsters & bosses',TRADE:'Vendors & stash',ATLAS:'Atlas & waystones',CLIENT:'Client & compatibility'};
+const groups={SAVE:'Saves & recovery',ITEM:'Items & crafting',WORLD:'World & travel',QUEST:'Campaign & quests',SKILL:'Skills & supports',COMBAT:'Combat & movement',BUILD:'Passives & ascendancy',BOSS:'Monsters & bosses',TRADE:'Vendors & stash',ATLAS:'Atlas & waystones',CLIENT:'Client & compatibility',PARTY:'Parties & shared areas',LEAGUE:'Conquerors league'};
 const area=t=>t.id.split('-')[0], idPattern=/^[A-Z]+-\d{2,}$/;
 let tasks=[], active=new Map(), state='all', live=false, busy=false, synced=0, timer;
 function el(tag,text,cls){
@@ -176,10 +176,10 @@ async function copy(text){
 }
 function command(t){return 'dotnet test tests/GameServer.'+t.suite+'.Tests -c Release --filter FullyQualifiedName~'+t.test}
 function starter(group=''){
-  return 'Work through the LocalExile2 PoE2 roadmap '+(group?'in the '+group+' group ':'')+'at '+guide+'. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available task at a time, update only my own claim issues, and open focused, tested pull requests against Ehco/LocalExile2 main. Check for conflicts before editing. Follow the handoff and verification rules in the guide before taking another task. Skip live client work. Never merge, push to main or publish private data. Stop on conflicting claims, incomplete checks, unresolved blockers or an empty queue. Report IDs, evidence and links.';
+  return 'Work through the ExileX2 PoE2 roadmap '+(group?'in the '+group+' group ':'')+'at '+guide+'. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available task at a time, update only my own claim issues, and open focused, tested pull requests against Ehco/ExileX2 main. Check for conflicts before editing. Follow the handoff and verification rules in the guide before taking another task. Skip live client work. Never merge, push to main or publish private data. Stop on conflicting claims, incomplete checks, unresolved blockers or an empty queue. Report IDs, evidence and links.';
 }
 function ticketPrompt(t){
-  return 'Review '+board+'#'+t.id+' on the latest Ehco/LocalExile2 main. Read AGENTS.md and '+guide+'. Check current claims and prerequisites with python -B scripts/dev/poe2_work.py next --id '+t.id+(t.kind==='Live check'?' --include-live':'')+'. Work only on this task, and only after confirming my claim. Ask before posting on GitHub or using a live client unless already authorized. Stop on conflicts.\n\n'+t.id+' · '+t.title+' ('+t.kind+')\nEvidence — '+t.evidence+'\nWork — '+t.task+'\nAcceptance — '+t.verify+'\nStart with '+t.files.join(', ')+'\nFocused check — '+command(t)+'\nRun all required checks from the guide. Report exact evidence and any skipped checks. Never merge or push to main.';
+  return 'Review '+board+'#'+t.id+' on the latest Ehco/ExileX2 main. Read AGENTS.md and '+guide+'. Check current claims and prerequisites with python -B scripts/dev/poe2_work.py next --id '+t.id+(t.kind==='Live check'?' --include-live':'')+'. Work only on this task, and only after confirming my claim. Ask before posting on GitHub or using a live client unless already authorized. Stop on conflicts.\n\n'+t.id+' · '+t.title+' ('+t.kind+')\nEvidence — '+t.evidence+'\nWork — '+t.task+'\nAcceptance — '+t.verify+'\nStart with '+t.files.join(', ')+'\nFocused check — '+command(t)+'\nRun all required checks from the guide. Report exact evidence and any skipped checks. Never merge or push to main.';
 }
 function status(t){
   const tickets=active.get(t.id)||[], reviews=tickets.filter(x=>x.pr), claims=tickets.filter(x=>!x.pr);
@@ -320,7 +320,7 @@ async function sync(){
     $('sync').textContent='Synced with GitHub at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · Submit the issue to claim, then refresh.';
   }catch{
     live=false;active.clear();
-    if(!tasks.length)for(const url of ['https://raw.githubusercontent.com/Ehco/LocalExile2/main/Agents/roadmap/tasks.json','./tasks.json','../tasks.json']){
+    if(!tasks.length)for(const url of ['https://raw.githubusercontent.com/Ehco/ExileX2/main/Agents/roadmap/tasks.json','./tasks.json','../tasks.json']){
       try{tasks=validate(await json(url));break}catch{}
     }
     $('sync').textContent=tasks.length?'Read-only copy · GitHub status unavailable. Claims are disabled until refresh.':'Could not load the roadmap. Retry or use Milestones on GitHub.';

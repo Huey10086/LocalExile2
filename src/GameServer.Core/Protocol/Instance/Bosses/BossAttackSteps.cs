@@ -15,7 +15,8 @@ public static class BossAttackStepsPoe2
     // The last part of the variety's id, then the move's effect and the share; behind it the guide's name for it.
     private static readonly Dictionary<(string Variety, string Effect), double> Opens = new()
     {
-        [("MudBurrowerHeadBoss", "MudBurrowerBurrowSpam")] = 0.8,                          // Burrow ("four times quickly")
+        // Burrow ("four times quickly"): the guide says 80, on the official server it came at 86 (nothing but shots down to 90).
+        [("MudBurrowerHeadBoss", "MudBurrowerBurrowSpam")] = DevourerRecordedPoe2.Enabled ? 0.9 : 0.8,
         [("MudBurrowerHeadBoss", "MudBurrowerEpicBurrowNoRetarget")] = 0.75,               // Eruption
         [("CarnivorousPlantEaterOldForest_", "CarnivorousPlantOrbProjectile")] = 0.9,      // Volatile Orb
         [("CarnivorousPlantEaterOldForest_", "EASCarnivorousPlantBossHammerSlam")] = 0.85, // Volatile Slam

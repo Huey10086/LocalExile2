@@ -54,20 +54,29 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             (_guildsOn, _guildAccount, _guild, _leaderType) = (enabled, account ?? "", guild is null ? null : Clamped(guild), leaderType);
             (_onGuild, _onGuildStashMove) = (onGuild, onGuildStashMove);
             _guildTabs.Clear();
+            _guildTypes.Clear();
+            _guildPages.Clear();
             _guildChanges.Clear();
             _guildOverflow = [];
             _guildTabsSent = false;
             var saved = (guildStash ?? []).ToList();
             int tabs = Math.Max(_guild?.Tabs ?? 1, 1);
-            for (int i = 0; i < tabs; i++) _guildTabs.Add(NewGuildTab(i));
+            for (int i = 0; i < tabs; i++)
+            {
+                byte type = _guild?.TabTypes?.ElementAtOrDefault(i) ?? Poe2StashLayouts.NormalStash;
+                AppendGuildTab(GuildLayoutReady(type) ? type : Poe2StashLayouts.NormalStash);
+            }
             // As the personal stash: an item whose cell is taken goes to the first free cell of its tab, then of any tab;
-            // one that fits nowhere (a tab the guild no longer has) is kept aside and saved again, never dropped.
+            // one that fits nowhere is kept aside and saved again, never dropped. So is one of a tab the guild does not have now:
+            // it is back in its cell when the tab is.
             bool Placed(Poe2Items.ItemType type, SavedItem s)
             {
                 var item = Restored(type, s);
                 var tab = GuildTabOf(s.InventoryId, any: true);
+                if (tab is null && InstanceGuildPoe2.TabIndex(s.InventoryId) is not null) return false;
                 byte[]? change = tab?.Restore(item, type.Width, type.Height, s.X, s.Y) ?? tab?.Add(item, type.Width, type.Height, 1)
-                    ?? _guildTabs.Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
+                    ?? _guildTabs.Where(t => GuildTypeOf(t) == Poe2StashLayouts.NormalStash)
+                        .Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
                 if (change is not null) _guildChanges.Add(change);
                 return change is not null;
             }
@@ -75,6 +84,13 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             foreach (var s in saved)
             {
                 if (RestorableType(s.TypeHash) is not { } type || IsUnresolvedUnique(s)) _guildOverflow.Add(s);
+                else if ((_guild is not null && s.InventoryId >= GuildPageBase) || (InstanceGuildPoe2.TabIndex(s.InventoryId) is int idx &&
+                    _guild?.TabTypes?.ElementAtOrDefault(idx) is > 0))
+                {
+                    // Do not put a missing page, duplicate unique, or incompatible saved slot into another grid.
+                    if (GuildTabOf(s.InventoryId, any: true) is not { } grid || GuildTypeOf(grid) == Poe2StashLayouts.NormalStash
+                        || !RestoreSpecialGuildItem(s, type, grid)) _guildOverflow.Add(s);
+                }
                 else if (type.MaxStack > 1 && s.Stack > type.MaxStack) oversized.Add((type, s));
                 else if (s.Stack > Math.Max(1, type.MaxStack) || !Placed(type, s)) _guildOverflow.Add(s);
             }
@@ -92,9 +108,6 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
 
     private static SavedGuild Clamped(SavedGuild g) => g with { Tabs = Math.Clamp(g.Tabs, 1, InstanceGuildPoe2.MaxTabs) };
 
-    private static Poe2Inventory NewGuildTab(int i) => new(InstanceGuildPoe2.TabInventoryId(i), InstanceStashPoe2.TabWidth,
-        InstanceStashPoe2.TabHeight, InstanceGuildPoe2.GuildManager);
-
     /// <summary>The account's guild as the session has it (null: none).</summary>
     public SavedGuild? Guild { get { lock (_lock) return _guild; } }
 
@@ -111,12 +124,17 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
     public IReadOnlyList<uint> GuildMicrotransactions { get { lock (_lock) return HasGuild ? [.. _guild!.Microtransactions ?? []] : []; } }
 
     private IReadOnlyList<SavedItem> SaveGuildStash() =>
-        [.. _guildTabs.SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e))), .. _guildOverflow];
+        [.. _guildTabs.Concat(_guildPages.Select(p => p.Inventory))
+            .SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e))), .. _guildOverflow];
 
     // A guild tab by inventory id: only once the client has the tabs (any: while restoring).
-    private Poe2Inventory? GuildTabOf(uint inventoryId, bool any = false) =>
-        (any || _guildsOn && _guild is not null && _guildTabsSent) && InstanceGuildPoe2.TabIndex(inventoryId) is int i && i < _guildTabs.Count
-            ? _guildTabs[i] : null;
+    private Poe2Inventory? GuildTabOf(uint inventoryId, bool any = false)
+    {
+        if (!any && !(_guildsOn && _guild is not null && _guildTabsSent)) return null;
+        if (inventoryId >= GuildPageBase)
+            return _guildPages.FirstOrDefault(p => p.Inventory.InventoryId == inventoryId)?.Inventory;
+        return InstanceGuildPoe2.TabIndex(inventoryId) is int i && i < _guildTabs.Count ? _guildTabs[i] : null;
+    }
 
     private InstanceGuildPoe2.Details GuildDetails(SavedGuild g) => new(g.Name, g.Tag, g.Status, (ulong)Math.Max(g.CreatedUnix, 1));
 
@@ -169,18 +187,18 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
         ushort id = BinaryPrimitives.ReadUInt16BigEndian(message);
         if (id == InstanceStashPoe2.QuickDepositId && message.Length == InstanceStashPoe2.QuickDepositLength
             && (message[9] & 0x3f) == InstanceGuildPoe2.StashKind && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit)
-            return GuildQuickDeposit(deposit.ItemId, [deposit.Tab]);
+            return GuildQuickDeposit(deposit.ItemId, [deposit.Tab], BinaryPrimitives.ReadUInt64LittleEndian(message[12..]));
         if (id == InstanceStashPoe2.QuickDepositAffinityId && message.Length >= 11
             && (message[7] & 0x3f) == InstanceGuildPoe2.StashKind && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity)
             return GuildQuickDeposit(affinity.ItemId, affinity.Tabs);
         if (id == InstanceStashPoe2.QuickWithdrawId && message.Length == InstanceStashPoe2.QuickWithdrawLength
             && (message[9] & 0x7f) == InstanceGuildPoe2.StashKind && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw)
-            return withdraw.Tab < _guildTabs.Count ? MoveWhole(_guildTabs[withdraw.Tab], withdraw.ItemId, _mainInventory) : [];
+            return GuildQuickWithdraw(withdraw.Tab, withdraw.ItemId, withdraw.Bulk);
+        if (InstanceStashPoe2.ReadRequestTab(message) is { Kind: InstanceGuildPoe2.StashKind } request
+            && GuildPage(request.Tab) is { } page)
+            return [InstanceStashPoe2.TabLoaded(request.Kind, request.Tab, page.Inventory.InventoryId)];
         return null;
     }
-
-    private IReadOnlyList<byte[]> GuildQuickDeposit(uint itemId, IEnumerable<ushort> tabs) =>
-        tabs.Select(t => (int?)t).FirstOrDefault(t => t < _guildTabs.Count) is int tab ? MoveWhole(_mainInventory, itemId, _guildTabs[tab]) : [];
 
     // The Guild panel's messages.
     private IReadOnlyList<byte[]> GuildString(ushort id, string text)
@@ -214,7 +232,8 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
         if (cleanTag is null)
             return [InstanceShopPoe2.ChatLine($"Guild: '{tag}' is not a tag ({InstanceGuildPoe2.MinTag} to {InstanceGuildPoe2.MaxTag} letters or digits).")];
         // The guild stash's tabs stay as they were (a guild made again finds its items), at least one.
-        var g = new SavedGuild(clean, cleanTag, "", 0, Math.Max(_guildTabs.Count, 1), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var g = new SavedGuild(clean, cleanTag, "", 0, Math.Max(_guildTabs.Count, 1), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            TabTypes: _guildTypes.Any(t => t != 0) ? [.. _guildTypes] : null);
         GuildChanged(g);
         GuildLog?.Invoke($"created {g.Name} <{g.Tag}>");
         return [InstanceGuildPoe2.Joined(GuildDetails(g), GuildMembers()),
@@ -312,14 +331,21 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             yield return InstanceShopPoe2.ChatLine("The guild stash needs a guild: create one in the Guild panel or with /myguild create <name>.");
             yield break;
         }
+        if (_guild.TabTypes is { } stored && !stored.SequenceEqual(_guildTypes))
+        {
+            // Do not allow writes into the 12x12 fallback of an unavailable special inventory.
+            yield return PanelNotice("Guild stash layout unavailable. Items preserved.", "公会仓库布局数据不完整，暂未打开。原物品已保留。");
+            yield break;
+        }
         if (!_guildTabsSent)
         {
             _guildTabsSent = true;
-            foreach (var tab in _guildTabs) yield return InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashPoe2.TabSlot, InstanceGuildPoe2.GuildManager);
+            for (int index = 0; index < _guildTabs.Count; index++)
+                foreach (var message in GuildInventories(index)) yield return message;
             foreach (var change in _guildChanges) yield return change;
             _guildChanges.Clear();
         }
-        yield return InstanceStashPoe2.TabList(InstanceGuildPoe2.Tabs(_guildTabs.Count), InstanceGuildPoe2.StashKind);
+        yield return GuildList();
         yield return InstanceWaypointsPoe2.OpenUi(InstanceGuildPoe2.OpenGuildStashUi, guildStashObject, InstanceStashPoe2.NoAffinity);
     }
 
@@ -337,22 +363,65 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
     {
         sent = [];
         if (!_guildsOn || _guild is not { } g || price > g.Points) return InstanceShopPoe2.NotEnoughPoints;
-        if (itemId == InstanceGuildPoe2.GuildStashTabItem)
+        if (!itemId.StartsWith("Guild", StringComparison.Ordinal)) return InstanceShopPoe2.DoesNotExist;
+
+        // Find already allows the personal row for a Guild-prefixed copy. Do not
+        // strip the prefix twice or accept an unrelated, hash-only substitute.
+        bool Matches(string id, uint hash) =>
+            hash != 0 && id.StartsWith("Guild", StringComparison.Ordinal) &&
+            _mtxTable.Find(id) is { Row: >= 0 } mtx && mtx.Hash == hash && _mtxTable.ByHash(hash) == mtx;
+
+        SavedGuild purchase;
+        byte? tab = GuildProduct(itemId);
+        if (tab is { } type)
         {
             if (_guildTabs.Count >= InstanceGuildPoe2.MaxTabs) return InstanceShopPoe2.AlreadyOwned;
-            var tab = NewGuildTab(_guildTabs.Count);
-            _guildTabs.Add(tab);
-            GuildChanged(g with { Points = g.Points - price, Tabs = _guildTabs.Count });
-            // A client that has the tabs gets the new one's inventory and the list at once.
-            if (_guildTabsSent)
-                sent = [InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashPoe2.TabSlot, InstanceGuildPoe2.GuildManager),
-                    InstanceStashPoe2.TabList(InstanceGuildPoe2.Tabs(_guildTabs.Count), InstanceGuildPoe2.StashKind)];
-            return InstanceShopPoe2.Success;
+            if (g.TabTypes is { } stored && !stored.SequenceEqual(_guildTypes)) return InstanceShopPoe2.DoesNotExist;
+            purchase = g with { Points = g.Points - price, Tabs = _guildTabs.Count + 1,
+                TabTypes = type != 0 || g.TabTypes is not null ? [.. _guildTypes, type] : null };
         }
-        if (mtxHash is not uint hash) return InstanceShopPoe2.DoesNotExist;
-        var owned = g.Microtransactions ?? [];
-        if (owned.Contains(hash)) return InstanceShopPoe2.AlreadyOwned;
-        GuildChanged(g with { Points = g.Points - price, Microtransactions = [.. owned.Append(hash).Order()] });
+        else
+        {
+            // A disabled or missing layout must never turn a tab into a cosmetic grant.
+            if (_stashLayouts.ShopType(itemId) is not null || itemId.EndsWith("Tab", StringComparison.Ordinal))
+                return InstanceShopPoe2.DoesNotExist;
+            var grants = new HashSet<uint>();
+            if (_shopBundles.Find(itemId) is { } bundle)
+            {
+                // Guild ownership is a set, not a count. Check the entire offer
+                // before charging, including previously owned parts. Membership
+                // slots, placeholders and repeated quantities cannot be granted.
+                if (!bundle.Guild || price != bundle.Cost || bundle.Parts.Count == 0) return InstanceShopPoe2.DoesNotExist;
+                foreach (var part in bundle.Parts)
+                    if (part.Quantity != 1 || !Matches(part.Id, part.Hash) || !grants.Add(part.Hash))
+                        return InstanceShopPoe2.DoesNotExist;
+            }
+            else
+            {
+                if (mtxHash is not uint hash || !Matches(itemId, hash)) return InstanceShopPoe2.DoesNotExist;
+                grants.Add(hash);
+            }
+            var owned = g.Microtransactions ?? [];
+            grants.ExceptWith(owned);
+            if (grants.Count == 0) return InstanceShopPoe2.AlreadyOwned;
+            purchase = g with { Points = g.Points - price, Microtransactions = [.. owned.Concat(grants).Order()] };
+        }
+
+        // The debit and every part are one guild snapshot. Do not publish the
+        // purchase if the save cannot even be queued. The Gateway reports the
+        // asynchronous result separately.
+        try { _onGuild?.Invoke(purchase); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            GuildLog?.Invoke($"cannot queue guild purchase of {itemId}: {error.Message}");
+            return InstanceShopPoe2.DoesNotExist;
+        }
+        _guild = purchase;
+        if (tab is not null)
+        {
+            AppendGuildTab(tab.Value);
+            if (_guildTabsSent) sent = [.. GuildInventories(_guildTabs.Count - 1), GuildList()];
+        }
         return InstanceShopPoe2.Success;
     }
 
@@ -362,13 +431,17 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
     // (both points), and a new guild tab's inventory and list.
     private IReadOnlyList<byte[]> BuyForGuild(InstanceShopPoe2.Purchase purchase)
     {
-        uint? hash = (_mtxTable.Find(purchase.ItemId)
-            ?? (purchase.ItemId.StartsWith("Guild", StringComparison.Ordinal) ? _mtxTable.Find(purchase.ItemId[5..]) : null))?.Hash;
+        uint? hash = _mtxTable.Find(purchase.ItemId)?.Hash;
         uint before = GuildPoints;
         ushort code = SpendGuildPoints(purchase.ItemId, purchase.Price, hash, out var sent);
         GuildLog?.Invoke(code == InstanceShopPoe2.Success
             ? $"guild bought {purchase.ItemId} for {purchase.Price} guild points; {before} -> {GuildPoints}"
             : $"guild purchase of {purchase.ItemId} for {purchase.Price} refused: code {code}, guild points {before}");
+        if (code == InstanceShopPoe2.Success && SendOwnedLists && GuildProduct(purchase.ItemId) is null)
+            sent = [.. sent, InstanceShopPoe2.Owned(GuildOwnedRecords(), InstanceMicrotransactions.StoreSecond)];
+        if (ExplainOfflineShopFailures && code == InstanceShopPoe2.Success && purchase.ItemId == "GuildTheForgeMastersMapDevice")
+            sent = [.. sent, PanelNotice("Added to the guild collection. Hideout placement is not available offline.",
+                "已加入公会外观收藏。离线版尚不支持在藏身处摆放。")];
         return code == InstanceShopPoe2.Success ? InstanceShopPoe2.Completed(sent, _shopPoints, GuildPoints) : [InstanceShopPoe2.PurchaseResult(code)];
     }
 }

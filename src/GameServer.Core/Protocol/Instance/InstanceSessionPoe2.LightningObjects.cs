@@ -74,7 +74,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void Lodge(AttackUse use, (int X, int Y) cell, double now)
     {
-        DropRods(_rods.Take(_rods.Count - Math.Max(1, use.Value(0, RodLimit)) + 1).ToList());
+        DropRods(_rods.Take(_rods.Count - Math.Max(1, use.Value(0, RodLimit)) + 1).ToList(), now);
         _rods.Add(new(use, cell, now, now + use.Value(0, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier, use.Value(0, RodChains))
             { Id = PlaceSkillObject(SkillObjectPoe2.LightningRod, cell, now, arrow: QuiverArrowRow()) });
     }
@@ -98,7 +98,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!HitDebuffs || hit.Use is not { } use || use.Gem.Effect.Id != MagneticSalvo || hit.Set != 0
             || _rods.Where(r => now < r.Until && Distance(r.Cell, hit.Centre) <= hit.Radius).MinBy(r => Distance(r.Cell, hit.Centre)) is not { } rod) return null;
-        DropRods([rod]);
+        DropRods([rod], now);
         return AttackArea(use, 1, hit.Centre, SetRadius(use, 1), now);
     }
 

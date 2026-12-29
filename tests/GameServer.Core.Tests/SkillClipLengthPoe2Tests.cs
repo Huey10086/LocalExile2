@@ -83,7 +83,7 @@ public class SkillClipLengthPoe2Tests : IDisposable
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 20, attack)),
             kind with { MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, levels[19], attack);
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400 - cells, GridY: 400, Life: 500_000_000), monsters: [monster], random: new Random(4))
-            { AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table };
+            { AreaPushes = false, AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table };
         s.OverrideBoss(id, script with { OnAggro = null, Intro = null });
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         var (began, life) = (new List<Began>(), s.PlayerLife);

@@ -267,6 +267,12 @@ public sealed partial class InstanceSessionPoe2
     private int StepsBeyond(uint skillId, AttackPoe2 weapon, Poe2Gems.Combat? combat) =>
         GemAttackOf(skillId) is { } g && StepsFromItsHands.Contains(g.Gem.Effect.Action) ? PlayerMeleeMaximum(skillId, weapon, combat) : ActionMaximum(skillId, weapon, combat);
 
+    // Whether the client begins the strike of a standing player with its stepping animation (its slot +0xd0, 0x141c20aa0 on 27643583): the
+    // distance less the target's size is more than the maximum less the step (+0x280, 0x1415e9610).
+    private bool StepsWhileStanding(uint skillId, AttackPoe2 weapon, Poe2Gems.Combat? combat, double distance, int? monster) =>
+        Poe2Build.Is101 && !weapon.Projectile && PlayerMeleeStep(skillId, combat) is > 0 and var step
+        && distance - (monster is int i ? MonsterBody(i).TargetingSize : 0) > ActionMaximum(skillId, weapon, combat) - step;
+
     // The gem's melee_conditional_step_distance (its main stat set's constant, else the level's), 0 without. The hands' own attacks' is what
     // their record tells the client.
     private int PlayerMeleeStep(uint skillId, Poe2Gems.Combat? combat)
@@ -317,7 +323,7 @@ public sealed partial class InstanceSessionPoe2
     // attack time, for along a wall each cell of his own walk opens another one. A way into reach starts at once.
     private bool HeldHasNoWay(HeldUse held, AttackPoe2 weapon, double now)
     {
-        if (weapon.Projectile) return false;
+        if (weapon.Projectile || AttacksWhereItStands) return false;     // with WASD and a gamepad nothing walks into reach
         var from = Walk.Cell(now);
         int? monster = held.Target is uint id ? MonsterIndex(id) : null;
         int dash = 0;

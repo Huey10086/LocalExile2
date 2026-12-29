@@ -133,7 +133,7 @@ public sealed partial class InstanceSessionPoe2
         if ((Poe2QuestTriggers.ForcedNpc(talk.Script) ?? LaterForcedNpc(talk.Script)) is not { } name) yield break;   // wave 103: Act 3's
         int i = Array.FindIndex(_objects, o => o.IsNpc && o.TypePath.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase));
         if (i < 0) yield break;
-        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk) = (ServerObjectId(i), false, null, [], null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk) = (ServerObjectId(i), false, null, [], null, false);
         yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
     }
 
@@ -166,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
         bool moving = PlayerWalksNow(now);
         if (!near || moving) _toldOff = -1;
         if (!near || moving || _toldOff == i) yield break;
-        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _toldOff) = (ServerObjectId(i), false, null, [], null, i);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk, _toldOff) = (ServerObjectId(i), false, null, [], null, false, i);
         yield return InstanceNpcsPoe2.Talk(ServerObjectId(i));
     }
 

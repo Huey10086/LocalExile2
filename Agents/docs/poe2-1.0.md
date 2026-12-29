@@ -1,18 +1,18 @@
-# PoE2 1.0 and 1.0.1 development
+# PoE2 1.0.1 development
 
-The default PoE2 profile on main is **1.0**. Set `Game_POE2_BUILD=1.0.1` explicitly for the 1.0.1 inventory layout, gamepad controls and skill data.
-The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) is archived for older installations.
+The default profile on main is **1.0.1**, for the client everybody works on: [Steam build 27643583](../ClientBuild.md). Notes below that name build 27491293 are of 1.0.
+The [0.5.5 release](https://github.com/Ehco/ExileX2/releases/tag/v0.5.5) is archived for older installations.
 Use separate data directories and disposable saves for each build. Keep the 0.5.5 checkout for regenerating its data.
 
 ## What this branch includes
 
-- The corrected [0.5.5 release commit](https://github.com/Ehco/LocalExile2/commit/d89dac53bb497819fa11606cd73f6fd51a1a772b), including the inventory and stash fixes and [@fdarkam's early port](https://github.com/Ehco/LocalExile2/pull/1).
+- The corrected [0.5.5 release commit](https://github.com/Ehco/ExileX2/commit/d89dac53bb497819fa11606cd73f6fd51a1a772b), including the inventory and stash fixes and [@fdarkam's early port](https://github.com/Ehco/ExileX2/pull/1).
 - [@sealils](https://github.com/sealils/LocalExile2/tree/49d4914c4825b6070fb9654db6052d138ce8591e) contributed PR #5 and the following 224 commits covering simulation, bosses, combat, areas and progression. The merge retains that history.
 - [@overabstractor](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f) contributed the 1.0 message mappings, layouts, stat changes, terrain variant and data tools used here. Their fork covers Steam builds 27347227 and 27353744. This branch leaves out viewer integration, automatic pickup, automatic ground cleanup and the client preparation package.
 
 Both servers run PoE2 only. Leave `Game_CLIENT` unset or set it to `poe2`.
 Keep `Game_BIND` on loopback. Local sessions share a development identity.
-An unset `Game_POE2_BUILD`, `1.0` and `1.0.0` select 1.0. Use `0.5.5` only for legacy tests.
+An unset `Game_POE2_BUILD` and `1.0.1` select 1.0.1. `1.0` selects the older build, which is no longer tested. Use `0.5.5` only for legacy tests.
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
 
@@ -37,7 +37,7 @@ client) are no beats; counting them from the log's lines makes the beat look les
 
 ## Renly and moving attacks
 
-This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/LocalExile2/pull/8) to the Echo build.
+This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/ExileX2/pull/8) to the Echo build.
 
 - After the Miller quest, choose Renly's reward and place it in an empty backpack cell. The 1.0 client
   uses the same message for reward picks and vendor purchases. The server assigns fresh item IDs across
@@ -138,7 +138,7 @@ stat checks. These checks do not measure rendered effects or final tick rounding
 
 ## Reproduce the offline tests
 
-Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
+Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/ExileX2/).
 
 The [build compatibility matrix](poe2-compatibility.md) lists dated results and untested cases for each Steam build.
 The [v1.0.6 test report](../releases/v1.0.6.md#verification) separates offline tests,
@@ -232,12 +232,12 @@ simulated sessions. Live portal travel still needs verification.
 
 ## Generate a private trial dataset
 
-The staged generator supports **1.0** and **1.0.1**. It needs a locally installed Steam copy, Python 3,
+The staged generator reads the [frozen client build](../ClientBuild.md), 1.0.1. It needs a local Steam copy of it, Python 3,
 Node.js with npm and .NET 10. For a non-default Steam library, pass `--bundles` with the path to its `Bundles2` directory.
 Run the following from the repository root.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 dotnet build scripts/re/poe2/steamdump/SteamDump.csproj -c Release
 dotnet build scripts/re/levelgen/LevelGen.csproj -c Release
 npm ci --prefix Tools/ooz --ignore-scripts --no-audit --no-fund
@@ -248,19 +248,7 @@ python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial --later-a
 The Clearfell route alone does without the last three options. The other private Gateway tests need `--later-acts` and
 `--client-tables`, and `ObjectLayoutsPoe2Tests` also `--endgame`, for the maps' monsters.
 
-For **1.0.1**, use a matching installation. Build the same tools and install the same dependencies as above, then replace the profile and generator commands with these.
-
-```powershell
-$env:Game_POE2_BUILD = '1.0.1'
-python -B scripts/re/poe2/install_data.py --check
-if ($LASTEXITCODE) { throw 'Preflight failed' }
-python -B scripts/re/poe2/install_data.py --stage artifacts/trial-101
-if ($LASTEXITCODE) { throw 'Stage generation failed' }
-python -B scripts/re/poe2/install_data.py --verify artifacts/trial-101
-if ($LASTEXITCODE) { throw 'Stage verification failed' }
-```
-
-Keep the profile set for tests and both servers. Use `artifacts/trial-101` in place of `artifacts/poe2-trial` in the route examples. For the full suite below use the same 1.0.1 setting and a new folder such as `artifacts/full-101` throughout. A manifest for the other profile will fail verification. Setting the variable alone cannot convert a dataset.
+Keep the profile the same for the generator, the tests and both servers. A manifest of another profile fails verification. Setting the variable alone cannot convert a dataset.
 
 The generator defaults to a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination
@@ -286,6 +274,8 @@ With `--later-acts --client-tables`, the generator now produces 209 files in 32 
 `monster-weapons.json`, `bosses-late.json`, `mtx.json`, `mtx-bundles.json`, `mtx-looks.json` and `mystery-boxes.json`.
 Later steps are not in those counts: `side_stream` adds `side-stream.json` (for the answer to the client's heartbeat), `timeless_jewels` adds `timeless-jewels.json`, `arrow_looks` adds `arrow-looks.json` (the arrow the model holds beside a bow), and
 `monster_resistances` adds `monster-resistances.json` (what each monster type resists of itself).
+An `animation-clips.json` without `stanceActs` (what a monster's clips are after a change of stance) or `at` (where a clip's events are)
+works as before; for bosses that change stance run `animation_clips` and `voice_lines` again.
 The bundles and mystery boxes need the shop catalogue the client caches in
 `%LOCALAPPDATA%\Path of Exile 2\ShopData`, which is only read; without it the stage skips both files.
 Stages made before the monster projectile fix lack most ranged attacks. In 1.0 the projectile's table Id is only in
@@ -305,7 +295,7 @@ After building the tools above, generate a new stage with all optional inputs. O
 **27643583**, this produced 206 files in 28 steps. Run from the repository root.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 python -B scripts/re/poe2/install_data.py --stage artifacts/full --later-acts --endgame --client-tables --late-bosses
 if ($LASTEXITCODE) { throw 'Stage generation failed' }
 python -B scripts/re/poe2/install_data.py --verify artifacts/full
@@ -700,7 +690,7 @@ routes of `RealWorldPoe2Tests` that can do without the later acts leave them out
 models in the files the stage has. All of them read their tables from the stage and none from `data/poe2`. Keep optional gameplay switches at their defaults.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 $env:LE2_STAGE = (Resolve-Path 'artifacts/poe2-trial').Path
 dotnet test tests/GameServer.Gateway.Tests -c Release --logger 'console;verbosity=detailed'
 ```
@@ -759,7 +749,7 @@ checkpoint and puts her there. Nothing was lost, doubled or blocked.
 
 **Contagion crash on `d48fa20f`.** On that revision the generated buff table lacked the 1.0 list lengths.
 The client closed within four seconds on both attempts when the server sent debuff row 497 with an empty list.
-With the measured lengths from [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02), the server withheld
+With the measured lengths from [CLIENT-02](https://ehco.github.io/ExileX2/#CLIENT-02), the server withheld
 the incomplete message. The same cast killed its targets and the client kept running. The route above used Chaos Bolt.
 Regenerate the buff table when upgrading to v1.0.5.
 
@@ -847,7 +837,7 @@ Entering the hub can itself add flags that allow return visits. Check access aga
 
 ## Before a playable release
 
-1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293, with camp exits in
+1. Repeat the [live Clearfell route](#live-clearfell-route) on [build 27643583](../ClientBuild.md), with camp exits in
    both directions and a reconnect.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The variable message for scripted
    events and links between quest objects goes out on 1.0 too (code `0x2fe`, wire `0x322`: read from build 27491293, not

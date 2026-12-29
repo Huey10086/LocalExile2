@@ -251,4 +251,66 @@ public sealed class FrameSyncPoe2Tests
         Assert.Equal(1, Starts(s.DueTick(0.7)));
         Assert.Null(s.QueuedSkillId);
     }
+
+    // What the client's world covers: each frame end is as long as the length set last (+0x124).
+    static long Covered(IEnumerable<byte[]> sent, ref byte length)
+    {
+        long ms = 0;
+        foreach (var m in sent)
+            if (m.AsSpan().SequenceEqual(End)) ms += length;
+            else if (Enumerable.Range(1, 255).FirstOrDefault(n => m.AsSpan().SequenceEqual(Length((byte)n))) is > 0 and var set) length = (byte)set;
+        return ms;
+    }
+
+    [Fact]
+    public void Two_stalls_with_a_frame_between_them_are_paid_back_whole_and_only_once()
+    {
+        var clock = new Poe2FrameClock(0);
+        byte length = InstanceSessionPoe2.FrameMs;
+        long covered = 0;
+        void Beat(int ms, long owed)
+        {
+            covered += Covered(clock.End(ms / 1000.0), ref length);
+            Assert.Equal(ms - owed, covered);
+            Assert.Equal(covered / 1000.0, clock.WorldEnd, 9);
+        }
+        Beat(33, 0);
+        Beat(633, 345);                     // a stall of 600 ms: 255 at once
+        Beat(666, 123);                     // the ordinary frame pays 255 more of the 378
+        Beat(1466, 668);                    // a second stall, of 800 ms, on top of what is owed
+        Beat(1499, 446);
+        Beat(1532, 224);
+        Beat(1565, 2);
+        for (int i = 1; i <= 30; i++) Beat(1565 + 33 * i, 0);
+        Assert.Equal(InstanceSessionPoe2.FrameMs, clock.Setting);
+    }
+
+    [Fact]
+    public void Two_releases_due_inside_a_stall_run_once_each_in_the_order_of_a_steady_clock()
+    {
+        List<string> Play(bool stalled)
+        {
+            var (s, _) = Caster();
+            var ran = new List<string>();
+            s.OverrideSkill("SparkPlayer", new SkillBehaviourPoe2((session, cast) =>
+            {
+                session.Schedule(cast.Start + 0.25, _ => { ran.Add("second"); return []; });
+                session.Schedule(cast.Start + 0.10, _ => { ran.Add("first"); return []; });
+                return [];
+            }));
+            s.Handle(Press(Spark, 10, 0), 0);
+            s.Handle(LetGo, 0.01);
+            if (!stalled) for (double t = 0.033; t < 1; t += 0.033) { s.DueTick(t); s.Tick(t); }
+            s.DueTick(1);
+            s.Tick(1);
+            int before = ran.Count;
+            s.DueTick(1.033);
+            s.Tick(1.033);
+            Assert.Equal(before, ran.Count);
+            Assert.Null(s.PlayerDueAt(1.04));
+            return ran;
+        }
+        Assert.Equal(["first", "second"], Play(false));
+        Assert.Equal(["first", "second"], Play(true));
+    }
 }

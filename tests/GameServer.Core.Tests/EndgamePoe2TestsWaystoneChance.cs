@@ -19,8 +19,8 @@ public class EndgamePoe2TestsWaystoneChance
     static readonly double Share = Poe2Drops.KindWeights[Poe2Drops.Kind.Waystone]
         / (double)(Poe2Drops.KindWeights[Poe2Drops.Kind.Waystone] + Poe2Drops.KindWeights[Poe2Drops.Kind.Currency]);
 
-    // Ten percent times this quantity: `items` whole items, with no roll for one more.
-    static Poe2DropContext Kill(int items, int chance, int level = 65) => new(level, ItemQuantity: items * 1000 - 100) { WaystoneChance = chance };
+    // Five percent times this quantity: `items` whole items, with no roll for one more.
+    static Poe2DropContext Kill(int items, int chance, int level = 65) => new(level, ItemQuantity: items * 2000 - 100) { WaystoneChance = chance };
 
     static List<(uint Type, uint Stack)> Roll(Poe2DropContext context, Random random) =>
         [.. Poe2Drops.Roll(Tables, context, random).Select(i => (i.TypeHash, (uint)i.StackSize))];
@@ -91,7 +91,7 @@ public class EndgamePoe2TestsWaystoneChance
         {
             int before = Roll(Kill(10, 0), new Random(seed)).Count;
             int huge = Roll(Kill(10, 1_000_000), new Random(seed)).Count;
-            Assert.InRange(huge - before, 9, 10);               // 10 × (1 − share) more
+            Assert.InRange(huge - before, 6, 10);               // 10 × (1 − share) more
             Assert.Equal(huge, Roll(Kill(10, int.MaxValue), new Random(seed)).Count);
             Assert.Equal(Roll(Kill(Poe2Drops.MaxItems, 0), new Random(seed)), Roll(Kill(Poe2Drops.MaxItems, 400), new Random(seed)));
         }
@@ -110,8 +110,8 @@ public class EndgamePoe2TestsWaystoneChance
             Assert.All(map.Skip(campaign.Count), d => Assert.Equal(Waystone.Hash, d.Type));
             waystones += map.Count - campaign.Count;
         }
-        // A rare monster's 2.08 items, four more of the share each.
-        Assert.InRange(waystones, 300 * 2.08 * Share * 4 * 0.75, 300 * 2.08 * Share * 4 * 1.25);
+        // A rare monster's 1.04 items, four more of the share each.
+        Assert.InRange(waystones, 300 * 1.04 * Share * 4 * 0.75, 300 * 1.04 * Share * 4 * 1.25);
     }
 
     static List<(uint Type, uint Stack)> Drops(int seed, Poe2Waystones.MapRun? run)

@@ -55,4 +55,31 @@ public class GridPathTests
             Assert.True(Walled(cell.X, cell.Y), $"in the wall at {cell}");
         }
     }
+
+    [Fact]
+    public void A_leg_is_searched_anew_on_the_ground_as_it_is()
+    {
+        // GridPath keeps no route: each leg is asked for with the ground of that moment.
+        (int X, int Y) goal = (60, 40), closed = (-1, -1);
+        bool Open(int x, int y) => Walled(x, y) && !(Math.Abs(x - closed.X) <= 1 && Math.Abs(y - closed.Y) <= 1);
+        var at = GridPath.Next(Open, (40, 40), goal, stop: 1);
+        var old = GridPath.Next(Open, at, goal, stop: 1);
+        Assert.True(Clear(Open, at, old));
+        closed = ((at.X + old.X) / 2, (at.Y + old.Y) / 2);             // in the middle of the leg it would take
+        Assert.False(Clear(Open, at, old));
+        for (int i = 0; i < 60 && Math.Max(Math.Abs(at.X - goal.X), Math.Abs(at.Y - goal.Y)) > 1; i++)
+        {
+            var next = GridPath.Next(Open, at, goal, stop: 1);
+            Assert.True(Clear(Open, at, next), $"{at} to {next} through what is closed now");
+            Assert.NotEqual(at, next);
+            at = next;
+        }
+        Assert.InRange(Math.Max(Math.Abs(at.X - goal.X), Math.Abs(at.Y - goal.Y)), 0, 1);
+    }
+
+    static bool Clear(Func<int, int, bool> open, (int X, int Y) a, (int X, int Y) b)
+    {
+        int n = Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+        return Enumerable.Range(0, n + 1).All(i => open((int)Math.Round(a.X + (b.X - a.X) * (double)i / Math.Max(1, n)), (int)Math.Round(a.Y + (b.Y - a.Y) * (double)i / Math.Max(1, n))));
+    }
 }

@@ -1,6 +1,6 @@
-# LocalExile2 contributor instructions
+# ExileX2 contributor instructions
 
-Work from the repository root on the PoE2 1.0 server. Read [current status](Agents/Status.md), the [roadmap](Agents/Roadmap.md), [test instructions](Agents/GettingStarted.md) and [technical notes](Agents/docs/README.md).
+Work from the repository root on the PoE2 1.0.1 server. The client is frozen at [Steam build 27643583](Agents/ClientBuild.md): build, test and report against that build only, until a maintainer announces a move there. Read [current status](Agents/Status.md), the [roadmap](Agents/Roadmap.md), [test instructions](Agents/GettingStarted.md) and [technical notes](Agents/docs/README.md).
 
 ## Pick one task
 

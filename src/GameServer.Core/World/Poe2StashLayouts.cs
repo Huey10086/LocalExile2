@@ -152,6 +152,8 @@ public sealed class Poe2StashLayouts
     /// <summary>Whether the tab type gives item types slots of their own.</summary>
     public bool IsSlotted(byte type) => _slots.ContainsKey(type);
 
+    internal bool HasAffinity(byte type) => _holds.TryGetValue(type, out var ids) && ids.Count != 0;
+
     /// <summary>The slot of an item type (its metadata Id) in a slotted tab type, or null.</summary>
     public Slot? SlotOf(byte type, string itemId) => _slotByItem.GetValueOrDefault(type)?.GetValueOrDefault(itemId);
 

@@ -8,6 +8,27 @@ namespace GameServer.Core.Tests;
 /// (PORTING-POE2.md, "Monster positions").</summary>
 public class MonsterWalkTests
 {
+    // Recorded on the official server (2026-12-27): a monster that flinches as it walks goes on along its way when the flinch ends.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_paused_walk_goes_on_along_the_same_way(bool clientPath)
+    {
+        var walk = new MonsterWalk(100, 100, 10);
+        if (clientPath) walk.ClientPath = (_, from, aim) => [from, aim];
+        Assert.NotNull(walk.Go((120, 100), 0));
+        walk.Pause(0.5, 1.03);
+
+        Assert.True(walk.Paused(0.6));
+        Assert.Equal((105, 100), walk.Cell(0.75));
+        Assert.Equal((105, 100), walk.KnownCell(1.0));
+        Assert.Null(walk.Tick(0.9));
+        Assert.False(walk.Paused(1.03));
+        Assert.Equal((110, 100), walk.Cell(1.53));
+        Assert.Equal(2.53, walk.Arrive, 6);
+        Assert.NotNull(walk.Tick(2.6));
+    }
+
     [Fact]
     public void A_walk_keeps_a_fractional_position_and_stops_at_its_end()
     {

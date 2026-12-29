@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>The guards are made with the area and kept back (<see cref="Poe2Monster.StrongboxGuard"/>), so opening only wakes them.</item>
 /// <item>The packs come one after another: from the user, who knows the official game. A first pack <see cref="FirstPackSeconds"/>
 /// after the click (a public page names about two seconds: allthings.how/path-of-exile-2-strongboxes). Ours, the mildest reading:
-/// the next once <see cref="NextPackAt"/> or fewer guards are left, <see cref="GuardsFromPlayer"/> cells or more from the player, and only with the player alive and
+/// the next once <see cref="NextPackAt"/> or fewer guards are left and one of the newest pack is dead (a pack of two would call the next at once), <see cref="GuardsFromPlayer"/> cells or more from the player, and only with the player alive and
 /// within <see cref="StrongboxReach"/> cells of the box. The items come under the same condition, so that none are lost.</item>
 /// <item>Its state is the area instance's: a box is opened once, guards killed stay dead, also after the player's death or on
 /// another visit, and one left half way goes on where it was.</item>
@@ -158,7 +158,7 @@ public sealed partial class InstanceSessionPoe2
                 if (MonsterDead(k)) changed |= run.Killed.Add(GuardNumber(k));
                 else left++;
             if (changed) SaveStrongbox(run);
-            if (_playerLife <= 0 || now < run.At || left > NextPackAt) continue;
+            if (_playerLife <= 0 || now < run.At || left > NextPackAt || run.Next > 0 && run.Next <= run.Packs.Count && run.Packs[run.Next - 1].All(k => !MonsterDead(k) && run.Awake.Contains(k))) continue;
             var player = Walk.Cell(now);
             if (Distance(player, (run.Box.X, run.Box.Y)) > StrongboxReach) continue;
             while (run.Next < run.Packs.Count && run.Packs[run.Next].All(k => run.Killed.Contains(GuardNumber(k)))) run.Next++;

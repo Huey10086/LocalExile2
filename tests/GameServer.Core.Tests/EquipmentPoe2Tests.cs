@@ -637,4 +637,85 @@ public class EquipmentPoe2Tests
         Assert.Equal(bow, Assert.Single(session.Worn[Poe2Equipment.Weapon1Row]));
         Assert.Equal(count - 1, session.MainInventory.Count);
     }
+
+    [Fact]
+    public void Armour_swapped_with_a_crowded_bag_leaves_both_accounted_for()
+    {
+        var wide = Cuirass with { Id = Cuirass.Id + "W", Hash = 0x0a0b0c20, Armour = new(80, 0, 0) };
+        var small = Cuirass with { Height = 2 };                              // two cells by two in the bag
+        IEnumerable<SavedItem> Rings() => from y in Enumerable.Range(0, 5) from x in Enumerable.Range(0, 12) where !(x < 2 && y < 2) select Saved(Main, Ring, (byte)x, (byte)y);
+        InstanceSessionPoe2 Enter(IEnumerable<SavedItem> items)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100, ClassRow: Warrior.Index), itemTypes: Types.Values.Where(t => t.Id != small.Id).Append(small).Append(wide).ToDictionary(t => t.Id),
+                items: items, gemTable: Blocking);
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+        string Stats(InstanceSessionPoe2 s) => string.Join(' ', s.Sheet.Stats.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
+        int Count(InstanceSessionPoe2 s, Poe2Items.ItemType type) => s.SavedItems.Count(i => i.TypeHash == type.Hash);
+        // The worn piece is a row higher than the hole the new one leaves.
+        var session = Enter([.. Rings(), Saved(Main, Cuirass), new SavedItem(BodyArmour, 0, 0, wide.Hash, 1)]);
+        string old = Stats(session);
+        session.Handle(PickUp(Main, IdOf(session, Cuirass)), 0);
+        session.Handle(Place(BodyArmour), 0);
+        Assert.Equal((1, 1, 56), (Count(session, Cuirass), Count(session, wide), Count(session, Ring)));
+        Assert.Equal(wide.Hash, session.Held!.Item.TypeHash);
+        Assert.NotEqual(old, Stats(session));
+        session.Handle(Place(Main), 0);
+        Assert.Equal(wide.Hash, session.Held!.Item.TypeHash);                 // no place for it
+        var again = Enter(session.SavedItems);
+        Assert.Equal((1, 1, 56), (Count(again, Cuirass), Count(again, wide), Count(again, Ring)));
+        Assert.Equal(Stats(session), Stats(again));
+        Assert.Equal(session.SavedItems.Where(i => i.TypeHash == Ring.Hash), again.SavedItems.Where(i => i.TypeHash == Ring.Hash));
+    }
+
+    [Fact]
+    public void A_swap_to_a_weaker_piece_cuts_the_energy_shield_and_keeps_what_was_missing()
+    {
+        // 20 at no quality, 24 at twenty. What the hits took stays missing under the new maximum.
+        foreach (var (loss, after) in new[] { (2, 18), (14, 6) })
+        {
+            var session = InWorld([Saved(Helm, Circlet) with { Craft = new SavedCraft(Quality: 20) }, Saved(Main, Circlet, 4)]);
+            uint strong = session.Worn[Poe2Equipment.HelmRow].Single().Id, weak = IdOf(session, Circlet);
+            Assert.Equal((24, 24), (session.PlayerEnergyShield, session.Sheet.MaximumEnergyShield));
+            WornStats.Call(session, "DamagePlayer", new Poe2Monsters.Attack(loss, loss, 2000, 7, 21391, 26777), 0.1, -1, false);
+            Assert.Equal(24 - loss, session.PlayerEnergyShield);
+            session.Handle(PickUp(Helm, strong), 0.2);
+            Assert.Equal((0, 0), (session.PlayerEnergyShield, session.Sheet.MaximumEnergyShield));
+            session.Handle(Place(Main, 8), 0.25);
+            session.Handle(PickUp(Main, weak), 0.3);
+            session.Handle(Place(Helm), 0.35);
+            Assert.Equal((after, 20), (session.PlayerEnergyShield, session.Sheet.MaximumEnergyShield));
+        }
+    }
+
+    [Fact]
+    public void Cursor_and_gamepad_refuse_a_quiver_beside_a_mace_in_the_inactive_set_alike()
+    {
+        const uint weapon = 15, offhand = 16;
+        string State(InstanceSessionPoe2 s) => string.Join('|', s.SavedItems.Select(i => $"{i.InventoryId} {i.X} {i.Y} {i.TypeHash}").Order()) + " # " + string.Join(',', s.Sheet.Stats.Order());
+        foreach (bool bow in new[] { false, true })
+        {
+            var results = new List<string>();
+            foreach (bool pad in new[] { false, true })
+            {
+                var writes = new List<IReadOnlyList<SavedItem>>();
+                var session = InWorld([Saved(weapon, bow ? Bow : WoodenClub), Saved(Main, Quiver)], writes);
+                uint quiver = IdOf(session, Quiver);
+                string before = State(session);
+                if (pad) session.Handle(QuickEquip(Main, quiver, offhand), 1);
+                else
+                {
+                    session.Handle(PickUp(Main, quiver), 1);
+                    session.Handle(Place(offhand), 1.1);
+                    if (!bow) session.Handle(Place(Main), 1.2);                  // still on the cursor: back where it was
+                }
+                Assert.Equal(bow, session.SavedItems.Any(i => i.InventoryId == offhand && i.TypeHash == Quiver.Hash));
+                if (!bow) Assert.Equal(before, State(session));
+                session.Handle([0, 0xfe, 0, 1], 2);
+                results.Add(State(session));
+            }
+            Assert.Equal(results[0], results[1]);
+        }
+    }
 }

@@ -141,10 +141,10 @@ public class Act1BossDataPoe2Tests : SharedState
     {
         const string tail = Act1BossScripts.DevourerTail;
         var table = Table(tail, TailSkills);
-        var move = Act1BossScripts.DevourerTailScript.Phases[0].Moves.First(m => m.Effect == effect);
+        var move = Act1BossScripts.DevourerTailByGuides.Phases[0].Moves.First(m => m.Effect == effect);
         Assert.InRange(cells, move.MinCells, move.MaxCells);
         var session = Fight(table, tail, 200 + cells, clips: TailClips,
-            script: Act1BossScripts.DevourerTailScript with { Phases = [new BossPhasePoe2("tail") { Moves = [move with { CooldownSeconds = 1000 }] }] });
+            script: Act1BossScripts.DevourerTailByGuides with { Phases = [new BossPhasePoe2("tail") { Moves = [move with { CooldownSeconds = 1000 }] }] });
         int before = session.PlayerLife;
 
         // (From where he uses it is not asked here: a boss that never walks begins one only within his hand's reach.)
@@ -189,9 +189,9 @@ public class Act1BossDataPoe2Tests : SharedState
         // 22 cells ahead is short of the rectangle, which starts 30 cells ahead (the player's size reaches 3 of them): it does not start there,
         // and with that rule off it starts and misses.
         const string tail = Act1BossScripts.DevourerTail;
-        var move = Act1BossScripts.DevourerTailScript.Phases[0].Moves.First(m => m.Effect == "MudBurrowerTailSlamFarGA");
+        var move = Act1BossScripts.DevourerTailByGuides.Phases[0].Moves.First(m => m.Effect == "MudBurrowerTailSlamFarGA");
         Assert.Equal((30, 99), (move.MinCells, move.MaxCells));
-        var alone = Act1BossScripts.DevourerTailScript with { Phases = [new BossPhasePoe2("tail") { Moves = [move with { CooldownSeconds = 1000, MinCells = 0 }] }] };
+        var alone = Act1BossScripts.DevourerTailByGuides with { Phases = [new BossPhasePoe2("tail") { Moves = [move with { CooldownSeconds = 1000, MinCells = 0 }] }] };
         Assert.DoesNotContain(Run(Fight(Table(tail, TailSkills), tail, 222, clips: TailClips, script: alone), 0, 4),
             x => BinaryPrimitives.ReadUInt16BigEndian(x.M) == InstanceSkillsPoe2.ActionStartedId);
         Poe2GeometryAttack.StartDistance = false;

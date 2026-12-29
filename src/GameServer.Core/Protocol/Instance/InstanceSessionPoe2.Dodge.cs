@@ -23,8 +23,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// roll goes one of 16 ways.</item>
 /// <item>Re-aims (0x1a8 while Space is held) change nothing: the action's vtable +0x128 is the no-op 0x14010c9b0.</item>
 /// <item>A direction move never cancels it (0x141e5e388) and a Move is refused while it plays (0x141e4d5e7).</item>
+/// <item>With <see cref="RollFollowsKeysStat"/> in its record the keys turn it; the server sends that with WASD and a gamepad.</item>
 /// </list>
-/// The walk estimate follows the roll, which no key changes, without adding walking speed.
+/// The walk estimate follows the roll, which no key changes without that stat, without adding walking speed.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -53,6 +54,10 @@ public sealed partial class InstanceSessionPoe2
     public static uint UsesAnimationLengthStat => Poe2Build.Stat(0x2ceeu);
     public static uint VirtualUsesAnimationLengthStat => Poe2Build.Stat(0x6aa2u);
 
+    /// <summary>dynamic_target_updating_prioritises_movement_vector, an ImplicitStat of DodgeRollPlayer's stat set: with it in the
+    /// roll's record the client turns the roll to the movement keys held (0x141988a20 on 0.5.5h), without it none turns.</summary>
+    public static uint RollFollowsKeysStat => Poe2Build.Stat(0x4676u);
+
     /// <summary>How long a roll's 0x1c8 may wait in the Actor's queued slot (+0x248) behind the action in progress before
     /// the client drops it: the roll's action_allowed_queue_time_override_ms = 100 (DodgeRollPlayer ConstantStats; read
     /// at 0x141e4efc5).</summary>
@@ -69,8 +74,9 @@ public sealed partial class InstanceSessionPoe2
     /// has seen the client take the roll's new record right before its 0x1c8 (2026-12-26, Lioneye's Glare).</summary>
     public bool RollStats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROLL_STATS") != "0";
 
-    // A roll's stats: dodge_roll_base_travel_distance, dodge_roll_travel_distance and virtual_dodge_roll_speed_+%.
-    private readonly record struct RollSums(int Base, int Distance, int Speed);
+    // A roll's stats: dodge_roll_base_travel_distance, dodge_roll_travel_distance and virtual_dodge_roll_speed_+%, and whether the
+    // keys or the stick steer it.
+    private readonly record struct RollSums(int Base, int Distance, int Speed, bool Steers = false);
 
     // A property: DodgeRollRecordStats above is made from it, before a field here would be.
     private static RollSums PlainRoll => new(DodgeRollBaseTravelDistance, DodgeRollBaseTravelDistance, 0);
@@ -79,16 +85,26 @@ public sealed partial class InstanceSessionPoe2
     private RollSums _rollSent = PlainRoll;
 
     // In ascending order of the keys: the client looks a stat up by halves.
-    private static IReadOnlyList<(uint Key, int Value)> RollRecordStats(RollSums sums) =>
+    private static IReadOnlyList<(uint Key, int Value)> RollRecordStats(RollSums sums) => [.. ((IEnumerable<(uint Key, int Value)>)
     [
         .. Poe2Build.Is100 ? [(UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
-        (DodgeRollBaseTravelDistanceStat, sums.Base), (DodgeRollTravelDistanceStat, sums.Distance),
+        (DodgeRollBaseTravelDistanceStat, sums.Base), .. sums.Steers ? [(RollFollowsKeysStat, 1)] : Array.Empty<(uint, int)>(),
+        (DodgeRollTravelDistanceStat, sums.Distance),
         .. Poe2Build.Is100 ? [(VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
         .. sums.Speed != 0 ? [(DodgeRollSpeedStat, sums.Speed)] : Array.Empty<(uint, int)>(),
-    ];
+        .. Poe2Build.Is100 ? [(RollPushinessStat, 5)] : Array.Empty<(uint, int)>(),
+    ]).OrderBy(s => s.Key)];
+
+    /// <summary>dodge_roll_additional_pathfinder_pushiness_modifier, which the client's roll reads: 5 in every roll the official server sent.</summary>
+    public static uint RollPushinessStat => Poe2Build.Stat(0x5010u);
+
+    /// <summary>The stun threshold's increase while she rolls (recorded on the official server: from the start of each of 43 rolls to its end or to the sprint).</summary>
+    public const int RollStunThreshold = 100;
 
     // The client's sums (1.0: 0x142822e80 and 0x142643060) for a roll beginning now, before it counts as one itself.
-    private RollSums RollSumsAt(double now)
+    private RollSums RollSumsAt(double now) => TravelSumsAt(now) with { Steers = MovesByDirection && Poe2Build.Is100 };
+
+    private RollSums TravelSumsAt(double now)
     {
         if (!RollStats || !Poe2Build.Is100 || !World.Poe2PassiveStats.Enabled) return PlainRoll;
         var bag = PassiveStatBag();
@@ -311,6 +327,13 @@ public sealed partial class InstanceSessionPoe2
     // moves the end by a cell at most.
     private const int RollFrames = 30;
 
+    /// <summary>Whether a roll goes by the monsters' object_size alone, the player having no size: past a body nearer than a walk may come.
+    /// Measured on 285 rolls of the real client (2026-12-27; PORTING-POE2.md, "Bodies in the player's way"), not read in its code. On by
+    /// default; env Game_POE2_ROLL_BODIES=0 turns it off: the larger of a body's two sizes and the player's 4, as for a walk.</summary>
+    public bool RollBodiesByObjectSize { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROLL_BODIES") != "0";
+
+    private int RollerSize => RollBodiesByObjectSize ? Poe2ClientReach.Player.ObjectSize : Poe2ClientReach.Player.Size;
+
     // The roll's track from a place at a time on, by the clip's root motion.
     private DodgeRollMove Tracked(DodgeRollMove roll, (double X, double Y) at, double from)
     {
@@ -318,21 +341,21 @@ public sealed partial class InstanceSessionPoe2
         if (roll.Stands) return roll with { Track = [at, at] };
         // The monsters stay where they are at the track's start: where they go during the roll is not known yet (RollRoundWhatMoved).
         // "Dodge Roll passes through Enemies": none of them is in its way, what stands is (inferred: an object is no enemy).
-        var bodies = _walkArea is null ? [] : BodiesNear(CellOf(at), from, living: !RollsThroughEnemies);
-        return roll with { Bodies = bodies, Track = CarriedTrack(at, roll.Way, roll.Gone, from, roll.End, moving: from > roll.Began, bodies) };
+        var bodies = _walkArea is null ? [] : BodiesNear(CellOf(at), from, living: !RollsThroughEnemies, own: RollBodiesByObjectSize);
+        return roll with { Bodies = bodies, Track = CarriedTrack(at, roll.Way, roll.Gone, from, roll.End, moving: from > roll.Began, bodies, RollerSize) };
     }
 
     // How the client carries a body by its PathfindActionComponent (a roll's, and the one an attack's clip starts: GlideByClip), frame by
     // frame (0x141ed5850 at its start, 0x141ed61c0 → 0x141ed62b0 each frame): towards the target, `gone` cells by a time, and while more
     // than a cell is left, on to a new target, always the rest of the way along the direction of the start and round the bodies.
     private (double X, double Y)[] CarriedTrack((double X, double Y) at, (double X, double Y) way, Func<double, double> goneBy, double from, double end,
-        bool moving, List<Poe2Pathfinder.Body> bodies)
+        bool moving, List<Poe2Pathfinder.Body> bodies, int size = PlayerSize)
     {
         double whole = goneBy(end), gone = goneBy(from);
         int frames = Math.Max(1, (int)Math.Round((end - from) * RollFrames));
         var track = new (double X, double Y)[frames + 1];
         track[0] = at;
-        var target = way == (0, 0) ? null : RollTarget(CellOf(at), way, whole - gone, moving, bodies);
+        var target = way == (0, 0) ? null : RollTarget(CellOf(at), way, whole - gone, moving, bodies, size);
         for (int i = 1; i <= frames; i++)
         {
             double now = goneBy(from + (end - from) * i / frames), step = now - gone, left = whole - gone;
@@ -346,7 +369,7 @@ public sealed partial class InstanceSessionPoe2
                 var next = far <= step ? (x, y) : (at.X + dx * step / far, at.Y + dy * step / far);
                 // A carried player has no size of his own: only a body's own disc stops him (0x1420f4710).
                 if (!StepsInto(bodies, CellOf(at), CellOf(next))) at = next;
-                if (whole - gone > 1) target = RollTarget(CellOf(at), way, whole - gone, moving: true, bodies) ?? target;
+                if (whole - gone > 1) target = RollTarget(CellOf(at), way, whole - gone, moving: true, bodies, size) ?? target;
             }
             track[i] = at;
         }
@@ -378,10 +401,10 @@ public sealed partial class InstanceSessionPoe2
     // goal moves on with it each frame. Null: it does not move (its start, with no path) or keeps its target (the first two
     // cells of the new line are not open, 0x141edfbf0).
     private (int X, int Y)? RollTarget((int X, int Y) from, (double X, double Y) way, double left, bool moving,
-        List<Poe2Pathfinder.Body> bodies)
+        List<Poe2Pathfinder.Body> bodies, int size)
     {
         double ahead = Math.Max(left, DodgeRollMinimumDistance);
-        var node = RollNode(from, (from.X + RoundUp(way.X * ahead), from.Y + RoundUp(way.Y * ahead)), bodies);
+        var node = RollNode(from, (from.X + RoundUp(way.X * ahead), from.Y + RoundUp(way.Y * ahead)), bodies, size);
         if (node == from && !moving) return null;
         double dx = node.X - from.X, dy = node.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         // Without a path while moving the client's angle is atan2(0, 0): east.
@@ -395,11 +418,11 @@ public sealed partial class InstanceSessionPoe2
     // stores the path's end first and the player's cell last (0x1421bdcb9, 0x1421bdfbb) and takes the entry before the
     // last (0x141ed71cf). Without the
     // area's walk values: the cell itself.
-    private (int X, int Y) RollNode((int X, int Y) from, (int X, int Y) goal, List<Poe2Pathfinder.Body> bodies)
+    private (int X, int Y) RollNode((int X, int Y) from, (int X, int Y) goal, List<Poe2Pathfinder.Body> bodies, int size)
     {
         if (_walkArea is null || TraceRoll(from, goal, out _) == goal
-            && LineCells(from, goal).All(c => !bodies.Any(b => Poe2Bodies.Blocks(c, Poe2ClientReach.Player.Size, b)))) return goal;
-        var path = PlayerPath(from, goal, bodies);
+            && LineCells(from, goal).All(c => !bodies.Any(b => Poe2Bodies.Blocks(c, size, b)))) return goal;
+        var path = PlayerPath(from, goal, bodies, size);
         return path.Count > 1 ? path[1] : from;
     }
 
@@ -454,7 +477,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_roll is not { Motion: null, Stands: false } r || now >= r.End || now - r.Start < RollLooksEvery || _walkArea is null || RollsThroughEnemies) return;
         var at = RollPlace(r, now);
-        if (BodiesNear(CellOf(at), now).ToHashSet().SetEquals(r.Bodies)) return;
+        if (BodiesNear(CellOf(at), now, own: RollBodiesByObjectSize).ToHashSet().SetEquals(r.Bodies)) return;
         RollTravelled(r, now);
         _roll = Tracked(r, at, now);
     }
@@ -590,6 +613,19 @@ public sealed partial class InstanceSessionPoe2
 
     // A key pressed, changed or let go in a roll changes nothing of it: the client's roll keeps the angle of its start (+0x48), its
     // re-aim is a no-op (0x14010c9b0) and a direction never cancels it (0x141e5e388). The walk takes the keys as they are when it ends.
+    // Not so when its record has RollFollowsKeysStat (WASD, a gamepad): the rest of its way goes along the keys held, whatever way it began;
+    // with every key let go it keeps the last way.
+    private void SteerRoll(int dx, int dy, double now)
+    {
+        if (!_rollSent.Steers || (dx, dy) == (0, 0) || _roll is not { Motion: null, Stands: false } r || now < r.Start || now >= r.End) return;
+        double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
+        (double X, double Y) way = (dx / length, dy / length);
+        if (Math.Abs(way.X - r.Way.X) < 0.01 && Math.Abs(way.Y - r.Way.Y) < 0.01) return;
+        RollTravelled(r, now);
+        _actionFacing = ((int)Math.Round(way.X * 100), (int)Math.Round(way.Y * 100));
+        _roll = Tracked(r with { Way = way }, RollPlace(r, now), now);
+    }
+
     // The sprint begins at the roll's sprint_start (InstanceSessionPoe2.Sprint.cs): the roll goes on to its end in the
     // sprint's clip (SprintRollProgress), and the walk at the sprint's speed follows it.
     private void RollIntoSprint(double now)

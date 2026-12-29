@@ -49,17 +49,18 @@ public sealed partial class InstanceSessionPoe2
         if (string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase))
         {
             int k = Poe2QuestObjects.NextRune(HadQuestItem);
-            if (o.TransitionState == 2 || k < 0 || i == _guardedObelisk) yield break;
+            if (o.TransitionState == 2 || k < 0 || i == _guardedObelisk || ObeliskFightsAt(i) || ObeliskWaits(i)) yield break;
             if (RustKingOf(i) is var king and >= 0)
             {
                 (_guardedObelisk, _guardingKing) = (i, king);
                 _objects[i] = Poe2QuestObjects.ObeliskGuarded(o);
-                foreach (var m in ObjectAgain(i)) yield return m;
-                foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+                // In place: created again it would not play "activate" and not glow (on_state_activate_1 only comes with a change); it glows until he is dead.
+                foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+                foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k], Poe2QuestTriggers.RunesSeen])) yield return m;
                 foreach (var m in WakeDormant(king, (_monsters[king].Object.GridX, _monsters[king].Object.GridY), now)) yield return m;
                 yield break;
             }
-            foreach (var m in OpenObelisk(i, k)) yield return m;
+            foreach (var m in StartObeliskFight(i, k, now) ?? OpenObelisk(i, k)) yield return m;
             yield break;
         }
         if (Poe2QuestObjects.Summons.GetValueOrDefault(o.TypePath) is { } summon)
@@ -83,6 +84,11 @@ public sealed partial class InstanceSessionPoe2
         if (string.Equals(o.TypePath, Poe2QuestObjects.BallistaLever, StringComparison.OrdinalIgnoreCase))
         {
             foreach (var m in PullBallistaLever(i, now)) yield return m;
+            yield break;
+        }
+        if (Poe2SwitchDoors.Of(o.TypePath) is { } pair)
+        {
+            foreach (var m in UseSwitch(i, pair)) yield return m;
             yield break;
         }
         if (Poe2ScriptedWays.Openables.GetValueOrDefault(o.TypePath) is { } state)
@@ -261,9 +267,10 @@ public sealed partial class InstanceSessionPoe2
     {
         var o = _objects[i];
         _objects[i] = Poe2QuestObjects.ObeliskUsed(o, k);
-        foreach (var m in ObjectAgain(i)) yield return m;
+        foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;      // (it opens, on_transition; created again it stood there opened)
         foreach (var m in DropQuestItemAt(o.GridX, o.GridY, Poe2QuestObjects.Runes[k])) yield return m;
         foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+        foreach (var m in ClearQuestFlags(_obeliskFights.Count > 0 ? [Poe2QuestTriggers.RustKingActive] : [Poe2QuestTriggers.RustKingActive, Poe2QuestTriggers.ObeliskFightActive])) yield return m;
     }
 
     // The Rust King the i-th obelisk calls (the nearest one kept back), or -1: only the area's last closed one does, and
@@ -529,6 +536,12 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> OpenScreen(NpcTalk talk, int npc)
     {
         if (Poe2Screens.Parse(talk.Script, ServerObjectId(npc)) is not { } screen) yield break;
+        if (OpenScreens && ExplainOfflineShopFailures && screen.Kind == Poe2Screens.Kinds["HideoutSelectionWindow"])
+        {
+            yield return PanelNotice("Offline hideout selection and travel are unavailable. Saved ownership is unchanged.",
+                "离线版暂不支持选择和进入藏身处，已有购买记录保留。");
+            yield break;
+        }
         if (screen is { Kind: InstanceWaypointsPoe2.WorldPanelUi, B: InstanceWaypointsPoe2.ShipMode }) _shipPanelAt = Walk.Cell(observationTime);
         bool bench = Benches && screen.Kind is InstanceBenchesPoe2.GemReshapingUi or InstanceBenchesPoe2.InstillingUi
             or InstanceBenchesPoe2.AnvilUi;

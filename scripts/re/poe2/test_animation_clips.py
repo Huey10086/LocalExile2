@@ -88,6 +88,21 @@ class ActStances(unittest.TestCase):
         self.assertEqual(keys_of(LARVA_ACT, "stance2")["Idle"]["pool"], [{"clip": "static_idle_01"}])
         self.assertEqual(keys_of(LARVA_ACT, "stance3")["Idle"]["pool"], [{"clip": "other_idle"}])
 
+    def test_what_each_other_stance_plays_otherwise(self):
+        def acts(stance):
+            with patch.object(clips, "fetch"), patch.object(clips, "read_text", return_value=LARVA_ACT):
+                return clips.stance_acts(["larva.act"], stance, clips.act_all(["larva.act"], stance))
+        plain = acts(None)
+        self.assertEqual(sorted(plain), ["stance2", "stance3"])
+        self.assertEqual(plain["stance3"], {"Idle": {"pool": [{"clip": "other_idle"}]}})
+        self.assertEqual(sorted(plain["stance2"]), ["Idle", "Run", "SpellAreaOfEffect", "SpellProjectile"])     # replaced and added
+        # Out of the stance it is created in: the top level again, without what that stance adds.
+        larva = acts("stance2")
+        self.assertEqual(sorted(larva), ["stance1", "stance3"])
+        self.assertEqual(larva["stance1"]["Idle"], {"pool": [{"clip": "mobile_idle_01"}]})
+        self.assertIsNone(larva["stance1"]["SpellProjectile"])
+        self.assertIn("mobile_idle_01", clips.clips_of(larva["stance1"]))
+
 
 FROG_ACT = '''animated_object "Metadata/Monsters/Frog/Frog.ao"
 {
@@ -250,8 +265,10 @@ class ActStatementsAndViews(unittest.TestCase):
 	metadata = "tail/rig.amd"
 	animations = '[ { "name": "attack_01", "events": [
 		{ "type": "StandardEventType", "time": 0.9, "name": "contact" },
-		{ "type": "StandardEventType", "time": 0.4967530369758606, "name": "contact", "position": [ 0.0, -323.27099609375, 0.0 ] },
-		{ "type": "StandardEventType", "time": 0.515625, "name": "bug_trigger", "position": [ 0.0, -434.5, 0.0 ] } ] },
+		{ "type": "StandardEventType", "time": 0.4967530369758606, "name": "contact", "position": [ 0.0, -323.27099609375, -30.0 ] },
+		{ "type": "StandardEventType", "time": 0.515625, "name": "bug_trigger", "position": [ 0.0, -434.5, 0.0 ] },
+		{ "type": "StandardEventType", "time": 0.8, "name": "bug_trigger", "position": [ 1.0, 2.0, 0.0 ], "contact_ref": [ 3.0, -4.5, 0.0 ] },
+		{ "type": "StandardEventType", "time": 0.7, "name": "bug_trigger" }, { "type": "StandardEventType", "time": 0.7, "name": "bang" } ] },
 		{ "name": "attack_02", "events": [ { "type": "StandardEventType", "time": 0.5, "name": "contact" } ] } ]'
 }
 """
@@ -265,6 +282,12 @@ class ActStatementsAndViews(unittest.TestCase):
         self.assertEqual(rig["attack_01"]["events"]["contact"], [497, 900])
         self.assertEqual(rig["attack_01"]["contactAt"], [[0.0, -323.27099609375], None])
         self.assertNotIn("contactAt", rig["attack_02"])
+        self.assertEqual(rig["attack_01"]["contactUp"], [30.0, None])
+        self.assertNotIn("contactUp", rig["attack_02"])
+        # A named event's place, with its second point; null for the time that has none.
+        self.assertEqual(rig["attack_01"]["events"]["bug_trigger"], [516, 700, 800])
+        self.assertEqual(rig["attack_01"]["at"], {"bug_trigger": [[0.0, -434.5], None, [1.0, 2.0, 3.0, -4.5]]})
+        self.assertNotIn("at", rig["attack_02"])
 
     def test_a_turn_to_the_target_without_an_end_of_its_own_ends_at_the_next_end_event_or_with_the_clip(self):
         ao = """AnimationController

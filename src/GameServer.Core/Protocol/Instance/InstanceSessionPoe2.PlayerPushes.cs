@@ -3,7 +3,7 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// A monster's hit knocks the player back (Game_POE2_PLAYER_KNOCKBACK=1; off until the real client has been seen with it). Which skills do and how far
+/// A monster's hit knocks the player back (Game_POE2_PLAYER_KNOCKBACK, on unless "0"). Which skills do and how far
 /// is the client's data (Poe2Knockback.MonsterSkills); the way is the client's own push (0x14222f400) from the action hit's flag 0x800, its
 /// distance percent and its angle, with the player's base_pushiness 30 (Character.ot): about 4 cells at 0 percent, in 0.1 s. The client pushes by itself; the server
 /// follows on the same way. Inferred: that the client does it to its own player as to every other target, that only a hit that was not blocked pushes, that
@@ -13,7 +13,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Whether monsters' hits push the player.</summary>
-    public static bool PlayerKnockback { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_KNOCKBACK") == "1";
+    public static bool PlayerKnockback { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_KNOCKBACK") != "0";
 
     // The push of the hit just dealt, for its action hit (CarryPlayerStun): the distance percent and when it strikes.
     private (int Monster, short Percent, double At)? _playerHitPush;
@@ -37,6 +37,32 @@ public sealed partial class InstanceSessionPoe2
         if (push.At <= now) PushPlayer(push.Monster, angle, push.Percent, now);
         else ScheduleAction(push.At, t => { if (MayBePushed(t)) PushPlayer(push.Monster, angle, push.Percent, t); });
         return InstanceSkillsPoe2.WithKnockback(hit, push.Percent);
+    }
+
+    // A boss's skill that knocks back and deals no damage (base_deal_no_damage, never blocked or evaded: the Devourer's dive) reaches her: the action hit
+    // that carries the push, and nothing that comes of a hit's damage (ours: the client's data does not say what else such a hit sets off).
+    internal List<byte[]> BossPushesPlayer(int i, string skill, double now)
+    {
+        if (!PlayerKnockback || InScene(now) || CannotBeDamaged || !MonsterAlive(i) || !MayBePushed(now)
+            || !Poe2Knockback.MonsterSkills.TryGetValue(skill, out short percent)) return [];
+        var (at, from) = (Walk.Cell(now), MonsterCell(i, now));
+        _playerHitPush = (i, percent, now);
+        return [WithPush(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, InstanceSkillsPoe2.HitAngle(at.X - from.X, at.Y - from.Y), sequence: null), now)];
+    }
+
+    // One that comes up under her puts her out to a ring round him. Recorded once on the official server, 27 Dec, 1.0.1 (the Devourer's eruption): straight away
+    // from his middle, 4.7 to 12.2 cells in 0.11 s, no jump, her animation 0; his object size is 12, and the time is a knockback's. His skill's data has no
+    // knockback, so what the official server sends for it is not known; here it is the push of a hit, by the percent that brings her there.
+    internal List<byte[]> BossPutsPlayerOut(int i, double now)
+    {
+        if (!PlayerKnockback || InScene(now) || CannotBeDamaged || !MonsterAlive(i) || !MayBePushed(now)) return [];
+        var (at, from) = (Walk.Cell(now), MonsterCell(i, now));
+        double left = MonsterBody(i).ObjectSize - Distance(at, from);
+        if (left <= 0) return [];
+        // (Rounded up: the push ends on whole cells, and she may not stay inside.)
+        short percent = (short)Math.Ceiling(100 * ((left + 0.7) / Poe2Knockback.Cells(0, Poe2Shove.PlayerPushiness) - 1));
+        _playerHitPush = (i, percent, now);
+        return [WithPush(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, InstanceSkillsPoe2.HitAngle(at.X - from.X, at == from ? 1 : at.Y - from.Y), sequence: null), now)];
     }
 
     private void PushPlayer(int monster, byte angle, short percent, double now)
@@ -63,7 +89,7 @@ public sealed partial class InstanceSessionPoe2
         var pushed = new Poe2Shove.Body(PlayersBody, at, size, Poe2Shove.PlayerPushiness);
         var bodies = BodiesNear(at, now, pushed: true, living: false).Select(b => new Poe2Shove.Body(FixedBody, (b.X, b.Y), b.Size, 0)).ToList();
         for (int j = 0; j < _monsters.Count; j++)
-            if (_monsterLife[j] > 0 && !_dormant[j] && !WaitingToEmerge(j)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
+            if (InTheWay(j, now)) bodies.Add(new(j, _monsterStates[j].Walk.StandsOn(now), MonsterBody(j).Size, _monsters[j].Variety?.Pushiness ?? 0, MonsterLands(j)));
         bodies.RemoveAll(b => Distance(b.Cell, at) > far + b.Size);
         ((int X, int Y) End, IReadOnlyList<(int Id, (int X, int Y) Cell)> Shoved) last = (at, []);
         if (Poe2Shove.Aside(pushed, to, bodies) is { } all) return (to, all);

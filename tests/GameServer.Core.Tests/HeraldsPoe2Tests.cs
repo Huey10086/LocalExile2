@@ -436,4 +436,28 @@ public class HeraldsPoe2Tests
         Run(s, 2, 5.9);
         Assert.Equal(0, s.PlayerEnergyShield);
     }
+
+    // Its threshold is 20 % of the dead monster's maximum life (herald_of_ash_overkill_threshold_%).
+    [Fact]
+    public void Herald_of_Ash_ignites_from_the_first_whole_point_of_its_threshold_on()
+    {
+        if (!Ready) return;
+        var plain = Fight("HeraldOfAshPlayer", 1, Still(205, 1), Next, Distant);
+        Strike(plain, 1, 2.5);
+        int blow = plain.LastOverkill + 1, first = (int)Math.Ceiling(blow * 0.20);
+        (int Over, double Burn, double Far) Kill(int over)
+        {
+            var s = Fight("HeraldOfAshPlayer", 1, Still(205, (uint)blow), Next, Distant);
+            s.LeaveMonsterLife(0, blow - over);
+            Strike(s, 1, 2.5);
+            Assert.Equal(0, s.MonsterLife(0));
+            return (s.LastOverkill, s.MonsterSpellDot(1), s.MonsterSpellDot(2));
+        }
+        Assert.Equal((first - 1, 0, 0), Kill(first - 1));
+        var (over, burn, far) = Kill(first);
+        Assert.Equal((first, 0), (over, far));
+        Assert.True(burn > 0);
+        Assert.InRange(Kill(first + 1).Burn, burn, burn * 1.1);
+        Assert.InRange(Kill(2 * first).Burn, burn * 1.8, burn * 2.2);       // the burn is a share of the overkill, not of the blow
+    }
 }

@@ -47,6 +47,9 @@ public sealed record BossMovePoe2(string Name)
     public int CooldownGroup { get; init; }
     /// <summary>The share of his life from which on he uses it; 1: from the start (<see cref="BossAttackStepsPoe2"/>).</summary>
     public double OpensBelow { get; init; } = 1;
+
+    /// <summary>Used once in its phase, however often the skill was used in the one before (the Rust King's army).</summary>
+    public bool OncePerPhase { get; init; }
     /// <summary>He does not use it in the first so many seconds of the fight.</summary>
     public double FirstAfterSeconds { get; init; }
     /// <summary>The range to the target (cells) for the move to be picked; <see cref="MaxCells"/> infinity: any.</summary>
@@ -89,6 +92,8 @@ public sealed record BossMovePoe2(string Name)
     /// monster (its index) to this at its contact time, instead of the woken monster's Emerge (the framework's default).
     /// </summary>
     public Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? OnSummoned { get; init; }
+    /// <summary>What goes out right before the action (a change of stance it plays over).</summary>
+    public Func<BossContextPoe2, double, IEnumerable<byte[]>>? Before { get; init; }
     /// <summary>Custom (or extra) behaviour after the action is sent; its messages go out at once.</summary>
     public Func<BossContextPoe2, BossMoveCastPoe2, IEnumerable<byte[]>>? Use { get; init; }
     /// <summary>The move hits nobody: its skill deals no damage (base_deal_no_damage) and nothing else is known of it.</summary>
@@ -133,6 +138,19 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>A body move's target cell (the 0x1c8's; a Teleport ends on it) as the server's AI picks it, from the boss's
     /// and the player's cells; null: the player's cell.</summary>
     public Func<BossContextPoe2, (int X, int Y), (int X, int Y), (int X, int Y)>? Destination { get; init; }
+
+    /// <summary>A body move that ends at a place of the arena, not at her: that place for a boss who stands at the cell given (asked once, when the
+    /// move begins), or null for a move at her as ever.</summary>
+    public Func<BossContextPoe2, (int X, int Y), (int X, int Y)?>? Goes { get; init; }
+
+    /// <summary>Asked when he picks: false, and the move is no choice now.</summary>
+    public Func<BossContextPoe2, double, bool>? When { get; init; }
+
+    /// <summary>He blocks nobody's way from his clip's <c>stop_collidable</c> to its <c>start_collidable</c>; a burrow, from its dive until he is up.</summary>
+    public bool Submerges { get; init; }
+
+    /// <summary>A trigger whose part strikes her at each of its points, not once in all.</summary>
+    public bool EachPointStrikes { get; init; }
 
     public static BossMovePoe2 Melee(string? effect, int weight = 1, double cooldown = 0, double? damageMore = null) =>
         new(effect ?? "melee") { Effect = effect, Weight = weight, CooldownSeconds = cooldown, Shape = BossShape.Melee, DamageMore = damageMore };
@@ -316,7 +334,8 @@ public sealed record BossIntroPoe2
 /// resets the fight; <see cref="DoorType"/> is BossBase's <c>door_type</c> shared state set at aggro (1: the force field
 /// door, 2: the prisoner door; the door object itself is the level's).
 /// OUR CHOICE, not the game's: the radius (70-80 cells for most of Act 1's bosses), the time (8 s there) and that the boss
-/// heals when the player walks away have no recorded source; a tester does not remember what the real Lachlann does.</summary>
+/// heals when the player walks away have no recorded source; a tester does not remember what the real Lachlann does. The
+/// Bloated Miller has none: the real one follows the player across the bridge without his fight starting again (seen 2026-12-28).</summary>
 public sealed record BossArenaPoe2
 {
     public double RadiusCells { get; init; } = 80;
@@ -343,6 +362,9 @@ public sealed record BossScriptPoe2
     /// <summary>Its .ot's Pathfinding immobile: it never walks to the player.</summary>
     public bool Immobile { get; init; }
 
+    /// <summary>His own rest after an attack (seconds, drawn anew each time) in place of the random part of every boss's pause; null: that.</summary>
+    public Func<Random, double>? Rest { get; init; }
+
     /// <summary>Its .ot's <c>set_cannot_die</c>: a hit that would kill it leaves it 1 life and ends the fight (the kill's
     /// flags, experience and drops), and <see cref="BeatenStates"/> take it out of the arena.</summary>
     public bool CannotDie { get; init; }
@@ -357,6 +379,8 @@ public sealed record BossScriptPoe2
     public BossArenaPoe2? Arena { get; init; }
     /// <summary>Monsters the boss may summon: the Gateway places this many of each variety dormant with the boss.</summary>
     public IReadOnlyList<(string Variety, int Count)> Adds { get; init; } = [];
+    /// <summary>Those of <see cref="Adds"/> that are of the unique rarity, as a boss is.</summary>
+    public IReadOnlyList<string> UniqueAdds { get; init; } = [];
     /// <summary>The variety the fight continues with after this one's death (Count Geonor → Geonor, the Putrid Wolf):
     /// placed dormant at the boss's spawn; <see cref="BossContextPoe2.HandOver"/> (by default at the death) wakes it.</summary>
     public string? NextVariety { get; init; }
@@ -367,6 +391,10 @@ public sealed record BossScriptPoe2
     /// <summary>Its skills with the client's <c>action_do_not_face_target</c> strike along its own heading, which only its walks, its
     /// other actions and its turns (<see cref="BossMovePoe2.TurnsDegrees"/>) change; without this every move faces the player.</summary>
     public bool KeepsHeading { get; init; }
+
+    /// <summary>It chooses its next move wherever the player is and walks to where that starts. Recorded for the Miller and the Rust King; no rule for all: Beira
+    /// has a melee too, and in 58 s never walked for it.</summary>
+    public bool WalksToMoves { get; init; }
 
     /// <summary>The next variety joins this one instead of following it: both must die, in any order (the Heart of the Blight).</summary>
     public bool FightsBesideNext { get; init; }

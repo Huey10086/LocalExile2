@@ -36,9 +36,9 @@ public sealed partial class InstanceSessionPoe2
         if (VoiceLines.Count == 0) return null;
         string variety = _monsters[i].VarietyId;
         string? key = BossSkillData(i, effect ?? "") is { } skill ? KeyOfSkill(i, skill) ?? DefaultMeleeKey : null;
-        if (key is not null && sequence is { } n && AnimationClips.Played(variety, key, n, _monsters[i].Object.Model, 1) is { } played)
+        if (key is not null && sequence is { } n && AnimationClips.Played(Stanced(i, key), key, n, _monsters[i].Object.Model, 1) is { } played)
             return VoiceLines.Of(variety, effect, [played.Clip]);
-        return VoiceLines.Of(variety, effect, key is null ? [] : AnimationClips.ClipNames(variety, key));
+        return VoiceLines.Of(variety, effect, key is null ? [] : AnimationClips.ClipNames(Stanced(i, key), key));
     }
 
     // The client starts the line, unless a stronger one runs: that one goes on.
@@ -86,7 +86,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!b.Rested) return;
         b.Rested = false;
-        b.Rest = _random.NextDouble() * BossPauseRandomSeconds;
+        b.Rest = b.Script.Rest?.Invoke(_random) ?? _random.NextDouble() * BossPauseRandomSeconds;
         b.RestsUntil = over + b.Rest;
     }
 

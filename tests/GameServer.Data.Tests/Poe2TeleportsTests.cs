@@ -122,4 +122,37 @@ public class Poe2TeleportsTests
     [InlineData("AreaTransition", "interaction_duration", null)]                  // another component's
     public void An_object_types_value_comes_from_the_nearest_type_that_has_it(string component, string key, string? value) =>
         Assert.Equal(value, Poe2Teleports.ObjectTypeValue(Text, Lift + "Down", component, key));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_ambiguous_telepad_leaves_out_its_own_teleport_only(bool turned)
+    {
+        var notes = new List<string>();
+        (PlacedTileObject, string)[] lines = [Line(Lift, Top, 10, 20, "teleport1-Arena"), Line(Lift, Bottom, 30, 40, "teleport2-Arena")];
+        Poe2RoomPoint[] pads = [new("telepad1", 1, 1, 0, Top), new("telepad2", 5, 6, 0, Top), new("telepad1", 2, 2, 0, Bottom)];
+        if (turned) { Array.Reverse(lines); Array.Reverse(pads); }
+        var one = Assert.Single(Poe2Teleports.Pair(lines, pads, Text, ClientString, notes));
+        Assert.Equal((2, 5, 6, Top, "Arena", 111), (one.Number, one.ToX, one.ToY, one.ToRoom, one.Label, one.LabelRow));
+        Assert.Equal(["in-area teleport1 at (10, 20) in r/top.arm: 2 telepads, left out"], notes);
+    }
+
+    [Fact]
+    public void A_lift_down_that_starts_disabled_does_not_change_the_way_back()
+    {
+        var both = Poe2Teleports.Pair([Line(Lift + "Down", Top, 232, 122, "teleport5disabled-Arena"), Line(Lift + "Up", Bottom, 621, 108, "teleport6-%areaname%"),
+            Line(Lift + "DownEnd", Bottom, 620, 108)], [new("telepad6", 231, 122, 0, Top), new("telepad5", 620, 108, 0, Bottom)], Text, ClientString);
+        Assert.Equal([(5, true, 620, 108, "Arena", 111, Lift + "DownEnd"), (6, false, 231, 122, Poe2Teleports.AreaName, null, null)],
+            both.Select(t => (t.Number, t.Disabled, t.ToX, t.ToY, t.Label!, t.LabelRow, t.Exit?.Type)));
+    }
+
+    [Theory]
+    [InlineData("A", "B")]
+    [InlineData("B", "A")]
+    public void A_siblings_value_is_not_anothers(params string[] order)
+    {
+        string Type(string parent, string value) => $"version 3\nextends \"{parent}\"\n" + (value == "" ? "" : $"\nAreaTransition\n{{\n\tlabel = \"{value}\"\n}}\n");
+        var types = new Dictionary<string, string> { ["P.ot"] = Type("nothing", "parent"), ["A.ot"] = Type("P", "own"), ["B.ot"] = Type("P", "") };
+        Assert.Equal(["A own", "B parent"], order.Select(t => t + " " + Poe2Teleports.ObjectTypeValue(types.GetValueOrDefault, t, "AreaTransition", "label")).Order());
+    }
 }

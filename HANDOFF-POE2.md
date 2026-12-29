@@ -1,10 +1,10 @@
 # PoE2 handoff
 
-Start with the [current 1.0 guide](Agents/docs/poe2-1.0.md), [status](Agents/Status.md) and [feature roadmap](Agents/Roadmap.md). For a contributor assignment use the [queue guide](Agents/roadmap/START.md).
+The client is frozen at [1.0.1, Steam build 27643583](Agents/ClientBuild.md). Start with the [current guide](Agents/docs/poe2-1.0.md), [status](Agents/Status.md) and [feature roadmap](Agents/Roadmap.md). For a contributor assignment use the [queue guide](Agents/roadmap/START.md).
 
 ## Historical PoE2 switches
 
-The tables and check ideas below describe earlier PoE2 builds. Verify the default in the current source before using any optional feature. For the historical installation record see the [former handoff](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/HANDOFF-POE2.md).
+The tables and check ideas below describe earlier PoE2 builds. Verify the default in the current source before using any optional feature. For the historical installation record see the [former handoff](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/HANDOFF-POE2.md).
 
 ## Switches of waves 80–107
 
@@ -15,6 +15,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_EMERGE` | on | `0` leaves emerge monsters as before (created risen, no aggro step) | 80 |
 | `Game_POE2_EMERGE_CELLS` | 24 | the distance (cells) at which a waiting monster rises | 80 |
 | `Game_POE2_ROOM_MONSTERS` | on | `0` leaves out the monsters the rooms place by plain points | 80 |
+| `Game_POE2_SUPPLY_CAMPS` | on | `0` leaves out the Conquerors league's camps, which only a world with `Game_POE2_MAP_WORLD=57:<seed>` has | – |
 | `Game_POE2_ROOM_SLEEPERS` | the seen ones | without a value the statues that stand in sight; `1` or `all` also places those that wait in a pose or hidden (not seen in the client); `0` none | 80 |
 | `Game_POE2_GROUND_EFFECTS` | off | `1` turns the server-side ground effects on (damage, ailments, buffs) | 81 |
 | `Game_POE2_GROUND_OBJECTS` | off | `1` also sends the `VisibleServerGroundEffect` object to the client | 81 |
@@ -77,6 +78,8 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_ROW_BOAT` | on | `0` turns it off: "Return to Ship" on an island of Act 4 puts the player on the deck of the ship beside it, by its waypoint (S→C `0x1dd`, the stairs' teleport; [poe2-npcs.md](Agents/docs/poe2-npcs.md)) | ACT4 |
 | `Game_POE2_GODDESS_BURN` | on | burns the Water Goddess in place (state burned 1, `0x2f9`) when her cinders are used, and drops the Essence of Water when burn_01's 10 s are over; `0`: she stays as she was and it falls at once | QUEST-07 |
 | `Game_POE2_TOWN_SCENE` | on | enters the Act 2 caravan in the Hooded One's scene (MiniQuestStates row 13 in `0x1e` and `0x134`) from A2PerennialKingSlain until Visited-G3_1, so that the client lowers the side ramp; `0` does not (with `Game_POE2_LATER_ACTS=1`) | WORLD-06 |
+| `Game_POE2_MAP_PER_INSTANCE` | on (1.0.1 only) | each character and instance gets its own world-map seed in `0x1e` (`Poe2MapChecks`), so a new one starts with the map hidden and a rejoin finds it as it was (a town goes by the character alone); the numbers handed out are kept in `data/poe2-map-numbers.json`. `0` sends 0 to everyone again: the client then shows the map explored last in that area | explored map |
+| `Game_POE2_MILLER_ROOM_CLEAR` | on | no pack stands in the Miller's room until he raises his Drowned |
 | `Game_POE2_QUEST_KILLS` | off | `1` (with `Game_POE2_BOSSES` off) sets an Act 1 boss's seen and kill flags and drops its quest item when the player reaches its spot | 102 |
 | `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; with `Game_POE2_LATER_ACTS=1` also the Act 2 caravan's side ramp, which the client blocks itself (held, never sent); `0` sends and holds none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
 | `Game_POE2_MENTOR_CONTROLLER` | on | the fallen Hooded One's HoodedMentorController is placed by him and linked (`0x2fe`, object values); `0` leaves it out | 2026-12-04 |

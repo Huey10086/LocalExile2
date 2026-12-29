@@ -50,19 +50,19 @@ public sealed partial class RealWorldPoe2Tests
         var stats = Poe2Monsters.LoadLevels(Path.Combine(stage, Poe2Monsters.DefaultLevelsPath));
         var clips = Poe2AnimationClips.Load(Path.Combine(stage, Poe2AnimationClips.DefaultPath));
         var hitTypes = Poe2HitTypes.Load(Path.Combine(stage, Poe2HitTypes.DefaultPath));
-        bool previous = MonsterObjectPoe2.AllowNoDataExtras;
+        bool previous = MonsterObjectPoe2.AllowNoDataExtras, recorded = MillerRecordedPoe2.Enabled;
         try
         {
             MonsterObjectPoe2.AllowNoDataExtras = true;
+            MillerRecordedPoe2.Enabled = false;      // as recorded he has no shield charge
             var boss = Assert.Single(Poe2Monsters.InArea([new(miller.Id, null, null, origin.X, origin.Y, point.Angle)],
                 varieties, bank.Level, stats, []));
             var skills = Poe2Bosses.SkillsFor(miller, boss.Level, boss.Attack);
             boss = boss with { Object = boss.Object with { Skills = skills } };
-            // The two shield charges hit by the line's time while he stands (no run of theirs is sent, Game_POE2_SHIELD_CHARGE);
-            // the table charge runs at the speed measured in the client (Poe2TableCharge) and hits when he reaches the player: a little before
-            // his body stops there, 1560 ms after the start.
-            foreach (var (effect, distance, delay) in new[] {
-                ("SwollenMillerChargeNear", 18, 800), ("SwollenMillerChargeFar", 40, 800), ("TCSwollenMillerChargeEnraged", 32, 1560) })
+            // All three run as the client was measured to run them (Poe2TableCharge) and hit when he reaches the player: a little before
+            // his body stops there, 1064, 2384 and 1560 ms after the start.
+            foreach (var (effect, distance, stops) in new[] {
+                ("SwollenMillerChargeNear", 18, 1064), ("SwollenMillerChargeFar", 40, 2384), ("TCSwollenMillerChargeEnraged", 32, 1560) })
             {
                 var move = Assert.Single(Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves), m => m.Effect == effect);
                 var row = Assert.Single(miller.Skills, s => s.Id == effect).Effect;
@@ -79,13 +79,13 @@ public sealed partial class RealWorldPoe2Tests
                                    orderby Distance(last, cell) descending
                                    select cell).ToList();
                     Assert.NotEmpty(options);
-                    Sample(boss, move, row, options[0], blocked, delay);
+                    Sample(boss, move, row, options[0], blocked, stops);
                 }
             }
         }
-        finally { MonsterObjectPoe2.AllowNoDataExtras = previous; }
+        finally { (MonsterObjectPoe2.AllowNoDataExtras, MillerRecordedPoe2.Enabled) = (previous, recorded); }
 
-        void Sample(Poe2Monster boss, BossMovePoe2 move, int row, Cell target, bool blocked, int delay)
+        void Sample(Poe2Monster boss, BossMovePoe2 move, int row, Cell target, bool blocked, int stops)
         {
             var session = new InstanceSessionPoe2(new(target.X, target.Y, 50000), area: bank, monsters: [boss],
                 walkable: walkable, random: new Random(2))
@@ -128,7 +128,7 @@ public sealed partial class RealWorldPoe2Tests
                     contact = ms - start;
                     hitCell = session.MonsterCell(0, now);
                 }
-                if (ms == start + (move.Effect == "TCSwollenMillerChargeEnraged" ? 3000 : 1300)) break;
+                if (ms == start + 3000) break;
             }
             Assert.NotNull(cast);
             Assert.NotNull(start);
@@ -143,16 +143,8 @@ public sealed partial class RealWorldPoe2Tests
             if (blocked) Assert.Null(contact);
             else
             {
-                if (move.Effect == "TCSwollenMillerChargeEnraged")
-                {
-                    Assert.InRange(contact!.Value, delay - 300, delay + 50);
-                    Assert.InRange(Math.Sqrt(Distance(hitCell!.Value, target)), 9, 18);
-                }
-                else
-                {
-                    Assert.Equal(delay, contact);
-                    Assert.Equal(origin, hitCell);
-                }
+                Assert.InRange(contact!.Value, stops - 300, stops + 50);
+                Assert.InRange(Math.Sqrt(Distance(hitCell!.Value, target)), 9, 18);
             }
         }
     }

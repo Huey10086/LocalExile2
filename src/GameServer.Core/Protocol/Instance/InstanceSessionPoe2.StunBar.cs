@@ -108,11 +108,69 @@ public sealed partial class InstanceSessionPoe2
         return hit;
     }
 
+    /// <summary>A monster's light stun rides on the hit that caused it (flag 0x400), as the player's does, and the client picks the clip by the side of the
+    /// blow (env <c>Game_POE2_STUN_ON_HIT</c>, on unless "0": a 0x1fc of its own, TakeHit from any side). Recorded on the official server (2026-12-27, 1.0.1):
+    /// 255 flinches with TakeHitForward to TakeHitRight, each 0.5 s, and 48 with TakeHit, all of kinds that have no other.</summary>
+    public static bool StunOnHit { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STUN_ON_HIT") != "0";
+
+    // Hits of this batch that stun lightly, for how long: the time stands at a hit's end, so the message is made anew as it leaves.
+    private readonly Dictionary<byte[], ushort> _hitStuns = new(ReferenceEqualityComparer.Instance);
+
+    private bool StunsByHit(int i, double seconds, double now)
+    {
+        if (!StunOnHit || !StunBar || !_trackedHits.TryGetValue(i, out var t) || t.At != now) return false;
+        _hitStuns[t.Hit] = (ushort)Math.Round(seconds * 1000);
+        return true;
+    }
+
+    // Whether the client begins this heavy stun by itself, from the hit's full byte, with the fall away from the blow (HeavyStunForward, HeavyStunBack) for
+    // the time its type says: a row of the server's own would replace it. Recorded there: 251 and 252 for each kind that has them. One with HeavyStun alone
+    // (three bosses) lies for its whole clip there, longer than the client would by itself, so it is still told.
+    private bool FallsByHit(int i, double now) => StunOnHit && StunBar && StunContract && _trackedHits.TryGetValue(i, out var t) && t.At == now
+        && t.Hit[HitBuildupPoe2.At(t.Hit) + HitBuildupPoe2.HeavyStun] == HitBuildupPoe2.Full
+        && _monsters[i].VarietyId is { } variety && AnimationClips.PlayedKey(variety, "HeavyStunForward") is not null && AnimationClips.PlayedKey(variety, "HeavyStunBack") is not null;
+
+    private IReadOnlyList<byte[]> WithHitStuns(IReadOnlyList<byte[]> batch)
+    {
+        if (_hitStuns.Count == 0) return batch;
+        byte[][] sent = [.. batch.Select(m => _hitStuns.TryGetValue(m, out ushort ms) ? StunPoe2.WithLightStun(m, ms) : m)];
+        _hitStuns.Clear();
+        return sent;
+    }
+
     // Adds a share to one of the bytes of this frame's action hit on the i-th monster (none sent: nothing).
     private void StampBuildup(int monster, int bar, double share, double now)
     {
         if (!StunBar || !_trackedHits.TryGetValue(monster, out var t) || t.At != now) return;
         HitBuildupPoe2.Add(t.Hit, bar, share);
+    }
+
+    /// <summary>The monsters' heavy stun begins with the same hit on the server and on the client (env <c>Game_POE2_STUN_CONTRACT</c>, on unless "0"). The
+    /// client begins one by itself when its own bar is full, and that bar is the sum of rounded bytes, rounded gains and a rounded drain. So the server
+    /// keeps count of what the client's bar shows, gives each hit the largest byte that leaves it no further than the server's, and the byte "full" to
+    /// the hit that fills the server's. Before (our client, keephag and keepdev, three of five) the client was a hit ahead: the boss's next action went
+    /// into the stun, unseen, and the next hit stunned him anew.</summary>
+    public static bool StunContract { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STUN_CONTRACT") != "0";
+
+    // The byte of this frame's hit on the i-th monster, once its outcome is known; false: no such bar, the share as it is.
+    private bool StampStun(int i, StunPoe2.Poise poise, double share, double scale, bool heavy, double now)
+    {
+        if (!StunBar || !StunContract || !_trackedHits.TryGetValue(i, out var t) || t.At != now) return false;
+        double bar = Math.Floor(MonsterBarThreshold(i)), all = MonsterStunThreshold(i), own = all / MonsterBarThreshold(i);
+        poise.ShownAt(bar, now);
+        if (heavy)
+        {
+            HitBuildupPoe2.Fill(t.Hit, HitBuildupPoe2.HeavyStun);
+            poise.Shown = 0;
+            return true;
+        }
+        // (Several parts of one hit share its byte.)
+        ref byte sent = ref t.Hit[HitBuildupPoe2.At(t.Hit) + HitBuildupPoe2.HeavyStun];
+        if (sent == HitBuildupPoe2.Full) return true;
+        double before = Math.Max(0, poise.Shown - HitBuildupPoe2.Gain(sent, scale, bar, own));
+        sent = HitBuildupPoe2.EncodeUpTo(HitBuildupPoe2.Decode(sent) + share, Math.Min(poise.Buildup / all * bar, bar - 1) - before, scale, bar, own);
+        poise.Shown = before + HitBuildupPoe2.Gain(sent, scale, bar, own);
+        return true;
     }
 
     // How long a freeze of the player's skill lasts: the base with virtual_freeze_duration_+% and the supports' on it.

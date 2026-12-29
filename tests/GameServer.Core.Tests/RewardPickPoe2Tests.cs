@@ -255,4 +255,47 @@ public class RewardPickPoe2Tests
         AssertRefused(third, saved, pick, 5);
         Assert.Equal((Things + 1, 1, 150u, true), saved.State);
     }
+
+    [Fact]
+    public void Of_a_vendor_and_a_reward_window_the_open_one_alone_answers_a_pick()
+    {
+        const string scroll = "Metadata/Items/Currency/CurrencyIdentification";
+        var types = new Dictionary<string, Poe2Items.ItemType>(RewardTypes)
+        {
+            [scroll] = new(scroll, 4, "Scroll of Wisdom", 0x2200, 1, 1, 1, 4, ["Base", "Stack"], MaxStack: 40),
+            [Poe2Items.GoldCoin] = new(Poe2Items.GoldCoin, 5, "Gold", 0x2300, 1, 1, 1, 5, ["Base", "Stack"], MaxStack: 100000),
+        };
+        var npc = new Poe2ServerObjects.ObjectType(Renly, ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"],
+            Talk: [new(1, "QuestReward", Requires: ["MillerDefeated"], Excludes: ["MillerRewardTaken"], Offer: "TheMiller"), new(21, "BuyItems")], NpcRow: 275);
+        var quests = new Poe2Quests(["MillerDefeated", "MillerRewardTaken"], [new("G1_town", 0x3f70, 1, true)], offers: [new("TheMiller", "MillerRewardTaken", [(Gem, 1, 1)], Row: 0)]);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10, levelStarts: [0, 100], itemTypes: types, gold: 100,
+            serverObjects: [Poe2ServerObjects.Of(npc, 210, 200)], questFlags: ["MillerDefeated", "Met-Renly"], quests: quests, area: Poe2Areas.ById("G1_town")) { RewardWindow = true };
+        session.VendorStocks.Set(Poe2Shops.ShopRow(Renly), new(Renly, 1, [new("Supplies", [new(scroll, 1, 25)])]));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        (uint, int, bool) State() => (session.Gold, session.MainInventory.Count, session.QuestFlags.Contains("MillerRewardTaken"));
+
+        // The shop, the reward panel over it, and that closed again without a choice.
+        TalkToRenly(session, 0);
+        session.Handle(Convert.FromHexString("00A10015"), 4);
+        uint priced = Assert.Single(session.ShopItems);
+        session.Handle(Reward, 5);
+        uint choice = Assert.Single(session.RewardChoices);
+        Assert.NotEqual(priced, choice);
+        session.Handle(Goodbye, 6);
+        Assert.Empty(session.RewardChoices);
+        foreach (uint id in new[] { priced, choice }) Assert.Empty(session.Handle(Place(0xb6, id), 7));
+        Assert.Equal((100u, 0, false), State());
+
+        // The shop again: the priced line is bought and the reward stays to be had.
+        TalkToRenly(session, 8);
+        session.Handle(Convert.FromHexString("00A10015"), 12);
+        Assert.Empty(session.Handle(Place(0xb6, choice), 13));
+        session.Handle(Place(0xb6, Assert.Single(session.ShopItems)), 14);
+        Assert.Equal((75u, 1, false), State());
+        session.Handle(Goodbye, 15);
+        uint gem = AskForReward(session, 16);
+        session.Handle(Convert.FromHexString("00A9" + "00" + gem.ToString("X8") + Main.ToString("X8") + "0502000000"), 21);
+        Assert.Equal((75u, 2, true), State());
+        Assert.Equal([types[Gem].Hash, types[scroll].Hash], session.MainInventory.Select(e => e.Item.TypeHash).Order());
+    }
 }

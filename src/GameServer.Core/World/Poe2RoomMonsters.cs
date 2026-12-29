@@ -13,7 +13,7 @@ public sealed class Poe2RoomMonsters
 {
     /// <summary>Poe2MonsterEmerge's entry, or why the point is left out: an ally, a marker, a boss, a scene that is not served.</summary>
     public sealed record Entry(string? LeftOut = null, string? Action = null, int Hash16 = 0, ushort SkillId = 0, bool Hidden = false,
-        string? Via = null, string? State = null, bool OnTransition = false, string? Clip = null, int? EmergeMs = null)
+        string? Via = null, string? State = null, bool OnTransition = false, string? Clip = null, int? EmergeMs = null, bool Dead = false)
     {
         /// <summary>How it waits; null when it stands in the open.</summary>
         [JsonIgnore]
@@ -31,10 +31,10 @@ public sealed class Poe2RoomMonsters
     /// <summary>Which of those that wait asleep are placed: none, those the real client was seen waking, or all.</summary>
     public enum Sleeping { None, Seen, All }
 
-    /// <summary>Game_POE2_ROOM_SLEEPERS: 0 places none, 1 or all every one; without it only the ones seen (<see cref="SeenWaking"/>).</summary>
+    /// <summary>Game_POE2_ROOM_SLEEPERS: 0 places none, seen only those the real client was seen waking (<see cref="SeenWaking"/>); without it every one.</summary>
     public static Sleeping Sleepers => SleepersOf(Environment.GetEnvironmentVariable("Game_POE2_ROOM_SLEEPERS"));
 
-    public static Sleeping SleepersOf(string? value) => value switch { "0" => Sleeping.None, "1" or "all" => Sleeping.All, _ => Sleeping.Seen };
+    public static Sleeping SleepersOf(string? value) => value switch { "0" => Sleeping.None, "seen" => Sleeping.Seen, _ => Sleeping.All };
 
     /// <summary>Statues that stand in sight and break loose (their Transitionable and the action Emerge): seen right in the real client on
     /// 2026-12-27, the Terracotta Guardians of G2_3. The poses that ChangeToStance1 ends (cultists at prayer, the vultures on the walls,
@@ -48,6 +48,9 @@ public sealed class Poe2RoomMonsters
     public int Count => _byVariety.Count;
 
     public Entry? Find(string variety) => _byVariety.GetValueOrDefault(variety);
+
+    /// <summary>Whether a room's object is a monster that waits (the Undercroft's urns, the Oathsworn at prayer): it is placed as those of the points are.</summary>
+    public bool Waits(Poe2Areas.PlacedObject o) => Find(o.Type)?.Wait is { Emerges: true };
 
     /// <summary>The variety a point's name places as an ordinary monster, or null.</summary>
     public static string? VarietyOf(string point)
@@ -70,7 +73,7 @@ public sealed class Poe2RoomMonsters
             string? reason = boss(variety) ? "a boss: its fight places it"
                 : Find(variety) is not { } entry ? $"not in {DefaultPath} (scripts/re/poe2/room_monsters.py)"
                 : entry.LeftOut ?? (entry.Wait is { Emerges: true } && !(sleepers == Sleeping.All || sleepers == Sleeping.Seen && SeenWaking(entry))
-                    ? "waits asleep, not seen in the client (Game_POE2_ROOM_SLEEPERS=1 places it)" : null);
+                    ? "waits asleep (Game_POE2_ROOM_SLEEPERS)" : null);
             if (reason is not null) dropped.Add(new(variety, reason));
             else if (cells.Add((variety.ToUpperInvariant(), p.X, p.Y))) placed.Add(new(variety, null, null, p.X, p.Y, p.Angle));
         }

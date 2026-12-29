@@ -85,6 +85,57 @@ public class StunPoe2Tests
         Assert.Equal(0.75, Taken((Poe2DamageType.Fire, 2), (Poe2DamageType.Physical, 2)) / whole, 6);
     }
 
+    // The client begins a heavy stun by itself when its own bar is full. That bar in its whole numbers and frames (1.0: 0x14221b000, 0x1422155c0), fed with
+    // the bytes sent: never full on its own, whatever the hits and the pauses, and full with the very hit that stuns on the server.
+    [Theory]
+    [InlineData(264, 1)]
+    [InlineData(414, 2)]
+    [InlineData(246, 3)]
+    [InlineData(57, 4)]
+    public void The_clients_stun_bar_is_full_with_the_same_hit_as_the_servers(int poise, int seed)
+    {
+        var s = Fight(4, stuns: true);
+        var monster = ((IReadOnlyList<Poe2Monster>)WornStats.Get(s, "_monsters")!)[0];
+        WornStats.Set(s, "_monsters", new List<Poe2Monster> { monster with { Object = new MonsterObjectPoe2(205, 200, 1_000_000, MonsterObjectPoe2.BaseComponents) } });
+        WornStats.SetMonsterLife(s, 0, 1_000_000);
+        (s.StunBar, s.LightStunScale, s.StunRandom) = (true, false, new FixedRandom(0.999));
+        s.HitTypes = new([.. Enumerable.Repeat((poise, poise / 2), 100)], new Dictionary<string, Poe2HitTypes.VarietyHits>());
+        WornStats.Set(s, "_playerHitElements", Poe2SkillKinds.Element.Fire);
+        var random = new Random(seed);
+        double now = 0, bar = 0, part = 0, delay = 0;
+        int stuns = 0;
+        for (int n = 0; n < 400 && stuns < 6; n++)
+        {
+            double until = now + (random.Next(6) == 0 ? 8 + 6 * random.NextDouble() : 0.3 + random.NextDouble());
+            while (now < until)
+            {
+                double frame = Math.Min(0.008, until - now);
+                now += frame;
+                if ((delay -= frame) > 0) continue;
+                part -= Math.Floor(poise * 0.05) * frame;
+                (bar, part) = (Math.Max(0, bar + Math.Truncate(part)), part - Math.Truncate(part));
+            }
+            var hit = new byte[40];
+            WornStats.Call(s, "TrackHit", hit, 0, now);
+            bool held = s.MonsterHeavyStunned(0, now);
+            WornStats.Call(s, "StunMonster", 0, random.Next(poise / 30 + 1, poise / 8 + 3), 0, now);
+            byte sent = HitBuildupPoe2.Of(hit)[HitBuildupPoe2.HeavyStun];
+            if (held) { Assert.Equal(0, sent); continue; }
+            delay = 8;
+            if (s.MonsterHeavyStunned(0, now))
+            {
+                Assert.Equal(HitBuildupPoe2.Full, sent);
+                (bar, stuns) = (0, stuns + 1);
+                now += 120;      // (its threshold is higher for a while after a stun)
+                continue;
+            }
+            bar += HitBuildupPoe2.Gain(sent, Poe2AilmentConstants.HeavyStunDamageScale, poise, 1);
+            Assert.True(bar < poise, $"hit {n}: the client's bar {bar} of {poise}");
+            Assert.InRange(s.MonsterStunShare(0) - bar / poise, -0.02, 0.05 + 2.0 / poise);
+        }
+        Assert.True(stuns >= 3, $"{stuns}");
+    }
+
     // 40 on 67 life are 60 %, though only 28 % of the poise threshold of 142; 6000 on 214000 life are 3 %, none, though 19 % of 31000.
     [Theory]
     [InlineData(67, 142, 40, 0.4, true)]
@@ -119,9 +170,9 @@ public class StunPoe2Tests
     // A fire hit of 10 on the zombie's 20 life: 50 %, scaled 29 %. The zombie's 10 on the player's 58 life: 10 x 2 x 1.33 = 26.6, 45.9 %,
     // scaled 20.2 %, with the 29 % more of level 65 26.0 %. The heavy stun's bar takes neither.
     [Fact]
-    public void The_light_stun_scale_is_off_by_default_and_leaves_the_heavy_stun_alone()
+    public void The_light_stun_scale_is_on_by_default_and_leaves_the_heavy_stun_alone()
     {
-        if (Environment.GetEnvironmentVariable("Game_POE2_LIGHT_STUN_SCALE") != "1") Assert.False(Fight(10, stuns: true).LightStunScale);
+        if (Environment.GetEnvironmentVariable("Game_POE2_LIGHT_STUN_SCALE") is null) Assert.True(Fight(10, stuns: true).LightStunScale);
         (bool Stunned, double Bar) OnMonster(bool scale)
         {
             var s = Fight(10, stuns: true);
@@ -264,8 +315,8 @@ public class StunPoe2Tests
         return session;
     }
 
-    static bool IsActionHit(byte[] m) => m.Length > 2 && m[0] == 0x01 && m[1] == 0xcd;
-    static ushort HitFlags(byte[] m) => (ushort)(m[StunPoe2.ActionHitFlagsAt] << 8 | m[StunPoe2.ActionHitFlagsAt + 1]);
+    internal static bool IsActionHit(byte[] m) => m.Length > 2 && m[0] == 0x01 && m[1] == 0xcd;
+    internal static ushort HitFlags(byte[] m) => (ushort)(m[StunPoe2.ActionHitFlagsAt] << 8 | m[StunPoe2.ActionHitFlagsAt + 1]);
     static byte[] UseSkill => Convert.FromHexString("01A500" + ActorSkillsPoe2.FirstSkillId.ToString("X8") + "0400FF00" + "00000005" + "00000000");
 
     [Fact]
@@ -399,7 +450,7 @@ public class StunPoe2Tests
         // 10 damage: 26.6 stun against 58, 46 %; with a roll of 0.4 a hit stuns, but one within 4 s of a stun is against
         // 87 (31 %) and does not. The swings land about every 2 s.
         var session = Fight(10, stuns: true);
-        session.StunRandom = new FixedRandom(0.4);
+        (session.StunRandom, session.LightStunScale) = (new FixedRandom(0.4), false);
         session.Tick(0);
         var stuns = new List<bool>();
         for (double t = 0.05; t < 10; t += 0.05)
@@ -427,7 +478,7 @@ public class StunPoe2Tests
 
     // The client logs an error for a row the Actor has no animation of (0x142223250), so a stun names one it has.
     [Theory]
-    [InlineData("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", null)]
+    [InlineData("Metadata/Monsters/RustKing/TheRustKingBoss", null)]
     [InlineData("Metadata/Monsters/Daemon/NotInTheClipsFile", null)]
     [InlineData("TakeHit, no HeavyStun", (int)StunPoe2.TakeHitAnimation)]
     [InlineData("neither", (int)StunPoe2.IdleAnimation)]
@@ -458,5 +509,28 @@ public class StunPoe2Tests
         session.Tick(1);
         Assert.InRange(session.PlayerStunShare, 0.18, 0.19);
         Assert.False(session.PlayerHeavyStunned(1.2));
+    }
+
+    [Fact]
+    public void A_direction_let_go_during_a_stun_does_not_walk_on_after_it()
+    {
+        (int X, int Y) Cell(bool released)
+        {
+            var session = Fight(40, stuns: true);
+            session.Tick(0);
+            session.Handle(Move(0, 180, 200, 200), 0.9);
+            session.Tick(1);
+            Assert.True(session.PlayerStunned(1.2));
+            var held = session.Walk.Cell(1.2);
+            if (released) session.Handle(Move(0, 0, held.X, held.Y), 1.2);
+            var sent = new List<byte[]>();
+            for (double t = 1.25; t < 1.9; t += 0.05) sent.AddRange(session.Tick(t));
+            Assert.Equal(!released, session.Walk.Walking);
+            if (!released) return session.Walk.Cell(1.9);
+            Assert.DoesNotContain(sent, m => m[0] == 0 && m[1] == 0x64 && m[5] == 0 && m[4] == 0x10);
+            Assert.Equal(held, session.Walk.Cell(1.9));
+            return held;
+        }
+        Assert.True(Cell(released: false).Y > Cell(released: true).Y + 10);
     }
 }

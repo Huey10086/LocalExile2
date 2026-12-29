@@ -9,7 +9,7 @@ public class CombatRoutePoe2Tests
     // Force the normal monster's 10% drop roll to succeed. Only the scroll is on the drop table.
     sealed class DropRandom() : SteadyRandom
     {
-        public override double NextDouble() => 0.05;
+        public override double NextDouble() => 0.04;
     }
 
     // The session accepts canonical message IDs after the gateway's build translation.

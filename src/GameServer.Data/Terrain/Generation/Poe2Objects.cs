@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using System.Text.RegularExpressions;
 
 namespace GameServer.Data.Terrain.Generation;
@@ -10,7 +11,11 @@ namespace GameServer.Data.Terrain.Generation;
 /// (<see cref="Poe2Transitions"/>), <paramref name="Target"/> the telepad cell an open "teleportN" leads to,
 /// <paramref name="OpenFlag"/> and <paramref name="Scripted"/> when a transition is open (<see cref="Poe2Transitions.Opening"/>).</summary>
 public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null,
-    string? Way = null, (int X, int Y)? Target = null, string? OpenFlag = null, bool Scripted = false);
+    string? Way = null, (int X, int Y)? Target = null, string? OpenFlag = null, bool Scripted = false)
+{
+    /// <summary>The object's lean, size and mirroring, or null for none (or unknown: a capture records none).</summary>
+    public Poe2Pose? Pose { get; init; }
+}
 
 /// <summary>The server objects of a generated PoE2 level (Agents/docs/re/011-level-generation.md §7, PoE2): every typed
 /// line of the placed rooms, in the order the doodad stage visits them (record by record, room by room, line by line:
@@ -100,7 +105,7 @@ public static class Poe2Objects
                     float angle = code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
                     placed.Add((new PlacedTileObject(d.Type, d.Model, room.X * 23 + cx, room.Y * 23 + cy, angle, d.FixedHeight ?? float.NaN, code,
-                        d.Transition), room.Room.Path, ways.GetValueOrDefault(line)));
+                        d.Transition) { Pose = Poe2Pose.Placed(code, d.Pose) }, room.Room.Path, ways.GetValueOrDefault(line)));
                 }
             }
         return placed;
@@ -122,11 +127,11 @@ public static class Poe2Objects
                 var opening = way is null ? default : Poe2Transitions.OpeningOf(files.Text, Bare(o.Type));
                 objects.Add(new(Bare(o.Type), FilePath(o.Model), room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, way,
                     way == Poe2Transitions.Link ? Poe2Transitions.OtherEnd(links, room, o.X, o.Y) : Poe2Transitions.Target(way, telepads),
-                    opening.Flag, opening.Scripted));
+                    opening.Flag, opening.Scripted) { Pose = o.Pose });
             }
         foreach (var o in AreaObjects.Transitions(files, result))
             if (IsServerType(o.Type, files.Text) && !objects.Any(p => p.Type == o.Type && p.X == o.X && p.Y == o.Y))
-                objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation));
+                objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation) { Pose = o.Pose });
         return objects;
     }
 

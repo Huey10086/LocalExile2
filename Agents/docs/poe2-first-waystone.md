@@ -54,7 +54,7 @@ These gaps remain in the client:
 Use the [private data guide](poe2-1.0.md#generate-a-private-trial-dataset) with both `--later-acts` and `--endgame`. Point `LE2_STAGE` at that verified directory and run from the repository root.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 dotnet test tests/GameServer.Gateway.Tests -c Release --filter FullyQualifiedName~RealWorldPoe2TestsHubUnlock --logger 'console;verbosity=detailed'
 ```
 

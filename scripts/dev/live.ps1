@@ -11,7 +11,7 @@ function Get-LocalServer($role) {
     Get-Process -Name "GameServer.$role" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root "GameServer.$role.exe") }
 }
 function Stop-LocalServer($process) {
-    $signal = [Threading.EventWaitHandle]::OpenExisting("Local\LocalExile2.Stop.$($process.Id)")
+    $signal = [Threading.EventWaitHandle]::OpenExisting("Local\ExileX2.Stop.$($process.Id)")
     try { [void]$signal.Set() } finally { $signal.Dispose() }
     if (!$process.WaitForExit(10000)) { throw "Timeout $($process.Id)" }
 }
@@ -40,7 +40,7 @@ $env:Game_BIND='127.0.0.1'
 $env:Game_LOGIN_PORT='21265'
 $env:Game_GATEWAY_PORT='6112'
 $env:Game_CLIENT='poe2'
-$env:Game_POE2_BUILD='1.0'
+$env:Game_POE2_BUILD='1.0.1'
 if (!(Get-Command node.exe -ErrorAction SilentlyContinue)) {
     $env:Path = "$env:USERPROFILE\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin;$env:Path"
 }

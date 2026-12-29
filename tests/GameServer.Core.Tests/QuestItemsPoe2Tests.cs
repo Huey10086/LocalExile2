@@ -70,6 +70,17 @@ public class QuestItemsPoe2Tests
         return [.. session.Handle(Option(17), 1)];
     }
 
+    // Goodbye, then the NPC clicked and the option picked anew: a reward row has no text, so Goodbye ends the dialogue.
+    static List<byte[]> AskAgain(InstanceSessionPoe2 session, double now)
+    {
+        session.Handle(Goodbye, now);
+        session.Handle(Click(0x1001), now + 0.1);
+        session.Handle(InstanceCombatPoe2Tests.Release, now + 0.1);
+        session.Tick(now + 0.5);
+        Assert.Equal(0x1001u, session.TalkingTo);
+        return [.. session.Handle(Option(17), now + 0.6)];
+    }
+
     [Fact]
     public void The_quest_table_reads_the_quest_items_and_the_reward_offers()
     {
@@ -172,8 +183,7 @@ public class QuestItemsPoe2Tests
         var full = Doryani(talk, items: gaps, onFlags: flags => saved = flags);
         byte[] noRoom = InstanceSessionPoe2.InventoryFull();
         Assert.Single(TakeReward(full), m => m.SequenceEqual(noRoom));
-        full.Handle(Goodbye, 2);
-        Assert.Single(full.Handle(Option(17), 3), m => m.SequenceEqual(noRoom));   // still offered
+        Assert.Single(AskAgain(full, 2), m => m.SequenceEqual(noRoom));   // still offered
         Assert.Equal(0, Books(full));
         Assert.DoesNotContain(Held, full.QuestFlags);
         Assert.DoesNotContain(Held, saved);
@@ -183,8 +193,7 @@ public class QuestItemsPoe2Tests
         TakeReward(room);
         Assert.Equal(1, Books(room));
         Assert.Contains(Held, saved);
-        room.Handle(Goodbye, 2);
-        Assert.Empty(room.Handle(Option(17), 3));
+        Assert.Empty(AskAgain(room, 2));
         Assert.Equal(1, Books(room));
     }
 
@@ -195,8 +204,7 @@ public class QuestItemsPoe2Tests
     {
         var session = Doryani(new NpcTalk(17, "QuestReward", Excludes: closedByUse ? [Used] : [], Offer: "A6BeastQuest"), area: "G1_2");
         TakeReward(session);
-        session.Handle(Goodbye, 2);
-        var again = session.Handle(Option(17), 3);
+        var again = AskAgain(session, 2);
         Assert.NotEmpty(again);
         Assert.DoesNotContain(again, m => m.SequenceEqual(InstanceSessionPoe2.InventoryFull()));   // refused, but not for want of room
         Assert.Equal(1, Books(session));
@@ -208,12 +216,12 @@ public class QuestItemsPoe2Tests
         session.Handle(Convert.FromHexString("002B00"), 5);
         Assert.Equal(0, Books(session));
         Assert.DoesNotContain(Held, session.QuestFlags);
-        session.Handle(Option(17), 6);
+        AskAgain(session, 6);
         Assert.Equal(1, Books(session));
 
         session.Handle(Goodbye, 7);
         session.Handle(Use(Main, session.MainInventory.Single(e => e.Item.TypeHash == Book.Hash).Id), 8);
-        session.Handle(Option(17), 9);
+        AskAgain(session, 9);
         Assert.Equal(closedByUse ? 0 : 1, Books(session));
     }
 
@@ -266,8 +274,9 @@ public class QuestItemsPoe2Tests
         Assert.Single(session.MainInventory, e => e.Item.TypeHash == Book.Hash);
         Assert.Contains("OminousAltarsQuestRewardTaken", session.QuestFlags);
         Assert.Contains(sent, m => m[1] == 0xde);
-        // The talk still plays.
-        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001, 17), sent);
+        // The row has no text to play: the options follow.
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), sent);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001, 17), sent);
     }
 
     [Fact]
@@ -278,5 +287,37 @@ public class QuestItemsPoe2Tests
 
         // No flask in the bar: nothing, and no item of the main inventory is touched by the bar's id.
         Assert.Empty(session.Handle(Use(InstanceFlasksPoe2.FlaskInventoryId, 1), 1));
+    }
+
+    [Fact]
+    public void A_book_read_with_the_tree_open_gives_its_points_once()
+    {
+        var tree = new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+            { [0x0f60] = new(0x0f60, "melee_damage1", "Melee Damage", []), [0x0f61] = new(0x0f61, "melee_damage2", "Melee Damage", []), [0x0f62] = new(0x0f62, "melee_damage3", "Melee Damage", []) });
+        var allocated = new List<IReadOnlyList<int>>();
+        InstanceSessionPoe2 Enter(IEnumerable<string> flags, IEnumerable<SavedItem> items, IEnumerable<int>? passives, int points) =>
+            new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+                levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types, items: items, questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"),
+                passiveNodes: tree, passives: passives, questPassivePoints: (ushort)points);
+        byte[] Allocate(ushort node) => new GameServer.Core.Protocol.Login.LoginWriter().U16(InstancePassivesPoe2.AllocateId).U8(0).U16(node).U8(0).U16(0).U8(0).ToArray();
+        var session = Enter(["UnaSkillBookHeld"], [new SavedItem(Main, 0, 0, Book.Hash, 1)], null, 0);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Allocate(0x0f60), 1);                  // no point yet
+        Assert.Empty(session.SavedPassives());
+        uint book = session.MainInventory.Single().Id;
+        session.Handle(Use(Main, book), 2);
+        Assert.Equal(2, session.QuestPassivePoints);
+        session.Handle(Allocate(0x0f60), 3);
+        session.Handle(Use(Main, book), 4);                   // the old item once more
+        Assert.Equal(2, session.QuestPassivePoints);
+        session.Handle(Allocate(0x0f61), 5);
+        session.Handle(Allocate(0x0f62), 6);                  // a third point is not there
+        Assert.Equal([0x0f60, 0x0f61], session.SavedPassives().Order());
+        var again = Enter(session.QuestFlags, session.SavedItems, session.SavedPassives(), 0);
+        again.Handle(AreaGenerated, 0);
+        again.Handle(Allocate(0x0f62), 1);
+        again.Handle(Use(Main, book), 2);
+        Assert.Equal(2, again.QuestPassivePoints);
+        Assert.Equal([0x0f60, 0x0f61], again.SavedPassives().Order());
     }
 }

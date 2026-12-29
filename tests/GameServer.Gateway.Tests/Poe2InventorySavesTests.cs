@@ -451,4 +451,54 @@ public class Poe2InventorySavesTests
         sessions.Enter("Exile", 5, () => ended.Add(5));
         Assert.Equal([1, 3], ended);
     }
+
+    [Fact]
+    public async Task A_save_that_fails_stops_only_its_own_characters_queue()
+    {
+        var errors = new List<string>();
+        var sent = new List<string>();
+        var broken = new Poe2InventorySaves(1, (_, _) => throw new InvalidOperationException("no request sent"), errors.Add);
+        var other = new Poe2InventorySaves(2, (request, _) =>
+        {
+            sent.Add($"{request.Ticket} {request.Op}");
+            return Task.FromResult(new ControlResponse { Ok = true });
+        }, Assert.Fail);
+        broken.Save([], []);
+        other.Save([new SavedItem(1, 0, 0, 123, 4)]);
+        broken.SaveProgress(1, 2);
+        other.SaveProgress(3, 4);
+        bool transferred = false;
+        Assert.False(await broken.TransferOnceSaved(() => throw new InvalidOperationException("transferred")));
+        Assert.True(await other.TransferOnceSaved(() => { transferred = true; return Task.CompletedTask; }));
+        Assert.Single(errors);
+        Assert.True(transferred);
+        Assert.Equal(["2 set_items", "2 set_progress"], sent);
+    }
+
+    [Fact]
+    public async Task A_queued_save_keeps_the_lists_as_they_were()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new List<ControlRequest>();
+        var writes = new Poe2InventorySaves(1, async (request, _) =>
+        {
+            sent.Add(request);
+            await hold.Task;
+            return new() { Ok = true };
+        }, Assert.Fail);
+        SavedItem a = new(1, 0, 0, 1, 1), b = new(0x800, 0, 0, 2, 1);
+        List<SavedItem> items = [a], stash = [b];
+        writes.SaveProgress(1, 1);
+        writes.Save(items, stash);
+        items.Clear();
+        stash.Add(a);
+        writes.Save(items, stash);
+        hold.SetResult();
+        Assert.True(await writes.Drain());
+        Assert.Equal(3, sent.Count);
+        Assert.Equal([a], sent[1].Items!);
+        Assert.Equal([b], sent[1].Stash!);
+        Assert.Empty(sent[2].Items!);
+        Assert.Equal([b, a], sent[2].Stash!);
+    }
 }

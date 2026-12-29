@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!MonsterAimFollows || !World.Poe2AnimationClips.Enabled || key is null || slow <= 0 || at == aim || hits.Count == 0 || _bosses.ContainsKey(i)
             || _monsters[i].Variety is not { } v || _monsterStates[i].MovesIn == sequence || _monsterStates[i].ClipMove?.Sequence == sequence
-            || AnimationClips.PlayedClip(v.Id, key, sequence, _monsters[i].Object.Model, attackSeconds) is not ({ Aims: { Length: > 0 } aims } clip, var seconds)
+            || AnimationClips.PlayedClip(Stanced(i, key), key, sequence, _monsters[i].Object.Model, attackSeconds) is not ({ Aims: { Length: > 0 } aims } clip, var seconds)
             || FollowedMoves(clip).Count > 0) return null;
         double rate = slow * (seconds > 0 ? clip.Length / 1000.0 / seconds : 1);
         if (aims.All(a => now + a[0] / 1000 / rate >= hits.Max())) return null;

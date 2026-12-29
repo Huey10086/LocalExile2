@@ -142,6 +142,13 @@ def starting_effects(roots):
     return out
 
 
+def stance_effects(name):
+    """What a variety needs beside its own effects for a change its fight was seen to make on the official server: the Bloated Miller goes over to
+    his second stance with no action of its own (recorded 27 Dec 2026), and his .ot declares only the changes that play a clip. The client refuses
+    an action its object does not have, so the effect of the immediate one goes into his list."""
+    return ["ChangeToStance2Immediate"] if name.startswith("Metadata/Monsters/SwollenMiller/SwollenMillerBoss") else []
+
+
 def drop_delay(roots):
     """The .ot chains' set_monster_delay_item_drops_millis (the child's wins), or None."""
     for server in server_blocks(roots):
@@ -238,7 +245,7 @@ def main():
                        "skills": [skill(e) for e in v["GrantedEffects"] or []]
                        # The .ot's starting effects after the variety's own (ids 0x102 + k go on unchanged), unless
                        # MonsterVarieties already grants them.
-                       + [dict(skill(effect_rows[s]), starting=True) for s in starting_effects(roots[v["Id"]])
+                       + [dict(skill(effect_rows[s]), starting=True) for s in starting_effects(roots[v["Id"]]) + stance_effects(v["Id"])
                           if s in effect_rows and effect_rows[s] not in (v["GrantedEffects"] or [])]})
         if delay := drop_delay(roots[v["Id"]]):
             bosses[-1]["dropDelayMs"] = delay

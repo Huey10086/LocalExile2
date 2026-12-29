@@ -74,10 +74,10 @@ public class InstanceCombatPoe2Tests
         var echo = session.Handle(PunchZombie, 2);
         session.Handle(Release, 2);   // the client lets go at once
 
-        Assert.Equal([InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64, 0x8001),
-            InstanceCombatPoe2.StatsUpdate(0x1001, [(InstanceCombatPoe2.HideMiniLifeBar, 1)]),
-            InstanceCombatPoe2.LifeUpdate(0x1001, 0)], kill);
-        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + (Poe2Build.Is101 ? "A675" : Poe2Build.Is100 ? "A674" : "A733") + "01", Convert.ToHexString(kill[1]));
+        // The blow behind the death: the client lets the body fall by the blow's side only when its life is at 0 already.
+        Assert.Equal([InstanceCombatPoe2.StatsUpdate(0x1001, [(InstanceCombatPoe2.HideMiniLifeBar, 1)]), InstanceCombatPoe2.LifeUpdate(0x1001, 0),
+            InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64, 0x8001)], kill);
+        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + (Poe2Build.Is101 ? "A675" : Poe2Build.Is100 ? "A674" : "A733") + "01", Convert.ToHexString(kill[0]));
         Assert.Equal(InstanceSkillsPoe2.ActionStartedId, (ushort)(echo.Single()[0] << 8 | echo.Single()[1]));
         Assert.Empty(session.Tick(5));
     }

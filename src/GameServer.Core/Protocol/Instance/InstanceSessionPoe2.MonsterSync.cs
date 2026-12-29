@@ -186,6 +186,9 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterIndex(id) is not int i || WaitingToEmerge(i)) return;
         var s = _monsterStates[i];
         if (now < s.FreeAt && s.MovesIn == s.SwingSequence) return;      // its clip moves it: where the clip has it counts
+        // (Our client, 01:53:26: she shot the Devourer as he was put 59 cells on under the ground, her click still had him where he dived, and the
+        // server took him back there for six seconds.)
+        if (s.Walk.FromBeforeAJump((use.X, use.Y), now)) return;
         var (bx, by) = MonsterPosition(i, now);
         s.Walk.Anchor((use.X, use.Y), now);
         if (s.Hit is not null && !s.Throw) s.SwingFrom = (use.X, use.Y);
@@ -280,7 +283,7 @@ public sealed partial class InstanceSessionPoe2
                     if (!Poe2Bodies.Blocks(enters, size, b)) continue;
                     if (!Poe2Bodies.Blocks(leaves, size, b) || Squared(enters, b) < Squared(leaves, b)) return true;
                 }
-                return false;
+                return !ShovesPast(k, leaves, enters, now);
             });
         }
         static long Squared((int X, int Y) c, Poe2Pathfinder.Body b) => (long)(c.X - b.X) * (c.X - b.X) + (long)(c.Y - b.Y) * (c.Y - b.Y);
@@ -291,7 +294,7 @@ public sealed partial class InstanceSessionPoe2
     private List<Poe2Pathfinder.Body> BodiesRound(int i, double t)
     {
         var bodies = new List<Poe2Pathfinder.Body>(_minions.Count + 1 + (MonsterBodiesEnabled ? _monsters.Count : 0));
-        if (_playerLife > 0)
+        if (_playerLife > 0 && !ShovesPlayer(i, t))
         {
             // Only looked at: a projectile asks where a monster will be, and that must not walk the player there already.
             var (px, py) = Walk.Peek(t).Cell;
@@ -302,7 +305,7 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterBodiesEnabled)
             for (int j = 0; j < _monsters.Count; j++)
             {
-                if (j == i || _monsterLife[j] <= 0 || WaitingToEmerge(j)) continue;
+                if (j == i || !InTheWay(j, t) || Shoves(i, _monsters[j].Variety?.Pushiness ?? 0)) continue;
                 // The cell its walk was last let into (a search of its own from here could ask this one back).
                 var c = _monsterStates[j].Walk.StandsOn(t);
                 bodies.Add(new(c.X, c.Y, MonsterBody(j).Size));

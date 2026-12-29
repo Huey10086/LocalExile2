@@ -80,13 +80,56 @@ public sealed class PlayerPushesPoe2Tests : SharedState, IDisposable
     [Fact]
     public void Off_or_with_another_skill_she_stays()
     {
-        Assert.False(InstanceSessionPoe2.PlayerKnockback);
+        InstanceSessionPoe2.PlayerKnockback = false;
         var s = InWorld();
         Assert.False(Pushes(Hit(s, "GASkeletonSnakeBossHeadSlam")));
         InstanceSessionPoe2.PlayerKnockback = true;
         Assert.False(Pushes(Hit(s, null)));
         Assert.False(Pushes(Hit(s, "MeleeAtAnimationSpeed")));
         Assert.Equal((200, 200), After(s, 0.5));
+    }
+
+    // The Devourer dives: at 150 ms a strip grows from him to her for 0.4 s, and pushes her away without damage. Needs data/poe2.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_devourers_dive_pushes_her_away_and_hurts_nobody(bool pushes)
+    {
+        InstanceSessionPoe2.PlayerKnockback = pushes;
+        string root = AppContext.BaseDirectory;
+        while (root.Length > 3 && !File.Exists(Path.Combine(root, "data", "poe2", "bosses.json"))) root = Path.GetDirectoryName(root)!;
+        string Data(string name) => Path.Combine(root, "data", "poe2", name);
+        if (!File.Exists(Data("animation-clips.json")) || !File.Exists(Data("monster-varieties.json"))) return;
+        var kind = Poe2Monsters.Load(Data("monster-varieties.json"))[Act1BossScripts.Devourer];
+        var table = Poe2Bosses.Load(Data("bosses.json"));
+        var attack = new Poe2Monsters.Attack(100, 100, 1500, 20, 1, 1);
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 1000, ClassRow: Poe2Classes.Of(CharacterClass.Warrior).Index,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkable: (_, _) => true, random: new Random(1),
+            monsters: [new Poe2Monster(kind.Id, 1, 3, new MonsterObjectPoe2(180, 200, 100_000, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
+                SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"]), kind, null, attack)])
+            { BossTable = table, AnimationClips = Poe2AnimationClips.Load(Data("animation-clips.json")) };
+        var dive = Act1BossScripts.DevourerScript.Phases[0].Moves.First(m => m.Effect == "MudBurrowerBurrowSpam");
+        s.OverrideBoss(Act1BossScripts.Devourer, new BossScriptPoe2 { Immobile = true, Phases = [new BossPhasePoe2("one") { Moves = [dive with { CooldownSeconds = 1000 }] }] });
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        double t = 0;
+        for (; t < 10 && !s.Tick(t).Any(m => m[0] == 0x01 && m[1] == 0xc8); t += 0.01) { }
+        Assert.InRange(t, 0, 9.9);
+        double start = t;
+        var hits = new List<(double At, byte[] Hit)>();
+        for (t += 0.01; t < start + 1.2; t += 0.01)     // (what he does as he comes up is at 1.4 s)
+            hits.AddRange(s.Tick(t).Where(m => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceSkillsPoe2.ActionHitId).Select(m => (t - start, m)));
+        Assert.Equal(1000, s.PlayerLife);
+        if (!pushes)
+        {
+            Assert.Empty(hits);
+            Assert.Equal((200, 200), s.Walk.Cell(t));
+            return;
+        }
+        var (at, hit) = Assert.Single(hits);
+        Assert.True(Pushes(hit));
+        Assert.InRange(at, 0.15, 0.6);
+        var (dx, dy) = Poe2Knockback.Offset(InstanceSkillsPoe2.HitAngle(20, 0), 20, Poe2Shove.PlayerPushiness);
+        Assert.Equal((200 + dx, 200 + dy), s.Walk.Cell(t));
     }
 
     [Fact]

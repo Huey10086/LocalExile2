@@ -47,6 +47,7 @@ public sealed partial class InstanceSessionPoe2
     // What leaves of a batch made for `now`, behind what still waits.
     private IReadOnlyList<byte[]> AfterStarts(IReadOnlyList<byte[]> batch, double now)
     {
+        batch = BlowsAfterDeaths(WithHitStuns(batch), PlayerId);   // InstanceSessionPoe2.StunBar.cs
         if (_heldBack.Count == 0 && _namedStarts.Count == 0) return batch;
         now = Math.Max(now, SentAt?.Invoke() ?? now);
         IReadOnlyList<byte[]> all = _heldBack.Count == 0 ? batch : [.. _heldBack, .. batch];

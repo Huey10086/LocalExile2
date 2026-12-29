@@ -17,6 +17,11 @@ public sealed partial class InstanceSessionPoe2
     private const double LeadSeconds = DecisionSeconds, PaceSeconds = 0.15, ShortestLegSeconds = 0.15;
     // Faster than any walk: a dash, a leap or a teleport is no pace to follow (ours).
     private const double FastestPace = 120;
+    private const double StandsAfterSeconds = 0.06;
+
+    /// <summary>A monster is sent nowhere while it has no way there, as a boss is (env <c>Game_POE2_ONLY_WITH_A_WAY</c>, on unless "0"): one that
+    /// stood in another's body was sent off and stopped again several times a second.</summary>
+    public static bool OnlyWithAWay { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ONLY_WITH_A_WAY") != "0";
 
     // How long a boss that has caught up with a player who moves on stands at most while she is hardly out of his reach (ours).
     private const double CaughtUpSeconds = 0.5;
@@ -35,8 +40,11 @@ public sealed partial class InstanceSessionPoe2
         if (_pace.Count < 2) return default;
         var (first, last) = (_pace[0], _pace[^1]);
         double seconds = last.At - first.At;
-        // She stood still at the last look: no pace, however fast she came.
-        if (seconds <= 0 || last.Cell == _pace[^2].Cell && last.At - _pace[^2].At > 0.02) return default;
+        // She stands: no pace, however fast she came. A walk of 37 cells a second stays on one cell for up to 38 ms, so one look at the same
+        // cell is no stand (each such look had the pack behind her stop for a tick).
+        int same = _pace.Count - 1;
+        while (same > 0 && _pace[same - 1].Cell == last.Cell) same--;
+        if (seconds <= 0 || last.At - _pace[same].At > StandsAfterSeconds) return default;
         var pace = ((last.Cell.X - first.Cell.X) / seconds, (last.Cell.Y - first.Cell.Y) / seconds);
         return Math.Sqrt(pace.Item1 * pace.Item1 + pace.Item2 * pace.Item2) <= FastestPace ? pace : default;
     }
@@ -52,14 +60,18 @@ public sealed partial class InstanceSessionPoe2
         return ahead == player || WayBlockedAt(player, ahead) is null ? ahead : player;
     }
 
+    /// <summary>A monster whose leg ends near a player who stands decides at once too: it strikes, walks on or stops there (env <c>Game_POE2_LEG_END_DECIDES</c>, on
+    /// unless "0": then it stops there and waits for its next decision, up to a quarter of a second). Officially 97 % of the actions after a walk begin out of it.</summary>
+    public static bool LegEndDecides { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_LEG_END_DECIDES") != "0";
+
     // Whether the monster, whose leg is over, is asked for the next one now instead of being stopped: once for each leg, and only when that
-    // leg brought it on (one that a body holds really stands). Near a player who stands it stops as before: there it chooses its place to strike from.
+    // leg brought it on (one that a body holds really stands).
     private bool DecidesAtLegEnd(int i, MonsterState s, (int X, int Y) player, double now)
     {
         if (!ChaseLegsJoin || !s.Aggro || !s.Walk.Walking || now < s.Walk.Arrive || now < s.FreeAt || _playerLife <= 0 || s.LegAsked == s.Walk.Arrive
             || s.NextDecision > now + 1.5 * DecisionSeconds) return false;      // (told to wait longer than decisions are apart: it waits)
         s.LegAsked = s.Walk.Arrive;
-        return s.Walk.CameOn(now) && (PlayerMoves(now) || Distance(s.Walk.Cell(now), player) > MonsterReach(i, s.Target) + SpreadCells);
+        return s.Walk.CameOn(now) && (LegEndDecides && !_bosses.ContainsKey(i) || BossStraightOn && _bosses.TryGetValue(i, out var b) && b.Approach is not null || PlayerMoves(now) || Distance(s.Walk.Cell(now), player) > MonsterReach(i, s.Target) + SpreadCells);
     }
 
     // The same for one who walks with the player (a minion, the copy of her, a pet): asked once for each leg, and only while she moves.
@@ -110,6 +122,19 @@ public sealed partial class InstanceSessionPoe2
                 if (End(cells, turn * Math.PI / 180) is var end && area.Walk(end.X, end.Y) > walls && !Poe2Bodies.Blocked(end, size, bodies)
                     && (turn == 0 || WayBlockedAt(at, end) is null)) return end;
         return leg;
+    }
+
+    // One that has all but caught up with a player who runs away from it runs on with her for the shortest leg. Officially a pack behind her
+    // stops 3.9 times a walked minute, ours stopped 15.6 times: each time for the tick until she was far enough again. Null: it stands.
+    private (int X, int Y)? RunsAlong(MonsterState s, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        var (x, y) = PlayerPace(now);
+        if ((x, y) == default || x * (player.X - at.X) + y * (player.Y - at.Y) <= 0) return null;
+        // Towards where she will be in two decisions, so that it stays behind her and not beside her.
+        double dx = player.X + x * 2 * LeadSeconds - at.X, dy = player.Y + y * 2 * LeadSeconds - at.Y, far = Math.Sqrt(dx * dx + dy * dy);
+        double cells = Math.Min(far, Math.Ceiling(s.Walk.Speed * ShortestLegSeconds) + 1);
+        (int X, int Y) on = (at.X + (int)Math.Round(dx / far * cells), at.Y + (int)Math.Round(dy / far * cells));
+        return WayBlockedAt(at, on) is null ? on : null;
     }
 
     // Whether the next leg is not worth it: the monster has caught up with a player who moves, and stands until its next decision.

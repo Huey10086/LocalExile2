@@ -461,5 +461,88 @@ public class MonsterModsPoe2Tests
             s.Tick(1.05).ToList();
             Assert.Empty(s.GroundEffectsNow);
         }
+
+        [Fact]
+        public void The_aura_of_a_dead_bearer_leaves_its_ally_once()
+        {
+            // The ally strikes the player at (500, 500) for a fixed 10; the bearer stands by without an attack.
+            Poe2Monster Ally() => Monster(505, 500, MonsterRarity.Normal) with
+            {
+                Attack = new Poe2Monsters.Attack(10, 10, 1000, 7, 21391, 26777),
+                Variety = new Poe2Monsters.Variety(Zombie, 1736, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40),
+            };
+            int Strike(InstanceSessionPoe2 x, double from)
+            {
+                int life = x.PlayerLife;
+                for (double t = from; t < from + 1.5; t += 0.05)
+                {
+                    x.Tick(t);
+                    if (x.PlayerLife < life) return life - x.PlayerLife;
+                }
+                return 0;
+            }
+            var alone = Session_(true, Ally());
+            alone.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            int plain = Strike(alone, 0);
+            Assert.True(plain > 0);
+            var s = Session_(true, Monster(480, 500, MonsterRarity.Rare, DamageAura) with { Attack = null }, Ally());
+            s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            Assert.InRange(Strike(s, 0), plain * 1.4 - 1, plain * 1.4 + 1);
+            s.DamageMonsterQuietly(0, 100000, 2).ToList();
+            int removed = 0;
+            for (double t = 2.05; t < 5; t += 0.05) removed += s.RefreshMonsterAuras(t).Concat(s.Tick(t)).Count(m => m[0] == 0x01 && m[1] == 0xec && Convert.ToHexString(m).Contains(s.MonsterId(1).ToString("X8")));
+            Assert.Equal(1, removed);
+            Assert.Empty(s.MonsterAuras(1));
+            Assert.Equal(1, s.MonsterDamageMore(1, 5), 6);
+            Assert.Equal(plain, Strike(s, 5));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void An_ally_between_two_bearers_has_the_aura_once(bool reversed)
+        {
+            Poe2Monster[] bearers = [Monster(100, 100, MonsterRarity.Rare, DamageAura), Monster(160, 100, MonsterRarity.Rare, DamageAura)];
+            if (reversed) Array.Reverse(bearers);
+            var s = Session_(true, [.. bearers, Monster(70, 100, MonsterRarity.Normal)]);
+            s.Handle(AreaGenerated, 0);
+            var found = new List<(double, int)>();
+            double t = 0;
+            foreach (int x in new[] { 70, 130, 190, 300 })                  // the first's radius, both, the second's, neither: 46 cells
+            {
+                t += 1;
+                s.MonsterWalkOf(2).Anchor((x, 100), t);
+                s.RefreshMonsterAuras(t);
+                found.Add((Math.Round(s.MonsterDamageMore(2, t), 6), s.MonsterAuras(2).Count));
+            }
+            Assert.Equal([(1.4, 1), (1.4, 1), (1.4, 1), (1, 0)], found);
+        }
+
+        [Fact]
+        public void Two_lethal_hits_at_once_lay_one_ground()
+        {
+            (int Grounds, int Lost, string Times, int Sent) Kill(int hits)
+            {
+                var s = Session_(false, Monster(500, 500, MonsterRarity.Magic, Heated));
+                s.Handle(AreaGenerated, 0);
+                var sent = new List<byte[]>();
+                for (int i = 0; i < hits; i++) sent.AddRange(s.DamageMonsterQuietly(0, 100000, 1));
+                int most = 0, life = s.PlayerLife;
+                var times = new List<string>();
+                for (int k = 21; k < 200; k++)
+                {
+                    sent.AddRange(s.Tick(k * 0.05));
+                    most = Math.Max(most, s.GroundEffectsNow.Count);
+                    if (s.PlayerLife != life) times.Add($"{k}:{life - s.PlayerLife}");
+                    life = s.PlayerLife;
+                }
+                Assert.Empty(s.GroundEffectsNow);
+                return (most, 100 - s.PlayerLife, string.Join(' ', times), sent.Count);
+            }
+            var one = Kill(1);
+            Assert.Equal(1, one.Grounds);
+            Assert.True(one.Lost > 0);
+            Assert.Equal(one, Kill(2));
+        }
     }
 }

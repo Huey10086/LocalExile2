@@ -547,4 +547,48 @@ public class MonsterHitSyncPoe2Tests : SharedState
         Assert.Equal(stun, sent[1]);
         Assert.Equal(InstanceCombatPoe2.LifeUpdate(Prowler, 7), sent[2]);
     }
+
+    [Theory]
+    [InlineData(58, false)]
+    [InlineData(58, true)]
+    [InlineData(15, false)]
+    [InlineData(15, true)]
+    public void Overlapping_hits_of_two_attackers_never_give_life_back(uint life, bool swapped)
+    {
+        if (!Poe2AnimationClips.Enabled || !InstanceSessionPoe2.ActionSequences || !InstanceSessionPoe2.MonsterHitSync || !InstanceSessionPoe2.DeferredDamage) return;
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Werewolves/WerewolfProwler1", 600, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1500, MaximumAttackDistance: 12, MovementSpeed: 7, MaxAgroRange: 60, AttackEffect: 1195, ContactMs: 727);
+        // Two at once strike in turns a quarter of a second apart; the second one's attack speed brings its contact back to the first one's.
+        var quick = new Poe2MonsterRarity.Mod("Quick", 1, "", true, 1, ["MonsterSpeed"], [("attack_and_cast_speed_+%", 1, 100)], [("default", 1)], false);
+        var table = new Poe2MonsterRarity.Table(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>> { [MonsterRarity.Magic] = [] }, [quick], [], [], new Dictionary<string, IReadOnlyList<string>>());
+        Poe2Monster Prowl(int x, int damage) => new(variety.Id, 600, 4, new MonsterObjectPoe2(x, 200, 20, MonsterObjectPoe2.BaseComponents), variety, null, new Poe2Monsters.Attack(damage, damage, 1500, 12, 21391, 26777) with { ContactMs = 727 });
+        int overlapping = 0;
+        string seen = "";
+        for (int far = 50; far <= 66; far++)
+        {
+            Poe2Monster[] two = [Prowl(204, 10), Prowl(196, 7)];
+            if (swapped) Array.Reverse(two);
+            two[1] = Poe2MonsterRarity.With(two[1], Poe2MonsterRarity.Create(table, MonsterRarity.Magic, [new ItemMod(ModSection.Explicit, 1, [far])], []), visuals: false);
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: two, random: new Random(1)) { AnimationClips = Clips };
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            var told = new List<(double At, int Life)>();
+            var hits = new List<double>();
+            for (int k = 0; k <= 140; k++)
+            {
+                double t = k * 0.01;
+                foreach (var m in session.Tick(t))
+                {
+                    if (IsHit(m)) hits.Add(t);
+                    if (IsLife(m) && Enumerable.Range(0, 59).FirstOrDefault(v => m.SequenceEqual(InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, v)), -1) is >= 0 and var v) told.Add((t, v));
+                }
+            }
+            Assert.Equal(2, hits.Count);
+            Assert.NotEmpty(told);
+            Assert.All(told.Zip(told.Skip(1)), p => Assert.True(p.Second.Life <= p.First.Life, string.Join(' ', told)));
+            Assert.Equal(Math.Max(0, (int)life - 17), told[^1].Life);
+            Assert.Equal(told[^1].Life, session.PlayerLife);
+            if (far % 4 == 2) seen += $" {far}: {string.Join(',', hits)} / {string.Join(',', told)}";
+            if (hits[1] > hits[0] && hits[1] <= told[0].At) overlapping++;
+        }
+        Assert.True(overlapping > 0, seen);
+    }
 }

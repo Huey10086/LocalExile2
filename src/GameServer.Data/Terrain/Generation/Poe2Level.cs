@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using GameServer.Core.World;
 
 namespace GameServer.Data.Terrain.Generation;
 
@@ -82,6 +83,14 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
     public IReadOnlyList<Poe2PlacedObject> TileChests { get; init; } = [];
 
+    /// <summary>The monster spawners the level's tiles place (<see cref="AreaObjects.Poe2TileSpawners"/>), apart from
+    /// <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
+    public IReadOnlyList<Poe2PlacedObject> TileSpawners { get; init; } = [];
+
+    /// <summary>The Conquerors league's camps in the level's rooms (<see cref="AreaObjects.Poe2Camps"/>), apart from
+    /// <see cref="Objects"/>: the league's rooms have them whatever league the server stands for.</summary>
+    public IReadOnlyList<Poe2Camp> Camps { get; init; } = [];
+
     /// <summary>Every NPC type a tile of the level's TileSets can place (<see cref="AreaObjects.Poe2TileSetNpcTypes"/>),
     /// for `lg.ps1 poe2 objects` (server_objects.py's type list); only when <see cref="Generate"/> is asked for them.</summary>
     public IReadOnlyCollection<string> TileSetNpcTypes { get; init; } = [];
@@ -115,13 +124,15 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>Generates (area, seed) from PoE2's game files: the layout (<see cref="LevelGenerator"/>, the world-map
     /// pre-pass included), the walk grid with the doodads' collision, the objects and the exit rooms. Throws where the
     /// port stops (the stage is in the message); a doodad stage that stops leaves the walk grid without the rest of the
-    /// doodads, with a note.</summary>
-    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false)
+    /// doodads, with a note. The client takes <paramref name="league"/> (the topology variant) and
+    /// <paramref name="worldMapSeed"/> from S→C 0x1e: both sides need the same.</summary>
+    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false,
+        int? league = null, uint worldMapSeed = 0, string? leagueSite = null)
     {
         var clock = Stopwatch.StartNew();
-        var area = LoadArea(read, areaId);
+        var area = LoadArea(read, areaId) with { WorldMapSeed = worldMapSeed, Conquerors = leagueSite };
         var notes = new List<string>();
-        var result = LevelGenerator.Generate(files, area, seed, DefaultVariant, notes: notes);
+        var result = LevelGenerator.Generate(files, area, seed, league ?? DefaultVariant, notes: notes);
         var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
         walk.OwnShapes = ShotShapesIn(areaId, Environment.GetEnvironmentVariable("Game_POE2_SHOT_SHAPES"));
         var stage = new DoodadStage(files, result.Random, result.Grid, walk, notes);
@@ -142,13 +153,16 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
         { Milliseconds = clock.ElapsedMilliseconds, Projectile = walk.Projectile, ShotShapes = walk.OwnShapes, Hulls = stage.HullsOf(objects), Heights = ground, Points = AreaObjects.RoomPoints(result), Telepads = Poe2Transitions.Telepads(result), Bosses = BossesOf(read, areaId), RoomTags = Poe2InAreaTransitions.RoomTags(result),
           EntranceSets = Poe2Exits.Sets(result), Teleports = Poe2Teleports.Of(result, files.Text, ClientString, notes),
-          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation,
+              Poe2SwitchDoors.IsPart(o.Type) ? HeightOf(o, ground, result) : null) { Pose = o.Pose })],
           // The model the client built for the record when it loaded the tile (TileObject.ClientModel): a story glyph's
           // type (StoryGlyphBase) has none of its own, so without it the glyph is clickable but not drawn (live
           // 2026-12-01), and the record's .ao alone is no file (the client stops: "… is non-virtual and does not have a
           // physical file").
-          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation, HeightOf(o, ground, result)))],
-          TileChests = [.. AreaObjects.Poe2TileChests(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation, HeightOf(o, ground, result)) { Pose = o.Pose })],
+          TileChests = [.. AreaObjects.Poe2TileChests(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation) { Pose = o.Pose })],
+          TileSpawners = [.. AreaObjects.Poe2TileSpawners(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          Camps = AreaObjects.Poe2Camps(files, result),
           TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
     }
 

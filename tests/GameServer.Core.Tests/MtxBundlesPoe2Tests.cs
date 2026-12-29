@@ -216,4 +216,51 @@ public class MtxBundlesPoe2Tests
         finally { File.Delete(path); }
         Assert.Same(Poe2ShopBundles.Empty, Poe2ShopBundles.Load(path));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_cosmetic_named_twice_in_a_bundle_is_owned_and_told_once(bool lists)
+    {
+        var twice = new Poe2ShopBundles.Bundle("Twice", "Twice", 90, false, [new(Helmet.Id, 1, Helmet.Hash), new("AnotherNameOfIt", 1, Helmet.Hash), new(Helmet.Id, 2, Helmet.Hash)]);
+        var shop = InWorld(200, bundles: new([twice]), sendLists: lists);
+        var once = InWorld(200, bundles: new([twice with { Parts = [new(Helmet.Id, 1, Helmet.Hash)] }]), sendLists: lists);
+        Assert.Equal(once.Session.Handle(Purchase("Twice", 90), 1), shop.Session.Handle(Purchase("Twice", 90), 1));
+        Assert.Equal((110u, Helmet.Hash), (shop.Session.ShopPoints, Assert.Single(shop.Session.OwnedMicrotransactions)));
+        var (points, owned) = Assert.Single(shop.Saved);
+        Assert.Equal((110u, Helmet.Hash), (points, Assert.Single(owned)));
+
+        var again = InWorld(points, owned, new([twice]), sendLists: lists);
+        Assert.Equal([Helmet.Hash], again.Session.OwnedMicrotransactions);
+        Assert.Equal(InWorld(points, [Helmet.Hash], new([twice]), sendLists: lists).Session.EnterWorld(), again.Session.EnterWorld());
+        Assert.NotEqual(InstanceShopPoe2.Success, ResultOf(Assert.Single(again.Session.Handle(Purchase("Twice", 90), 1))));
+        Assert.Equal(110u, again.Session.ShopPoints);
+    }
+
+    sealed class LaterGrants : IPoe2ShopPartGrants
+    {
+        public string? Refused = "PremiumStashTab";
+        public List<string> Granted { get; } = [];
+        public bool CanGrant(string itemId, int quantity) => itemId != Refused;
+        public void Grant(string itemId, int quantity) => Granted.Add(itemId);
+    }
+
+    [Fact]
+    public void A_last_part_that_is_refused_leaves_nothing_of_the_parts_before_it()
+    {
+        var mixed = new Poe2ShopBundles.Bundle("Mixed", "Mixed", 300, false, [new(Helmet.Id, 1, Helmet.Hash), new("CurrencyTab", 1, 0), new("PremiumStashTab", 1, 0)]);
+        var grants = new LaterGrants();
+        var shop = InWorld(1000, bundles: new([mixed]), grants: grants);
+        for (int again = 0; again < 2; again++)
+        {
+            Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(Assert.Single(shop.Session.Handle(Purchase("Mixed", 300), 1))));
+            Assert.Equal((1000u, 0, 0, 0), (shop.Session.ShopPoints, shop.Session.OwnedMicrotransactions.Count, grants.Granted.Count, shop.Saved.Count));
+        }
+        grants.Refused = null;
+        var sent = shop.Session.Handle(Purchase("Mixed", 300), 2);
+        Assert.Equal((InstanceShopPoe2.Success, 700u), (ResultOf(sent[^1]), shop.Session.ShopPoints));
+        Assert.Equal(["CurrencyTab", "PremiumStashTab"], grants.Granted);
+        Assert.Equal([Helmet.Hash], shop.Session.OwnedMicrotransactions);
+        Assert.Equal(700u, Assert.Single(shop.Saved).Points);
+    }
 }

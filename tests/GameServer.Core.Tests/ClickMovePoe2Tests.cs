@@ -119,4 +119,26 @@ public class ClickMovePoe2Tests
         }
         Assert.Equal((220, 200), s.Walk.Cell(5));
     }
+
+    [Fact]
+    public void A_redirected_click_let_go_before_the_turn_keeps_its_last_place()
+    {
+        var s = Start((x, y) => x != 210 || y > 205);
+        s.Handle(Click(20, 0), 0);
+        s.Tick(.2);
+        var at = s.Walk.Cell(.4);
+        s.Handle(Convert.FromHexString($"01A900{218:X8}{190:X8}20002909"), .4);   // the cursor to (218, 190)
+        s.Handle(Convert.FromHexString("01AD002000290900"), .45);
+        s.Handle(Convert.FromHexString("01A800000000140000000020002909"), .5);                    // too late
+        var sent = new List<byte[]>();
+        for (double t = .5; t < 12; t += 1 / 30.0)
+        {
+            sent.AddRange(s.Tick(t));
+            var cell = s.Walk.Cell(t);
+            Assert.True(cell.X != 210 || cell.Y > 205);
+        }
+        Assert.Equal((218, 190), s.Walk.Cell(12));
+        Assert.Single(sent, m => m.SequenceEqual(InstanceMovementPoe2.DirectionMoveEcho(s.PlayerId, 0, 0, 218, 190)));
+        Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceMovementPoe2.DirectionMoveEcho(s.PlayerId, 0, 0, 220, 200)));
+    }
 }

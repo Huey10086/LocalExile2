@@ -12,10 +12,12 @@ public sealed class PlayerBodiesPoe2Tests
     const int Size = 3, Reach = 4 + Size;   // the player's body and the monster's
 
     // The Warrior at (200, 200), open ground of 20 x 20 tiles, and monsters without an attack: they stand.
-    static InstanceSessionPoe2 InWorld(bool bodies, Func<int, int, bool>? walkable, params (int X, int Y)[] monsters)
+    static InstanceSessionPoe2 InWorld(bool bodies, Func<int, int, bool>? walkable, params (int X, int Y)[] monsters) => InWorld(bodies, walkable, Size, 0, monsters);
+
+    static InstanceSessionPoe2 InWorld(bool bodies, Func<int, int, bool>? walkable, int size, int secondary, params (int X, int Y)[] monsters)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents],
-            AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 70, ObjectSize: Size);
+            AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 70, ObjectSize: size, SecondarySize: secondary);
         walkable ??= (_, _) => true;
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
                 Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkable: walkable,
@@ -117,5 +119,34 @@ public sealed class PlayerBodiesPoe2Tests
         cells = Cells(open, 1);
         Assert.All(cells, c => Assert.True(Square(c, (225, 200)) >= Size * Size, $"{c} is in the monster"));
         Assert.True(cells[^1].X > 235, $"{cells[^1]}");          // round it on open ground
+    }
+
+    // Two rolls of the real client beside the Miller (2026-12-27, records 32780 and 32797; object_size 5, secondary 8), here from
+    // (200, 200): where he stood, the aim, and a cell the client's roll came to. It went straight past him, 7 to 8 cells from his middle; by a
+    // walk's rule (8 + 4 cells) the server's went round him or stood, and was up to 32 cells off.
+    [Theory]
+    [InlineData(-2, -12, -2, -2, -34, -33)]
+    [InlineData(-11, 0, -2, 2, -26, 27)]
+    public void A_roll_goes_past_a_large_body_by_its_object_size(int bossX, int bossY, int aimX, int aimY, int toX, int toY)
+    {
+        double Off(bool byObjectSize)
+        {
+            var session = InWorld(true, null, 5, 8, (200 + bossX, 200 + bossY));
+            session.RollBodiesByObjectSize = byObjectSize;
+            session.Handle(Roll(aimX, aimY), 0);
+            return Cells(session, 1).Min(c => Math.Sqrt(Square(c, (200 + toX, 200 + toY))));
+        }
+        Assert.InRange(Off(true), 0, 2);
+        Assert.True(Off(false) > 4, $"{Off(false)}: the case does not tell the two rules apart");
+    }
+
+    // The walk keeps the larger size: 8 and the player's 4.
+    [Fact]
+    public void A_walk_keeps_off_a_large_body_by_its_larger_size()
+    {
+        var session = InWorld(true, null, 5, 8, (225, 200));
+        session.Handle(Move(180, 0), 0);
+        double nearest = Cells(session, 1.5).Min(c => Math.Sqrt(Square(c, (225, 200))));
+        Assert.True(nearest >= 11.5 && nearest < 13, $"{nearest}");   // (between two corners of the path half a cell nearer than 12)
     }
 }

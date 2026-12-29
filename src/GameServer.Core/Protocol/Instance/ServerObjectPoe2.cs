@@ -21,7 +21,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// type vtables have <c>ret 0</c> as the component builder), so no bytes and no component index. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
 /// <item>ControlZone, LimitedLifespan, Brackets: no data (each component's creation reader is <c>ret 0</c>, build 27491293).
-/// Buffs: u16 count 0. TriggerableBlockage: u8 0 (reader 0x142236b30: anything else is followed by its cells).</item>
+/// Buffs: u16 count 0. TriggerableBlockage: u8 0, or for a <see cref="Shut"/> door u8 1 and a u8 count 0 (reader 0x142236b30).</item>
 /// <item>Life and Actor, of an NPC that is no monster (the interlude's Djinn order): as a monster's, with its .ot's
 /// base_maximum_life (<see cref="MaximumLife"/>); at life 0 the Actor's reader (0x14252fc30) would want a death's data.</item>
 /// </list>
@@ -81,6 +81,9 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// fixed height (Agents/docs/protocol/17-npcs.md "Height", PoE1's town NPCs on their piers).</para>
     /// </summary>
     public float? Height { get; init; }
+
+    /// <summary>Its level line's lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public World.Poe2Pose? Pose { get; init; }
 
     /// <summary>The parts (shared states by name, or <see cref="World.Poe2QuestTriggers.Transition"/>) whose quest flag
     /// change is sent to the object in place (S→C 0x2f9 to its StateMachine and Transitionable) instead of creating it
@@ -262,6 +265,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     World.Poe2ServerObjects.InteractionKeys KindInteraction =>
         IsCheckpoint ? new(2, 10) : IsWaypoint ? new(5, 10) : IsStash || IsGuildStash ? new(3) : IsHealingWell ? new(8) : new(4, 15);
 
+    /// <summary>The clip the object is in when the client gets it: its place in the rig's .ast, how far it is and its speed (1.0 client: written at
+    /// 0x1421d1a2b, read at 0x1421d1fd9; Animated's flag 0x08, which serialise_animation_progress is for). Null: the .ao's default clip from its start.</summary>
+    public (int Row, float Progress, float Speed)? Clip { get; init; }
+
+    /// <summary>With <see cref="Clip"/>: the clip that follows it, and a float whose meaning is not known (Animated's flag 0x20, read at 0x1421d20fe,
+    /// handed to the client's own queue of clips, 0x14208a830; 1 here).</summary>
+    public int? ClipThen { get; init; }
+
     /// <summary>The type's define_shared_timer count (quest-objects.json "sharedTimers").</summary>
     public int SharedTimers { get; init; }
 
@@ -325,6 +336,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// Cemetery's memorial gate blockers and arena exit door), or null.</summary>
     public World.Poe2QuestBlocking.Keys? Blocking { get; init; }
 
+    /// <summary>Its TriggerableBlockage closes the ground under it (as <see cref="ChestObjectPoe2.Blocking"/>): a door whose switch
+    /// was not used yet (<see cref="World.Poe2SwitchDoors"/>).</summary>
+    public bool Shut { get; init; }
+
     /// <summary>The type's body from the data (server_objects.py's "body"); null in an older file.</summary>
     public World.Poe2QuestBlocking.Keys? Body { get; init; }
 
@@ -353,15 +368,19 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
                 // Monster.ot has 0 (the Gateway sends the player 0 and the monsters 1).
                 case "Positioned":
-                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
-                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose);
                     break;
-                case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
+                case "Animated":
+                    w.U8((byte)((Model is null ? 0 : 1) | (Clip is null ? 0 : ClipThen is null ? 8 : 0x28)));
+                    if (Model is not null) w.WStr32(Model);
+                    if (Clip is { } clip) w.I32(clip.Row).F32(clip.Progress).F32(clip.Speed);
+                    if (Clip is not null && ClipThen is { } then) w.I32(then).F32(1);
+                    break;
                 // The checkpoints' type reads no byte (no_dynamic_serialisation): it stands for the tasks' then.
                 case "InteractionAction":
                     w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
                     break;
-                case "TriggerableBlockage": w.U8(0); break;
+                case "TriggerableBlockage": if (Shut) w.U8(1).U8(0); else w.U8(0); break;   // on, no section named: all of the model's
                 case "NPC": w.U8(1).U8(0xff); break;
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Buffs": w.U16(0); break;
@@ -474,7 +493,7 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// (64 NPCTalk rows have both NPCTextAudio and FinishNPCChat: Finn's "Ominous Altars" 208/209 with
     /// NPCTextAudio 7638/7639, Una's "Gather the Runes" 152). Ended at the choice, their lines were never heard. Music
     /// (the songs, live with the chat ended at once: the client's Script2 plays them) keeps that.</summary>
-    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip";
+    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip" or "Glyph";
 
     /// <summary>Whether the row runs at the click on its NPC, with no list first: it has no line to choose and no talk to hear, and its
     /// script ends the chat (Doryani at the time portal, A3CataclysmStop; the Hooded One before the cocoons). Whether the client would
@@ -486,6 +505,11 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     public bool Available(IReadOnlySet<string> questFlags, string? area = null) =>
         (area is null || Areas is null || Areas.Contains(area)) && (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains)
         && !(World.Poe2Benches.HandInOf(Script) is { Item: null } unlock && questFlags.Contains(unlock.Unlocks));   // Farrow raises the anvil once
+
+    /// <summary>Whether the talk is still to be heard: a flag of its QuestFlags1 (<see cref="Start"/>) is not set. The
+    /// story glyphs' is NEVER_SET, which the data leaves out: theirs plays at every click.</summary>
+    public bool Unheard(IReadOnlySet<string> questFlags) =>
+        Category == "Glyph" || Category is "Quests" or "Gossip" && (Start ?? []).Any(f => f != NeverSet && !questFlags.Contains(f));
 
     /// <summary>The flags the Script sets at once with SetQuestFlag(flag), or for the party or the session (this server keeps
     /// them all with the character).</summary>

@@ -1,5 +1,5 @@
 """The MonsterVarieties Ids (without "Metadata/Monsters/") the campaign's rooms place by a plain named point, with or without
-"force:". FIGHTERS are placed as enemies and need a row in monster-varieties-later.json; OTHERS are not (room_monsters.py says
+"force:", or as an object of its own ("<Id>@0" with a place and a model). FIGHTERS are placed as enemies and need a row in monster-varieties-later.json; OTHERS are not (room_monsters.py says
 why for each and stops when a name is in the wrong list)."""
 
 FIGHTERS = [
@@ -13,6 +13,7 @@ FIGHTERS = [
     "BoneCultists/BoneCultist_Necromancer/BoneCultist_NecromancerBoss",
     "BoneCultists/BoneCultists_Beast/BoneCultistBeastRashidaLM",
     "BrineMaiden/BrineMaiden",
+    "Conquerors/Encounters/CourtGuardsClearfell",
     "DrudgeMiners/DrudgeBedrockBlasterMinecart_",
     "EyeSpawner/BeastEyeSpawner",
     "GinsengBabies/GinsengBabyMediumSubmerged",
@@ -25,6 +26,7 @@ FIGHTERS = [
     "Pirates/PirateBarrel",
     "SummonedPhantasm/HusbandWifeSpiritsWild",
     "Taniwha/RiverTaniwhaTropicalIsland_",
+    "TerracottaGuardians/StoneGuardianSickleShieldAmbush",
     "TerracottaGuardians/TerracottaGuardianSceptre",
     "TerracottaGuardians/TerracottaGuardianSceptreAmbush__",
     "TerracottaGuardians/TerracottaGuardianSceptreFormation",
@@ -35,6 +37,7 @@ FIGHTERS = [
     "TheScientists3/Scientist3Guard",
     "TumourMonsters/Statue06/TumourStatue6",
     "TumourMonsters/Statue07/TumourStatue7_",
+    "TwilightOrderSorceror/TwilightOrderSorcererPraying",
     "TwilightOrderSoldiers/TwilightOrderAssassin",
     "TwilightOrderSoldiers/TwilightOrderSoldierHarbourStationaryGuard",
     "TwilightOrderSoldiers/TwilightOrderSoldierSquareLandmark",
@@ -53,8 +56,12 @@ FIGHTERS = [
     "VaalSavage/CannibalTribeShaman",
     "VaalSavage/CannibalTribeSpearMelee",
     "VaalSavage/CannibalTribeSpearThrower",
+    "VaseMonster/VaseMonsterUndercroft",
     "VaseMonster/VaseMonster_",
     "VultureZombie/VultureDemonWall",
+    "Wolves/RottenWolfDead",
+    "Zombies/CourtGuardZombieAxe",
+    "Zombies/CourtGuardZombieUnarmed",
 ]
 
 OTHERS = [
@@ -67,7 +74,6 @@ OTHERS = [
     "BoneCultists/BoneCultist_Zealots/BoneCultistZealotSummoner_02",
     "BoneGolem/BoneGolemCultist",
     "ChimeraWetlandsBoss/ChimeraWetlandsPillar",
-    "Conquerors/Encounters/CourtGuardsClearfell",
     "FallenKarui/LivingKaruiOneHandMace_LandmarkAlly",
     "FallenKarui/LivingKaruiOneHandMace_ReturnFromBattle",
     "FallenKarui/LivingKaruiOneHandMace_ReturnToBattle",
@@ -102,5 +108,6 @@ OTHERS = [
     "TwilightOrderSoldiers/TwilightOrderGuardBossSquareMiniboss",
     "TwilightOrderSorceror/TwilightOrderSorcererChurchAmbush",
     "VaalMonsters/ViperNapuatzi/ViperNapuatzi",
-    "Wolves/RottenWolfDead",
+    "VaalSavage/SavageEffigy",
+    "VaalSavage/SavageEffigy04",
 ]

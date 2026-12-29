@@ -63,7 +63,9 @@ was, marked unconfirmed.
 ## What the server does at a threshold (2026-12-27)
 
 - **Real change.** Something of its own happens as the phase begins: a clip or an action, a time without damage, a kneel, adds, a new form. A hit stops at the
-  threshold, the change cuts the action in progress (not a leap, a teleport or a charge) and the hits still to come of it are dropped. A phase may say so itself
+  threshold. A change with a clip of its own (an enter effect or a basic action) waits until the action in progress is over, because the client plays it no
+  sooner (or drops it); he stays held at the threshold until then, and his next action comes when the clip has ended. A change without a
+  clip cuts the action in progress (not a leap, a teleport or a charge) and the hits still to come of it are dropped. A phase may say so itself
   (`BossPhasePoe2.RealChange`) where a page names the change and the server plays nothing of it yet. Which thresholds are real changes is our reading, one by one,
   after the 0.2.0 notes ("a boss that must do something at a life threshold becomes immune until it has done it").
 - **Step.** The phase only adds or takes away moves. It holds nobody; he finishes what he does. `Game_POE2_BOSS_PHASE_FLOW=0` holds at every threshold until his

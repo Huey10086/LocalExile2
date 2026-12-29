@@ -28,6 +28,9 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
     /// <see cref="World.Poe2Benches.LeagueBits"/>; wave 106, not seen live). Null or empty: an empty set.</summary>
     public IReadOnlyCollection<int>? LeagueQuestFlags { get; init; }
 
+    /// <summary>The Player component's input device (+0x44f; 1.0.1 only): <see cref="PlayerInputPoe2.Gamepad"/>, or 0 for the mouse.</summary>
+    public byte InputDevice { get; init; }
+
     /// <summary>The Runic Ward: full, the maximum among <see cref="Stats"/>.</summary>
     public uint Ward => (uint)Math.Max(0, (Stats ?? []).FirstOrDefault(s => s.Key == Poe2CharacterStats.MaximumWard).Value);
 
@@ -94,7 +97,9 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // The second set: the league quest flags (PoE1's order; wave 106, only with Game_POE2_BENCHES), else empty.
         if (LeagueQuestFlags is { Count: > 0 } league) InstanceQuestsPoe2.WriteFlagSet(w, league);
         else w.U16(0);
-        w.Zeros(Poe2Build.Is100 ? 15 : 14);
+        // 1.0.1 (reader 0x1420f49b0): the six bytes, two u16 keys, u8 flags and u8 +0x20d, then the input device (+0x44f, 0x1420f4f19).
+        if (Poe2Build.Is101) w.Zeros(11).U8(InputDevice).Zeros(3);
+        else w.Zeros(Poe2Build.Is100 ? 15 : 14);
         // Inventories (vtable 0x1434c8c38, read 0x141d82bc0): u8 count of (u8 visual slot, the character screen's
         // record 0x1426c41a0), then a u8 count of a second list (none).
         w.U8((byte)(Visible?.Count ?? 0));

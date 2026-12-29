@@ -154,7 +154,7 @@ public class GeometryTriggerPoe2Tests : SharedState
             Skills: Poe2Bosses.SkillsFor(table.Find(Act1BossScripts.Beira)!, 2, attack)), v, Level2, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [beira], random: new Random(1)) { BossTable = table };
-        var move = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "GTCarrionCroneIceSpikeFieldEnemyTargeted");
+        var move = Act1BossScripts.BeiraByGuides.Phases[0].Moves.Single(m => m.Effect == "GTCarrionCroneIceSpikeFieldEnemyTargeted");
         session.OverrideBoss(Act1BossScripts.Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         Act1BossScripts.SpawnedObjects = spawned;
@@ -171,6 +171,9 @@ public class GeometryTriggerPoe2Tests : SharedState
     static bool CreatesSpike(byte[] m) => m.Length > 17 && m[0] == 0x02 && m[1] == 0xf7
         && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)) == InstanceEntities.ObjectTypeHash(IceSpike);
 
+    // The first of a spike's three stages, one for each wave: the sign, its clip held.
+    static bool IsSign(byte[] m) => CreatesSpike(m) && Convert.ToHexString(m).Contains("08" + "03000000" + "00000000" + "00000000");
+
     [Fact]
     public void Beiras_targeted_field_creates_the_spikes_on_the_server_and_the_first_one_on_the_player_hits()
     {
@@ -178,16 +181,21 @@ public class GeometryTriggerPoe2Tests : SharedState
         try
         {
             var session = Beira(Poe2Bosses.Parse(Json));
-            var sent = Run(session, 0, 4);
+            var sent = Run(session, 0, 2);
             var spikes = sent.Where(CreatesSpike).ToList();
-            Assert.Equal(6, spikes.Count);                           // six waves of one spike (no walk map: every cell)
+            Assert.Equal(6, spikes.Count);                           // six waves of one spike (no walk map: every cell): the signs, their clip held
+            Assert.All(spikes, m => Assert.Contains("08" + "03000000" + "00000000" + "00000000", Convert.ToHexString(m)));
+            Assert.DoesNotContain(sent, m => m[0] == 0x01 && m[1] == 0xcd);
+            sent.AddRange(Run(session, 2.05, 7));
+            Assert.Equal(18, sent.Count(CreatesSpike));              // the sign, the spike, its withering
+            Assert.Equal(6, sent.Count(m => CreatesSpike(m) && Convert.ToHexString(m).Contains("08" + "01000000" + "00000000" + "0000803F")));
             // The first spike stands on the player's cell: Positioned's x, y follow the type and the blob's length.
             var first = spikes[0];
             int blob = 17 + 1;                                       // after the type: the compact blob length
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 2)));   // the blob is little-endian
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 6)));
             Assert.Contains(sent, m => m[0] == 0x01 && m[1] == 0xcd);  // its hit at the clip's contact
-            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // removed when offering_start_01 (2 s) ends
+            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // each stage goes
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }
@@ -202,6 +210,74 @@ public class GeometryTriggerPoe2Tests : SharedState
             Assert.DoesNotContain(Run(withoutRows, 0, 4), CreatesSpike);
             var off = Beira(Poe2Bosses.Parse(Json), spawned: false);
             Assert.DoesNotContain(Run(off, 0, 4), CreatesSpike);
+        }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
+    }
+
+    [Fact]
+    public void Waves_on_contacts_come_with_them_however_uneven_and_however_long_the_tick()
+    {
+        // One clip with five uneven contacts; the row's own 1000 ms over six waves, or a wave a contact.
+        double[] contacts = [0.2, 0.23, 0.9, 0.95, 1.4];
+        const string ao = "Metadata/Monsters/Hags/UrchinHagBoss.ao";
+        var clips = new Poe2AnimationClips(
+            new Dictionary<string, Poe2AnimationClips.Variety> { [Act1BossScripts.Beira] = new([ao], false, true, new Dictionary<string, Poe2AnimationClips.Key> { ["Revive"] = new([new Poe2AnimationClips.Entry("revive_01")]) }) },
+            new Dictionary<string, Poe2AnimationClips.Rig> { [ao] = new(null, new() { ["revive_01"] = new(3000, new() { ["contact"] = [.. contacts.Select(c => (int)Math.Round(c * 1000))] }) }) },
+            []);
+        List<double> Spikes(int mode, double step)
+        {
+            var session = Beira(Poe2Bosses.Parse(Json.Replace("\"mode\":2", $"\"mode\":{mode}")));
+            session.AnimationClips = clips;
+            double start = -1;
+            var at = new List<double>();
+            for (int k = 0; k * step < 5; k++)
+                foreach (var m in session.Tick(k * step))
+                {
+                    if (start < 0 && m[0] == 0x01 && m[1] == 0xc8) start = k * step;
+                    if (IsSign(m)) at.Add(k * step - start);
+                }
+            return at;
+        }
+        bool previous = Act1BossScripts.SpawnedObjects;
+        try
+        {
+            Act1BossScripts.SpawnedObjects = true;
+            foreach (double step in new[] { 0.01, 0.5 })
+            {
+                var spread = Spikes(2, step);
+                Assert.Equal(6, spread.Count);
+                for (int w = 0; w < 6; w++) Assert.InRange(spread[w] - (0.2 + w / 6.0), -1e-6, step + 1e-6);
+                var struck = Spikes(3, step);
+                Assert.Equal(contacts.Length, struck.Count);
+                for (int w = 0; w < contacts.Length; w++) Assert.InRange(struck[w] - contacts[w], -1e-6, step + 1e-6);
+            }
+        }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void An_undecoded_row_borrows_no_place_from_its_neighbour(bool reversed, bool playedIsDecoded)
+    {
+        const string played = "GTCarrionCroneIceSpikeFieldEnemyTargeted", neighbour = "GTNeighbour";
+        using var doc = System.Text.Json.JsonDocument.Parse(Json);
+        var skills = doc.RootElement.GetProperty("bosses")[0].GetProperty("skills").EnumerateArray().Select(s => s.GetRawText()).ToList();
+        string other = skills[2].Replace(played, neighbour).Replace("6223", "6224").Replace("\"row\":519", "\"row\":520");
+        string Undecoded(string row) => row.Replace("\"shape\":1", "\"shape\":5");
+        string[] rows = playedIsDecoded ? [skills[2], Undecoded(other)] : [Undecoded(skills[2]), other];
+        if (reversed) Array.Reverse(rows);
+        string head = Json[..(Json.IndexOf("\"skills\":[", StringComparison.Ordinal) + 10)];
+        var table = Poe2Bosses.Parse(head + string.Join(',', [skills[0], skills[1], .. rows]) + "]}]}");
+        var row = table.Find(Act1BossScripts.Beira)!.Skills.ToDictionary(s => s.Id);
+        Assert.Equal((519, playedIsDecoded), (row[played].Trigger!.Row, row[played].Trigger!.Supported));
+        Assert.Equal((520, !playedIsDecoded), (row[neighbour].Trigger!.Row, row[neighbour].Trigger!.Supported));
+        bool previous = Act1BossScripts.SpawnedObjects;
+        try
+        {
+            Assert.Equal(playedIsDecoded ? 6 : 0, Run(Beira(table), 0, 4).Count(IsSign));
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }

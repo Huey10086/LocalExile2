@@ -70,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
         if (use.Own(0, RodChains) is not int chains) return;
         double seconds = use.Value(0, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier;
         int limit = StandingLimit(use, use.Value(0, RodLimit));
-        DropRods(_rods.Take(_rods.Count - limit + 1).ToList());
+        DropRods(_rods.Take(_rods.Count - limit + 1).ToList(), now);
         // The gem's quality: a chance to burst once more where it lands.
         if (use.Own(0, "lightning_rod_%_chance_for_additional_burst_on_landing") is int again && StormRandom.Next(100) < again)
             Schedule(now, t => AttackArea(use, 0, cell, SetRadius(use, 0), t));
@@ -102,12 +102,17 @@ public sealed partial class InstanceSessionPoe2
         return id;
     }
 
-    private void DropRods(IReadOnlyList<GroundRod> rods)
+    /// <summary>A rod that is spent or over plays its death and is gone a second later (recorded on the official server, 50 rods).</summary>
+    public const double RodGoneSeconds = 1.0;
+
+    private void DropRods(IReadOnlyList<GroundRod> rods, double now)
     {
         foreach (var rod in rods)
         {
             _rods.Remove(rod);
-            if (rod.Id != 0) _stormMessages.Add(RemoveWorldObject(rod.Id));
+            if (rod.Id == 0) continue;
+            _stormMessages.Add(InstanceCombatPoe2.LifeUpdate(rod.Id, 0));
+            _removals.Add((now + RodGoneSeconds, rod.Id));
         }
     }
 
@@ -123,7 +128,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> StormTick(double now)
     {
         StandingTick(now);
-        DropRods(_rods.Where(r => now >= r.Until || r.ChainsLeft <= 0 && !r.Charging).ToList());
+        DropRods(_rods.Where(r => now >= r.Until || r.ChainsLeft <= 0 && !r.Charging).ToList(), now);
         DropTornados(_tornados.Where(t => now >= t.Until || t.HitsLeft <= 0).ToList());
         var sent = StormMessages();
         sent.AddRange(SpearTick(now));

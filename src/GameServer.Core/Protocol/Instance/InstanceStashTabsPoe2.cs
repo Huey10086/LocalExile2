@@ -58,10 +58,13 @@ public static class InstanceStashTabsPoe2
     /// <summary>The tab record of bought tab <paramref name="saved"/> at <paramref name="index"/> of its list, stored at
     /// <paramref name="storage"/> (its inventory 0x800 + storage; <see cref="InstanceStashPoe2.ListedTabs"/>): loaded, as
     /// the free ones, its colour u32 (C→S 0xee) as the record's second u32 (+0x2c), which the client keeps it in.</summary>
-    public static InstanceStash.Tab Record(int index, int storage, SavedStashTab saved, ushort parent) =>
+    /// <param name="position">Its place among the tab buttons (+0x38; null: its index).</param>
+    /// <param name="settings">Its affinities (+0x3f) and public flag, or null for none.</param>
+    public static InstanceStash.Tab Record(int index, int storage, SavedStashTab saved, ushort parent, ushort? position = null,
+        SavedStashTabSettings? settings = null) =>
         new((ushort)index, saved.Name, InstanceStashPoe2.TabInventoryId(storage), saved.Type, R, G, B,
-            Flags: IsPremium(saved.Type) ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None,
-            Position: (ushort)index, Parent: parent, Loaded: true, U2c: saved.Colour);
+            Flags: (IsPremium(saved.Type) ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None) | InstanceStashSettingsPoe2.FlagsOf(settings),
+            Position: position ?? (ushort)index, Parent: parent, Affinities: settings?.Affinities ?? 0, Loaded: true, U2c: saved.Colour);
 
     public const ushort RenameTabId = 0xed, ColourTabId = 0xee;
 

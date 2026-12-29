@@ -26,6 +26,31 @@ public sealed partial class InstanceSessionPoe2
     // 1 for RT, 5 for Y), 0xff with a mouse and for the dodge roll and the interaction.
     private bool _gamepadUse;
 
+    /// <summary>The input device the client named last (<see cref="PlayerInputPoe2"/>): the opening's at first.</summary>
+    public byte ClientDevice
+    {
+        get { lock (_lock) return _clientDevice; }
+        init => _clientDevice = value;
+    }
+
+    private byte _clientDevice;
+
+    // The client names a new device (C→S 0x200): the Player component follows once per change of its mode. Before the player is
+    // in the world its creation holds it.
+    private IReadOnlyList<byte[]> ChangeDevice(byte device)
+    {
+        byte before = PlayerInputPoe2.Mode(_clientDevice), mode = PlayerInputPoe2.Mode(device);
+        _clientDevice = device;
+        if (_wasdNamed && mode != before) _modeToAnswer = true;   // the stance goes and comes with it (InstanceSessionPoe2.WasdAim.cs)
+        return InWorld && mode != before && Poe2Build.Is101 ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
+    }
+
+    private bool _gamepad => Poe2Build.Is101 && PlayerInputPoe2.Mode(_clientDevice) != 0;
+
+    // Whether the player rolls and sprints by a direction held, the keys' or the stick's: the client turns the roll to it and has a
+    // sprint of its own (InstanceSessionPoe2.Dodge.cs, .WasdSprint.cs).
+    private bool MovesByDirection => _wasd || _gamepad;
+
     private void NoteGamepad(ReadOnlySpan<byte> message)
     {
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not (Poe2StartingSkills.DodgeRollId or InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill) } use)
@@ -34,9 +59,32 @@ public sealed partial class InstanceSessionPoe2
 
     // The 0x1c8 flags of an action at the ground. A gamepad has no cursor: it aims 30 to 80 cells away along the stick, and
     // the client ran there before it attacked (live 2026-12-24: 66 cells at walking speed, the stick turning all the
-    // while). Its own rule for a gamepad is to stand without an enemy as the target (0x141c21450,
-    // console_enable_chase_without_target_enemy), in a mode of the Player component (+0x44f, 2 or 3) not sent here.
-    private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | InstanceSkillsPoe2.InPlaceFlag) : flags;
+    // while). Its own rule for a gamepad is to stand without an enemy as the target, once its Player component says that a gamepad
+    // is used (PlayerInputPoe2). The flag stays, for the server's own walk goes by it: the one that leaves a melee swing its step
+    // (without it the player stood frozen, live 2026-12-28).
+    private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | StandsFlag) : flags;
+
+    /// <summary>How far (cells) a gamepad's swing at the ground is aimed at least: beyond every weapon's reach. Ours; the client itself
+    /// aims 30 to 80 cells away with the stick pushed.</summary>
+    public const int GamepadSwingCells = 30;
+
+    // With the stick at rest a gamepad aims next to the player. The client gives a swing its step when the player was walking, or when
+    // its place is out of the weapon's reach (0x142220f60, 0x141c20aa0), so one from standing had none; in the real game it has (seen
+    // there 2026-12-28). It goes the same way, only farther: a strike hits by its direction. A slam or a gem's area lands at its place.
+    private (int X, int Y) GamepadSwingAim(uint skillId, AttackPoe2 attack, (int X, int Y) aim)
+    {
+        if (!_gamepadUse || !Poe2Build.Is101 || attack.Projectile) return aim;
+        if (GemAttackOf(skillId) is { } g ? AttacksPoe2.ShapeOf(g.Gem, g.Combat) != AttackShapePoe2.Strike : GemCombat(skillId) is not null) return aim;
+        (double X, double Y) way = aim != (0, 0) ? aim : _walkedSince ?? _actionFacing;
+        double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
+        if (length == 0 || aim != (0, 0) && length >= GamepadSwingCells) return aim;
+        return ((int)Math.Round(way.X / length * GamepadSwingCells), (int)Math.Round(way.Y / length * GamepadSwingCells));
+    }
+
+    private static ushort StandsFlag => Poe2Build.Is101 ? InstanceSkillsPoe2.StandFlag : InstanceSkillsPoe2.InPlaceFlag;
+
+    // Whether the player attacks from where it stands, as with WASD: nothing walks it into reach.
+    private bool AttacksWhereItStands => _wasd || _gamepadUse && Poe2Build.Is101;
 
     /// <summary>C→S 0x5d (wire 0x68, built at 0x140338ce4): u8 route, u8 the button to interact with (0-23). The client
     /// waits for the answer <see cref="SetInteractButtonId"/>.</summary>
@@ -48,6 +96,28 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The skill list id of a gamepad action, as the client makes it (0x14250c930).</summary>
     public static uint PadActionId(PadAction action) => 0x80080000u | (uint)action << 8;
 
+    /// <summary>
+    /// C→S and S→C 0x5e (wire 0x69 on 1.0.1): u8 route, u16 the gamepad targeting options. The client sends them after each change
+    /// (0x14250cfd0, from the options pages 0x1403995a1 and 0x140399671 and the targeting button 0x1401b694a) and takes the server's
+    /// (0x1425014c6) without an answer. It starts each session at 0 (0x1424fea19), so they last only when the server keeps them.
+    /// <list type="bullet">
+    /// <item>bit 0: targeting is on (the button);</item>
+    /// <item>bits 1-3: the page in use, 1 automatic, 2 melee, 3 ranged. The client puts its own there; it sends 0;</item>
+    /// <item>bits 4-7 melee, 8-11 ranged: a large selection area, distance weighting, aim overrides the soft lock, combat direction first;</item>
+    /// <item>bits 12-13 melee, 14-15 ranged: the threat bias, 0 off, 1 low, 2 medium, 3 high.</item>
+    /// </list>
+    /// Only the client's input and interface code reads them: it picks the target and names it in the skill use, which the server goes by.
+    /// </summary>
+    public const ushort GamepadTargetingId = 0x5e;
+
+    private ushort _gamepadTargeting;
+
+    public static byte[] GamepadTargeting(ushort options) => new LoginWriter().U16(GamepadTargetingId).U8(0).U16(options).ToArray();
+
+    /// <summary>The options of a C→S <see cref="GamepadTargetingId"/>; null for any other message.</summary>
+    public static ushort? ReadGamepadTargeting(ReadOnlySpan<byte> m) =>
+        m.Length >= 5 && BinaryPrimitives.ReadUInt16BigEndian(m) == GamepadTargetingId ? BinaryPrimitives.ReadUInt16BigEndian(m[3..]) : null;
+
     // UseBoundSkill (1) is a slot with a skill, and Interact has its own field.
     // A keyboard edit on an older profile must preserve any controller bindings in the save.
     private static readonly uint[] SavedPadActionIds =
@@ -58,6 +128,24 @@ public sealed partial class InstanceSessionPoe2
     // the bar does not have.
     private const uint SavedPadAction = 0xfd0000;
     private const byte SavedInteractSlot = 0x3f;
+    // The targeting options likewise.
+    private const byte SavedTargetingSlot = 0x3e;
+    // Bit n of a skill's own flags, under 0x40 + n: the skill.
+    private const byte SavedSkillFlag = 0x40;
+
+    // What the player chose for one skill (InstanceProtocolPoe2.KeptSkillFlags), by skill. The client puts it in its own list and
+    // takes the server's in each skill list, so without it every list, and each area, took the choice back.
+    private readonly Dictionary<uint, byte> _skillFlags = [];
+
+    private byte SkillFlagsOf(uint skill) => _skillFlags.GetValueOrDefault(skill);
+
+    private void KeepSkillFlags(uint skill, byte flags)
+    {
+        if (!_skillListIds.Contains(skill) || SkillFlagsOf(skill) == flags) return;
+        if (flags == 0) _skillFlags.Remove(skill);
+        else _skillFlags[skill] = flags;
+        SaveSkillBar();
+    }
 
     private byte? _interactButton;
 
@@ -68,7 +156,10 @@ public sealed partial class InstanceSessionPoe2
         saved == SavedMove ? ClickMoveSkill : (saved & 0xffff00) == SavedPadAction ? PadActionId((PadAction)(saved & 0xff)) : LoadedSkillId(saved);
 
     private void SaveSkillBar() => _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | SavedSkill(s.Value)))
-        .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : []).Order()]);
+        .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : [])
+        .Concat(_gamepadTargeting != 0 ? [SavedTargetingSlot << 24 | _gamepadTargeting] : [])
+        .Concat(_skillFlags.SelectMany(s => Enumerable.Range(0, 8).Where(bit => (s.Value >> bit & 1) != 0)
+            .Select(bit => (int)((uint)(SavedSkillFlag + bit) << 24 | SavedSkill(s.Key))))).Order()]);
 
     private static byte PadSlot(PadButton button) => (byte)(FirstPadSlot + (byte)button);
 
@@ -105,6 +196,7 @@ public sealed partial class InstanceSessionPoe2
         DefaultSkillBar();
         yield return FullSkillList(SkillIds);
         if (Poe2Build.Is101 && _interactButton is { } button) yield return SetInteractButton(button);
+        if (Poe2Build.Is101 && _gamepadTargeting != 0) yield return GamepadTargeting(_gamepadTargeting);
     }
 
     public static byte[] SetInteractButton(byte button) =>
@@ -113,6 +205,16 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The button of a C→S <see cref="BindInteractId"/>; null for any other message.</summary>
     public static byte? ReadBindInteract(ReadOnlySpan<byte> m) =>
         m.Length >= 4 && BinaryPrimitives.ReadUInt16BigEndian(m) == BindInteractId && m[3] < PadSlotCount ? m[3] : null;
+
+    private IReadOnlyList<byte[]> KeepGamepadTargeting(ushort options)
+    {
+        if (options != _gamepadTargeting)
+        {
+            _gamepadTargeting = options;
+            SaveSkillBar();
+        }
+        return [];
+    }
 
     private IReadOnlyList<byte[]> BindInteract(byte button)
     {

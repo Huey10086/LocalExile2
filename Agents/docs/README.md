@@ -1,6 +1,6 @@
 # PoE2 technical notes
 
-Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
+Everybody works on [client 1.0.1, Steam build 27643583](../ClientBuild.md). Use the [setup and verification guide](poe2-1.0.md) and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
 
 - [Instance messages](poe2-client-messages.md) of build 26744644
 - [Sailing to the Act 4 islands](poe2-island-travel.md)
@@ -26,4 +26,5 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - Skill gems without a path of their own: `dotnet run --project scripts/dev/skill-routes` lists every skill of the local `data/poe2/gems.json` by the code its use reaches (`SkillDispatchPoe2`). Keep its output out of the repository.
 - To check support stat mappings, run `dotnet run --project scripts/dev/skill-routes -- --supports` with matching local `gems.json` and `supports.json`. Supply the gems path after `--` for another extract. Each non-support row (including spirit and placeholder rows) is paired with one support at a time. Rows missing skill data or a support level are skipped. `--level N` requests the support level (default 1). `--json` includes each effective level and the sorted union of `SkillModifiers.Unapplied` per support. Each accepted pair counts at most once toward the gap total. An empty list does not verify combat behaviour. Keep all reports local.
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)
+- To compare the damage, durations, costs and pools of some skills with Path of Building's: [`scripts/pob-parity`](../../scripts/pob-parity/README.md). A second opinion, not a source of rules
 - [Dodge roll distance](poe2-dodge-roll-distance.md)

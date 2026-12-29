@@ -10,10 +10,15 @@ public static class InstanceMicrotransactions
     /// that is not in it leaves a null and the row layout faults (live 2026-10-22). <paramref name="Id"/> is the
     /// record's own id at +0x00, the key the model upserts and removes by, so it has to be unique per record.
     /// <paramref name="Qword"/> lands at +0x10 (carried into the row's display item) and
-    /// <paramref name="Flags8"/>/<paramref name="Flags9"/> at +0x08/+0x09 (unknown).
+    /// <paramref name="Flags8"/>/<paramref name="Flags9"/> at +0x08/+0x09 (<see cref="NotSupported"/>; the rest unknown).
     /// </summary>
     public sealed record Record(uint MtxTypeHash, uint Id, string Name = "", string Description = "",
         ulong Qword = 0, byte Flags8 = 0, byte Flags9 = 0);
+
+    /// <summary><see cref="Record.Flags8"/> of a microtransaction this game version cannot show. PoE2 1.0.1 (0x140a76bb0): bit 3
+    /// greys its Equip, and with bit 6 the text is ClientStrings MtxOptionDisabledBecauseNotImplemented, "This microtransaction
+    /// is not supported in this game version." (0x140a7d1a0; without it "Unavailable").</summary>
+    public const byte NotSupported = 0x48;
 
     /// <summary>The flags byte of a message: bit 0 → +0x70, bit 1 → +0x71, bit 2 → +0x72. A fresh object has 1.</summary>
     public const byte DefaultFlags = 1;

@@ -93,14 +93,15 @@ public static class Poe2Drops
     /// <summary>A kind of drop.</summary>
     public enum Kind { Gear, Currency, Flask, Charm, UncutSkill, UncutSupport, UncutSpirit, Rune, SoulCore, Jewel, Waystone }
 
-    /// <summary>The share of each kind among a kill's items (ours; weights, in tenths of a percent). PoE2's share is
-    /// server-side: these follow Act 1 play (mostly gear, a quarter currency, a few flasks, charms and uncut gems). A kind
+    /// <summary>The share of each kind among a kill's items (weights, about tenths of a percent). PoE2's share is
+    /// server-side; measured on the official server (27 Dec 2026, areas 1 to 5, 87 items): 74 gear, 7 currency, 5 gems, 1 rune, no flask or charm (so
+    /// under 4 %: their numbers are ours). A kind
     /// with nothing at the item level drops out of the pick, so runes (DropLevel 5+), jewels (20), soul cores (35) and
     /// waystones (58) only take their share where they exist (wave 71; their weights are ours, low confidence: runes a
     /// little rarer than charms, jewels and soul cores rarer still, waystones about one item in eighty in maps).</summary>
     public static readonly IReadOnlyDictionary<Kind, int> KindWeights = new Dictionary<Kind, int>
     {
-        [Kind.Gear] = 630, [Kind.Currency] = 250, [Kind.Flask] = 50, [Kind.Charm] = 25,
+        [Kind.Gear] = 850, [Kind.Currency] = 80, [Kind.Flask] = 10, [Kind.Charm] = 5,
         [Kind.UncutSkill] = 25, [Kind.UncutSupport] = 15, [Kind.UncutSpirit] = 5,
         [Kind.Rune] = 15, [Kind.SoulCore] = 4, [Kind.Jewel] = 6, [Kind.Waystone] = 12,
     };
@@ -212,7 +213,8 @@ public static class Poe2Drops
         new(C + "CurrencyDuplicate", 0.02, true),                   // Mirror of Kalandra (35)
     ];
 
-    /// <summary>A normal monster's chance (percent) to drop a gold pile (ours). The Gateway sets it from
+    /// <summary>A normal monster's chance (percent) to drop a gold pile. Measured, the number is not in the client: 39 piles from 616 on the
+    /// official server (27 Dec 2026, areas 1 to 5; 95 %: 4.5 to 8.7). The Gateway sets it from
     /// Game_POE2_GOLD_CHANCE.</summary>
     public static int GoldChance
     {
@@ -220,12 +222,16 @@ public static class Poe2Drops
         set => Volatile.Write(ref _goldChance, Math.Clamp(value, 0, 100));
     }
 
-    public const int DefaultGoldChance = 25;
+    public const int DefaultGoldChance = 6;
     static int _goldChance = DefaultGoldChance;
 
     /// <summary>The chance (percent, whatever the item rarity) that a gold pile is "rare gold" and its size
     /// (<see cref="RareGoldMultiplier"/> ×): ours, after 0.2.0g's "rare gold" piles.</summary>
     public const int RareGoldChance = 4, RareGoldMultiplier = 5;
+
+    /// <summary>How much likelier an item is from a boss than its item quantity makes it: measured on the official server (27 Dec 2026), where the first
+    /// four gave 5, 1, 6 and 7 items (4.75 for the 1.25 of 5 % × 25) and 1, 5, 0 and 0 gold piles (as 6 % × 25). Only four kills, so a rough number.</summary>
+    public const double BossItems = 3.8;
 
     /// <summary>The most items one roll gives (ours: a guard for Game_POE2_DROP_CHANCE=100 on a unique monster).</summary>
     public const int MaxItems = 40;
@@ -269,7 +275,7 @@ public static class Poe2Drops
         if (tables.Types.Count == 0) return drops;
         int level = context.ItemLevel;
         int quantity = Poe2MonsterEffectiveness.ItemQuantity(context.ItemQuantity, context.Effectiveness);
-        int count = Count(Poe2Items.DropChance, quantity, random);
+        int count = Count((int)Math.Round(Poe2Items.DropChance * (context.Source == Poe2DropSource.Boss ? BossItems : 1)), quantity, random);
         var kinds = KindsFor(tables, context);
         for (int i = 0; i < count && kinds.Count > 0; i++)
             if (RollKind(tables, Pick(kinds, random), context, random) is { } item) drops.Add(item);

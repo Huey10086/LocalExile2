@@ -264,4 +264,137 @@ public class CombatRulesPoe2Tests
         Assert.True(dealtWithout > 0);
         Assert.Equal(Math.Max(1, (int)Math.Round(dealtWithout * 0.25, MidpointRounding.AwayFromZero)), dealtWith);
     }
+
+    [Fact]
+    public void A_hit_met_without_evasion_keeps_the_sequence_running()
+    {
+        // Accuracy 1 against evasion 7: 40 % a swing. One swing every 2 s; the sequence would start anew after 3.33 s without one.
+        var s = Defending(new Poe2Monsters.LevelStats(2, 20, 10, 10, Accuracy: 1, Evasion: 0, Armour: 0));
+        var entropy = (EvasionEntropy)typeof(InstanceSessionPoe2).GetField("_playerEvasion", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(s)!;
+        int value = -1, swings = 0;
+        for (double t = 0; t < 40; t += 0.05)
+        {
+            bool bare = swings is >= 3 and < 6;                              // three swings without evasion
+            s.BonusPlayerStats["base_evasion_rating"] = bare ? -7 : 0;
+            (int life, double last, int was) = (s.PlayerLife, entropy.LastAt, entropy.Value);
+            s.Tick(t);
+            if (entropy.LastAt == last) continue;
+            swings++;
+            Assert.Equal(bare ? 0 : 7, s.PlayerEvasion(t), 6);
+            bool landed = s.PlayerLife < life;
+            if (was >= 0)
+            {
+                int sum = was + (bare ? 100 : 40);
+                Assert.Equal((sum % 100, sum >= 100), (entropy.Value, landed));
+            }
+            value = entropy.Value;
+        }
+        Assert.True(swings > 15 && value >= 0, swings.ToString());
+    }
+
+    static Poe2HitTypes Fiery(Poe2DamageType type) => new([.. Enumerable.Repeat((1000, 1000), 100)], new Dictionary<string, Poe2HitTypes.VarietyHits>
+    {
+        ["Metadata/Monsters/Zombies/CourtGuardZombieUnarmed"] = new(new Poe2HitTypes.Hit(null, new Dictionary<Poe2DamageType, int> { [type] = 100 }, new Dictionary<string, int>()), null),
+    });
+
+    [Fact]
+    public void The_penalty_of_the_area_alone_counts_on_the_way_there_and_back()
+    {
+        (int Sheet, int Lost) In(int level)
+        {
+            var s = Defending(new Poe2Monsters.LevelStats(2, 20, 10, 10, Accuracy: 0, Evasion: 0, Armour: 0), 20, new Poe2Areas.Area("G3_1", 1, (byte)level, []));
+            s.HitTypes = Fiery(Poe2DamageType.Fire);
+            s.BonusPlayerStats["base_fire_damage_resistance_%"] = 30;
+            s.Tick(0);
+            s.Tick(1);
+            return (s.PlayerResistance(Poe2DamageType.Fire, 1), 58 - s.PlayerLife);
+        }
+        int step = Enumerable.Range(2, 60).First(l => Poe2CombatRules.ResistancePenalty(l) != Poe2CombatRules.ResistancePenalty(l - 1));
+        var (low, high) = (In(step - 1), In(step));
+        Assert.NotEqual(low, high);
+        foreach (var (level, got) in new[] { (step - 1, low), (step, high) })
+        {
+            int resistance = 30 - Math.Abs(Poe2CombatRules.ResistancePenalty(level));
+            Assert.Equal((resistance, (int)Math.Round(20 * (1 - resistance / 100.0))), got);
+        }
+        Assert.Equal((low, high, low), (In(step - 1), In(step), In(step - 1)));
+    }
+
+    [Fact]
+    public void Armour_past_the_cap_takes_no_more()
+    {
+        foreach (int cap in new[] { 90, 75, 50 })
+            foreach (double hit in new[] { 10.0, 200 })
+            {
+                double needed = cap / (100.0 - cap) * 10 * hit;              // armour / (armour + 10 x hit) = cap
+                double Left(double armour) => hit * (1 - Poe2CombatRules.ArmourReduction(armour, hit, cap));
+                Assert.Equal(hit * (1 - cap / 100.0), Left(needed), 6);
+                Assert.Equal(Left(needed), Left(needed * 1.01), 9);
+                Assert.Equal(Left(needed), Left(needed * 100), 9);
+                Assert.Equal(hit * (1 - needed * 0.9 / (needed * 0.9 + 10 * hit)), Left(needed * 0.9), 6);
+                Assert.True(Left(needed * 0.99) > Left(needed) + hit * 0.0005);
+            }
+    }
+
+    static InstanceSessionPoe2 Alone(uint life = 1000, uint shield = 0)
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, EnergyShield: shield, Skills: WarriorSkills), random: new Random(1)) { CombatRules = true };
+        s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        return s;
+    }
+
+    static void Blow(InstanceSessionPoe2 s, int damage, double now) => WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(damage, damage, 2000, 7, 21391, 26777), now, -1, false);
+
+    [Fact]
+    public void A_hit_during_the_shields_recharge_starts_its_delay_again()
+    {
+        InstanceSessionPoe2 Struck()
+        {
+            var s = Alone(shield: 200);
+            s.Tick(0);
+            Blow(s, 150, 0.1);
+            Assert.Equal(50, s.PlayerEnergyShield);
+            for (double t = 0.2; t < 4.05; t += 0.05) s.Tick(t);
+            Assert.Equal(50, s.PlayerEnergyShield);
+            for (double t = 4.15; t < 5.1; t += 0.05) s.Tick(t);
+            Assert.InRange(s.PlayerEnergyShield, 70, 78);                     // 12.5 % of 200 a second from 4.1 s on
+            Blow(s, 20, 5.1);
+            return s;
+        }
+        var split = Struck();
+        int left = split.PlayerEnergyShield;
+        for (double t = 5.15; t < 9.09; t += 0.05) { split.Tick(t); Assert.Equal(left, split.PlayerEnergyShield); }
+        split.Tick(9.1);
+        split.Tick(10.1);
+        var one = Struck();
+        one.Tick(10.1);                                                      // over the deadline in one tick
+        Assert.InRange(split.PlayerEnergyShield, left + 24, left + 26);
+        Assert.InRange(one.PlayerEnergyShield, split.PlayerEnergyShield - 1, split.PlayerEnergyShield + 1);
+    }
+
+    [Fact]
+    public void Time_at_full_life_stores_no_regeneration()
+    {
+        List<double> Points(double? hurtBefore)
+        {
+            var s = Alone();
+            s.BonusPlayerStats["base_life_regeneration_rate_per_minute"] = 30;   // a point every 2 s
+            s.Tick(0);
+            if (hurtBefore is { } at)
+            {
+                Blow(s, 10, at);
+                for (double t = at + 0.1; t < at + 1.5; t += 0.1) s.Tick(t);   // three quarters of a point
+                Assert.Equal(990, s.PlayerLife);
+                WornStats.Set(s, "_playerLife", 1000);
+            }
+            for (double t = 3; t < 20; t += 0.1) s.Tick(t);
+            Blow(s, 10, 20);
+            var points = new List<double>();
+            for (double t = 20.1; t < 27; t += 0.1) { int life = s.PlayerLife; s.Tick(t); if (s.PlayerLife > life) points.Add(Math.Round(t, 1)); }
+            return points;
+        }
+        var fresh = Points(null);
+        Assert.InRange(fresh[0], 21.9, 22.2);
+        Assert.Equal(fresh, Points(0.1));
+    }
 }

@@ -18,7 +18,7 @@ static class TestEnvironment
                     Directory.SetCurrentDirectory(dir.FullName);
                     return;
                 }
-        throw new DirectoryNotFoundException("Gateway tests need the LocalExile2 repository root.");
+        throw new DirectoryNotFoundException("Gateway tests need the ExileX2 repository root.");
     }
 
     // Isolated --artifacts-path output can be a sibling of the checkout, with no repository among its ancestors.

@@ -468,12 +468,21 @@ public class EndgamePoe2Tests : SharedState
         var cells = Enumerable.Range(0, 8).ToDictionary(p => (X: 200 + 10 * p, Y: 200), p => p);
         Poe2Monster[] made = [.. Enumerable.Range(4, 4).Select(p => Monster(200 + 10 * p))];
 
-        for (int seed = 0; seed < 20; seed++)
+        bool minimums = Poe2MonsterRarity.Minimums;
+        try
         {
-            var rolled = Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(seed), mods: table);
-            Assert.Single(rolled, m => m.Rolled?.Rarity == MonsterRarity.Rare);
-            Assert.Equal(rules ? 1 : 0, rolled.Count(m => m.Rolled?.Rarity == MonsterRarity.Magic));
+            Poe2MonsterRarity.Minimums = true;
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var rolled = Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(seed), mods: table);
+                Assert.Single(rolled, m => m.Rolled?.Rarity == MonsterRarity.Rare);
+                Assert.Equal(rules ? 1 : 0, rolled.Count(m => m.Rolled?.Rarity == MonsterRarity.Magic));
+            }
+            // As the official server's: an area with rules has no such least number.
+            Poe2MonsterRarity.Minimums = false;
+            if (rules) Assert.DoesNotContain(Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(1), mods: table), m => m.Rolled?.Rarity is not (null or MonsterRarity.Normal));
         }
+        finally { Poe2MonsterRarity.Minimums = minimums; }
     }
 
     // The King in the Mists stands in no WorldAreas row's bosses (G1_12 names none): he is unique all the same, as much life as his treant.
@@ -626,5 +635,113 @@ public class EndgamePoe2Tests : SharedState
         Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, old.Hash, old.Seed, 42));
         Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
         Assert.Equal(0ul, replacement.Instance);
+    }
+
+    [Fact]
+    public async Task A_second_completion_behind_a_failed_write_is_kept_and_saved_at_the_reconnect()
+    {
+        Program.UsePoe2Endgame(Read);
+        using var auth = new Poe2InventorySavesTestsOverlap();
+        var errors = new List<string>();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new List<int[]>();
+        bool down = true;
+        async Task<(Poe2AtlasSaves Saves, SavedAtlasPoe2? Atlas)> Connect()
+        {
+            uint ticket = await auth.Login("Shared", 0);
+            var loaded = auth.Ask(new() { Op = "resolve", Ticket = ticket });
+            return (new Poe2AtlasSaves(ticket, loaded.CharacterId!.Value, loaded.Character!, async (request, _) =>
+            {
+                sent.Add([.. request.Atlas!.Completed]);
+                if (!down) return auth.Ask(request with { Session = loaded.Session });
+                await held.Task;
+                throw new IOException("temporary failure");
+            }, errors.Add), loaded.Atlas);
+        }
+        var (saves, atlas) = await Connect();
+        Assert.True(await saves.Reconnect(atlas));
+        var state = Poe2Endgame.StateOf(saves.Key)!;
+        int first = state.Runnable[0].Id, second = state.Runnable[1].Id;
+        Assert.NotNull(state.Complete(first));
+        saves.Save(Poe2Endgame.Save(state));
+        Assert.NotNull(state.Complete(second));
+        saves.Save(Poe2Endgame.Save(state));
+        var drained = saves.Drain();
+        Assert.False(drained.IsCompleted);
+        held.SetResult();
+        Assert.False(await drained.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Equal(2, sent.Count);                                    // both tries of the first write, and none for the second
+        Assert.Single(errors);
+        Assert.Equal(new[] { 0, first, second }.Order(), state.Completed);
+
+        down = false;
+        var (again, stored) = await Connect();
+        Assert.Null(stored);
+        Assert.True(await again.Reconnect(stored));
+        Assert.Equal(new[] { 0, first, second }.Order(), sent[^1]);
+        Assert.Equal(new[] { 0, first, second }.Order(), (await Connect()).Atlas!.Completed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_a_reply_of_the_owner_with_every_completed_node_ends_the_save(bool foreign)
+    {
+        Program.UsePoe2Endgame(Read);
+        var owner = Guid.NewGuid();
+        var errors = new List<string>();
+        int calls = 0;
+        Func<ControlRequest, int, ControlResponse> answer = (_, _) => new();
+        var saves = new Poe2AtlasSaves(1, owner, "Exile", (request, _) => Task.FromResult(answer(request, ++calls)), errors.Add);
+        Assert.True(await saves.Reconnect(null));
+        Assert.Equal(0, calls);
+        var state = Poe2Endgame.StateOf(saves.Key)!;
+        int node = state.Runnable[0].Id, extra = state.Runnable[1].Id, strange = state.Runnable[2].Id;
+        Assert.NotNull(state.Complete(node));
+        ControlResponse Wrong(ControlRequest r) => foreign ? new() { Ok = true, CharacterId = Guid.NewGuid(), Atlas = new(r.Atlas!.Seed, [0, node, strange]) }
+            : new() { Ok = true, CharacterId = owner, Atlas = new(r.Atlas!.Seed, [0, strange]) };
+        answer = (r, call) =>
+        {
+            if (call == 1) return Wrong(r);
+            Assert.Equal([0, node], state.Completed);                     // nothing of the wrong reply
+            return new() { Ok = true, CharacterId = owner, Atlas = new(r.Atlas!.Seed, [0, node, extra]) };
+        };
+        saves.Save(Poe2Endgame.Save(state));
+        Assert.True(await saves.Drain());
+        Assert.Equal(2, calls);
+        Assert.Empty(errors);
+        Assert.Equal(new[] { 0, node, extra }.Order(), state.Completed);
+
+        // Two wrong ones in a row: not saved, and still nothing taken over.
+        answer = (r, _) => Wrong(r) with { Atlas = new(r.Atlas!.Seed, foreign ? [.. r.Atlas.Completed, strange] : [0, strange]) };
+        saves.Save(Poe2Endgame.Save(state));
+        Assert.False(await saves.Drain());
+        Assert.Equal((4, 1), (calls, errors.Count));
+        Assert.False(state.IsCompleted(strange));
+    }
+
+    [Fact]
+    public async Task A_first_transfer_that_throws_lets_the_waiting_one_ask_for_a_new_instance()
+    {
+        Program.UsePoe2Endgame(Read);
+        int node = Poe2Endgame.StateOf("Exile")!.Runnable[0].Id;
+        var map = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        var pending = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<ControlRequest>();
+        Task<ControlResponse> Send(ControlRequest request)
+        {
+            requests.Add(request);
+            return requests.Count == 1 ? pending.Task : Task.FromResult(new ControlResponse { Ok = true, Area = map.Hash, Seed = map.Seed, Instance = 43 });
+        }
+        var first = Program.TransferPoe2Map("Exile", 1, Poe2Endgame.TakePortal("Exile")!, Send);
+        var second = Program.TransferPoe2Map("Exile", 2, Poe2Endgame.TakePortal("Exile")!, Send);
+        Assert.False(second.IsCompleted);
+        Assert.Single(requests);
+        pending.SetException(new IOException("connection lost"));
+        await Assert.ThrowsAsync<IOException>(() => first);
+        Assert.True((await second.WaitAsync(TimeSpan.FromSeconds(5))).Ok);
+        Assert.Equal(2, requests.Count);
+        Assert.Equal((true, 0ul, map.Seed, 2u), (requests[1].New, requests[1].Instance, requests[1].Seed, requests[1].Ticket));
+        Assert.Equal(43ul, Poe2Endgame.OpenOf("Exile")!.Instance);
     }
 }

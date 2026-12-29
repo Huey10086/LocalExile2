@@ -80,4 +80,32 @@ public class BarksPoe2Tests
         Assert.Null(Poe2Barks.Of("Metadata/NPC/Four_Act1/HoodedMentor"));
         Assert.Null(Poe2Barks.Of("Metadata/NPC/Four_Act1/ExecutionerFemaleNPC"));   // Leitis' shout is her .ot's own
     }
+
+    [Fact]
+    public void A_hooded_one_released_before_the_player_is_near_never_calls()
+    {
+        // Entry at 45 cells, out again, in again: one call each time he is still bound, none once the release flag is there.
+        string release = Poe2Barks.HoodedOneInTree.DisableFlag!;
+        byte[] west = Convert.FromHexString("006300BF4C00000000");
+        List<double> Calls(double freed)
+        {
+            var calls = new List<double>();
+            var session = Session([], barks: true, HoodedOne(255, 200));
+            session.Handle(AreaGenerated, 0);
+            for (int i = 0; i < 100; i++)
+            {
+                double now = i / 10.0;
+                if (now >= freed && !session.QuestFlags.Contains(release)) _ = session.SetQuestFlags([release]).ToList();
+                if (i % 40 == 0) session.Handle(WalkEast, now);
+                if (i % 40 == 20) session.Handle(west, now);
+                calls.AddRange(session.Tick(now).Where(IsBark).Select(_ => now));
+            }
+            return calls;
+        }
+        var bound = Calls(99);
+        Assert.Equal(3, bound.Count);                          // each entry calls once
+        Assert.Empty(Calls(0));
+        Assert.Equal(bound[..1], Calls(bound[0] + 0.5));       // freed while inside: neither then nor at the next entry
+        Assert.Equal(bound[..1], Calls(bound[1] - 0.1));
+    }
 }

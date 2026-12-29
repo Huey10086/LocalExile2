@@ -545,4 +545,27 @@ public class ItemSafetyPoe2Tests : SharedState
         Assert.Equal([15644], Assert.Single(session.MainInventory).Item.Mods.Select(m => (int)m.Hash));
         Assert.Equal(Json(old), Json(Assert.Single(session.SavedItems)));
     }
+
+    [Fact]
+    public void An_overflow_item_of_several_cells_waits_for_its_whole_place()
+    {
+        var full = Enumerable.Range(0, 4 * 144).Select(i => new SavedItem(Tab + (uint)(i / 144), (byte)(i % 12), (byte)(i / 12 % 12), Scroll.Hash, 40)).ToList();
+        var wand = new SavedItem(Tab, 0, 0, Wand.Hash, 1);
+        List<SavedItem> Without(IEnumerable<SavedItem> items, params (int X, int Y)[] cells) =>
+            [.. items.Where(i => !(i.InventoryId == Tab && i.TypeHash == Scroll.Hash && cells.Contains((i.X, i.Y))))];
+        int Wands(InstanceSessionPoe2 s) => s.StashTab(0).Count(e => e.Item.TypeHash == Wand.Hash);
+        var session = Enter(stash: full.Append(wand));
+        Assert.Equal((0, 1), (Wands(session), session.SavedStash.Count(i => i.TypeHash == Wand.Hash)));
+        session = Enter(stash: Without(session.SavedStash, (1, 1), (3, 2), (5, 5)));
+        Assert.Equal((0, 1), (Wands(session), session.SavedStash.Count(i => i.TypeHash == Wand.Hash)));
+        session = Enter(stash: Without(session.SavedStash, (7, 3), (7, 4), (7, 5)));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var placed = session.StashTab(0).Single(e => e.Item.TypeHash == Wand.Hash);
+            Assert.Equal((7, 3), (placed.X, placed.Y));
+            Assert.Equal(4 * 144 - 6, session.SavedStash.Count(i => i.TypeHash == Scroll.Hash && i.Stack == 40));
+            Assert.Equal(4 * 144 - 5, session.SavedStash.Count);
+            session = Enter(stash: session.SavedStash);
+        }
+    }
 }

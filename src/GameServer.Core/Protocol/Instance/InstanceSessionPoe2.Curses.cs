@@ -380,8 +380,8 @@ public sealed partial class InstanceSessionPoe2
     public double MonsterActionSpeed(int i, double now) => Math.Max(SlowestMonster, DebuffsOn(i, now)
         .Aggregate((1 - MonsterChillSlow(i, now)) * MonsterReprieve(i, now) * PresenceSlowMore(i, now), (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))));
 
-    /// <summary>The share of its walk speed a monster keeps: its action speed and Hinder, never under the slow's limit.</summary>
-    public double MonsterMoveSpeed(int i, double now) => Math.Max(SlowestMonster, MonsterActionSpeed(i, now) * DebilitatedMove(i, now) * Math.Min(MonsterHindered(i, now), CurseHinder(i, now)) * MonsterMaimed(i, now) * MonsterOnJagged(i, now) * MonsterInWhirlwind(i, now) * MadnessSlows(i, now) * MonsterOiled(i, now) * SpectreTarSlow(i, now) * MoltenGoldSlows(i, now) * MonsterBlighted(i, now) * MonsterInVines(i, now) * MonsterVined(i, now) * MonsterInTornado(i, now)) * AuraMoveMore(i);
+    /// <summary>The share of its walk speed a monster keeps: its action speed and Hinder, never under the slow's limit; times its stance's.</summary>
+    public double MonsterMoveSpeed(int i, double now) => StanceWalk(i) * WanderPace(i) * Math.Max(SlowestMonster, MonsterActionSpeed(i, now) * DebilitatedMove(i, now) * Math.Min(MonsterHindered(i, now), CurseHinder(i, now)) * MonsterMaimed(i, now) * MonsterOnJagged(i, now) * MonsterInWhirlwind(i, now) * MadnessSlows(i, now) * MonsterOiled(i, now) * SpectreTarSlow(i, now) * MoltenGoldSlows(i, now) * MonsterBlighted(i, now) * MonsterInVines(i, now) * MonsterVined(i, now) * MonsterInTornado(i, now)) * AuraMoveMore(i);
 
     /// <summary>What a hit of these elements on the i-th monster is multiplied by: 1 + the largest resistance its curses
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>

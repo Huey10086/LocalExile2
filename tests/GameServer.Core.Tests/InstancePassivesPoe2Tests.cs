@@ -343,4 +343,28 @@ public class InstancePassivesPoe2Tests
         Assert.Equal(Poe2CharacterStats.For(Warrior, 3), Poe2CharacterStats.For(Warrior, 3, []));
         Assert.Null(Poe2CharacterStats.For(Warrior, 3, []).Extra);
     }
+
+    [Theory]
+    [InlineData(30, false)]
+    [InlineData(37, false)]
+    [InlineData(38, true)]
+    public void A_full_refund_after_a_level_costs_the_new_levels_price(uint gold, bool paid)
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents], ExperienceMultiplier: 100);
+        var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents), variety, new Poe2Monsters.LevelStats(2, 1, 0, 50, 0, 0, 0));
+        var saved = new List<IReadOnlyCollection<int>>();
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6), monsters: [zombie], random: new Random(1),
+            onPassives: saved.Add, questPassivePoints: 2, passiveNodes: Nodes, gold: gold, levelStarts: [0, 30, 1000]);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Allocate(MeleeDamage), 0);
+        session.Handle(Allocate(Attribute, Strength), 0);
+        _ = session.DamageMonsterQuietly(0, 1, 1).Count();
+        Assert.Equal(2, session.Level);
+        uint before = session.Gold;
+        int writes = saved.Count, nodes = session.Passives.Count, points = session.PassivePointsLeft;
+        session.Handle(RefundAll, 2);                          // 2 x 19 now, 2 x 15 at level 1
+        if (paid) Assert.Equal((before - 38, 0, points + 2), (session.Gold, session.Passives.Count, session.PassivePointsLeft));
+        else Assert.Equal((before, 2, points, writes), (session.Gold, session.Passives.Count, session.PassivePointsLeft, saved.Count));
+        Assert.Equal(2, nodes);
+    }
 }

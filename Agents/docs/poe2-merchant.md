@@ -12,7 +12,7 @@ On 24 December 2026, a read-only check of the 1.0 data tables on Steam build 276
 
 - `ClientStrings2` rows 266 and 275–276 describe a separate Earnings panel under Manage Shop. The sale notification also directs the seller there. These are interface labels and help text.
 - None of the 138 `Inventories` rows or 26 `StashType` rows names an Earnings inventory. The two merchant listings in `StashType` are 12 × 12 shop grids. Those dimensions apply to listings only. The [older trade list notes](../../src/GameServer.Core/Protocol/Instance/InstanceStashPoe2.cs) describe a client-created currency page with a placeholder inventory ID.
-- LocalExile2 serves no separate Earnings inventory and accepts no withdrawals from that panel.
+- ExileX2 serves no separate Earnings inventory and accepts no withdrawals from that panel.
 
 ## The client's Earnings tab
 
@@ -22,7 +22,7 @@ On 25 December 2026 the panel was opened with `/merchant` in the 1.0.0c client (
 
 The tab is labelled "Earnings (Remove-only)". Taking currency out is C→S `0x2e4` (1.0 wire `0x305`, writer `0x142164c90`): route, currency hash, amount and two bytes that are probably the target cell. This comes from the client's code. The bytes of a real withdrawal were not captured.
 
-**The backpack remains the only destination.** LocalExile2 sends no balances, so the tab stays empty, and it ignores a withdrawal. The client's sale notice still adds "You can collect your earnings in your Hideout by Managing your Shop." That text is the client's own; local proceeds are already in the backpack.
+**The backpack remains the only destination.** ExileX2 sends no balances, so the tab stays empty, and it ignores a withdrawal. The client's sale notice still adds "You can collect your earnings in your Hideout by Managing your Shop." That text is the client's own; local proceeds are already in the backpack.
 
 The same session checked local sales. The listings were two wands priced at 3 and 45 Scrolls of Wisdom and one without a price.
 

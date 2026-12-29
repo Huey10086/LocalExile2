@@ -253,7 +253,7 @@ public class BossesAct5FightsPoe2Tests
         string file = DataFile();
         if (!File.Exists(file)) return;
         var bosses = Poe2BossesLate.Load(file).Values.Where(b => b.Areas.Any(a => a.Area.StartsWith("G5_", StringComparison.Ordinal))
-            || b.Id == "Metadata/Monsters/PerennialKingHumanBossMAP").ToList();
+            || b.Id is "Metadata/Monsters/PerennialKingHumanBossMAP" or "Metadata/Monsters/AtlasBosses/ArbiterOfDivinityBoss/ArbiterofDivinity_").ToList();
         foreach (var blow in InstanceSessionPoe2.Blows)
         {
             var b = Assert.Single(bosses, b => b.Skills!.Any(s => s.Effect == blow.Move));

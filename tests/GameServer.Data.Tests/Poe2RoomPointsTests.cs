@@ -42,4 +42,11 @@ public class Poe2RoomPointsTests
         Assert.Equal(file.Points, room.Points);
         Assert.Equal(new NamedPoint(107, 135, 5.41052f, "mapboss"), room.Points[0]);
     }
+
+    [Fact]
+    public void One_name_in_two_sections_stays_two_points()
+    {
+        var file = RoomFile.Parse(Room.Replace("175 224 1.51844 \"Metadata/Monsters/Wolves/RottenWolfDead\"", "10 20 1.5 \"checkpoint2\""));
+        Assert.Equal([("mapboss", 107, 135, 0), ("checkpoint2", 10, 20, 0), ("checkpoint2", 121, 36, 1)], file.Points.Select(p => (p.Name, (int)p.X, (int)p.Y, p.Section)));
+    }
 }

@@ -288,4 +288,111 @@ public class ClientMessagesPoe2Tests
 
         Assert.Equal(50, session.Flasks.Single(f => f.X == 0).Item.Charges);
     }
+
+    [Fact]
+    public void After_the_player_moved_an_absolute_and_a_relative_re_aim_swing_at_the_same_cell()
+    {
+        (List<string> Starts, (int X, int Y) At) Play(bool absolute)
+        {
+            var session = InWorld();
+            session.Handle(Convert.FromHexString("01A500" + "00000102" + "0400FF00" + "00000002" + "00000000"), 0);
+            session.Handle(Convert.FromHexString("00630080B400000000"), 0.1);          // east
+            for (int i = 3; i <= 26; i++) session.Tick(i * 0.05);                       // she walks on between the swings
+            session.Handle(Convert.FromHexString("0063000000000000"), 1.32);
+            var from = session.Walk.Cell(1.35);
+            session.Handle(Convert.FromHexString(absolute ? "01A900" + from.X.ToString("X8") + (from.Y + 3).ToString("X8") + "00000102"
+                : "01A800" + "00000000" + "00000003" + "00000102"), 1.35);
+            var starts = Enumerable.Range(1, 20).SelectMany(i => session.Tick(1.35 + i * 0.05)).Where(m => m[0] == 0x01 && m[1] == 0xc8).Select(Convert.ToHexString).ToList();
+            return (starts, from);
+        }
+        var (absolute, at) = Play(true);
+        var (relative, same) = Play(false);
+        Assert.Equal(at, same);
+        Assert.NotEqual((200, 200), at);
+        Assert.NotEmpty(absolute);
+        Assert.Equal(relative, absolute);
+        // At the cell three south of where she stands now, not of where the hold began.
+        Assert.All(absolute, m => Assert.Contains($"80{at.X:X2}80{at.Y + 3:X2}", m));
+    }
+
+    [Fact]
+    public void A_re_aim_onto_a_monster_that_is_dead_does_not_pull_the_next_swing_and_the_next_live_one_does()
+    {
+        Poe2Monster Zombie(int x, int y) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2, new MonsterObjectPoe2(x, y, 20, MonsterObjectPoe2.BaseComponents));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills), monsters: [Zombie(203, 200), Zombie(200, 204)], random: new Random(1));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString("01A500" + "00000102" + "0400FF00" + "FFFFFFFE" + "00000000"), 0);     // held at the ground, west
+        session.KillMonster(0, 0.05);
+        Assert.Empty(session.Handle(Convert.FromHexString("01AA00" + session.MonsterId(0).ToString("X8") + "00000102"), 0.1));
+        var first = Enumerable.Range(1, 40).SelectMany(i => session.Tick(0.1 + i * 0.05)).Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
+        Assert.NotEmpty(first);
+        Assert.DoesNotContain(first, m => Convert.ToHexString(m).Contains(session.MonsterId(0).ToString("X8")));
+        Assert.Equal((0, 20), (session.MonsterLife(0), session.MonsterLife(1)));
+        Assert.Empty(session.Handle(Convert.FromHexString("01AA00" + session.MonsterId(1).ToString("X8") + "00000102"), 2.2));
+        for (int i = 1; i <= 60; i++) session.Tick(2.2 + i * 0.05);
+        Assert.True(session.MonsterLife(1) < 20);
+        Assert.Equal(0, session.MonsterLife(0));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void The_sprint_option_changed_during_a_roll_counts_as_if_it_had_been_set_before(bool before, bool during)
+    {
+        (bool, double, (int, int), bool, bool, double) Play(bool first)
+        {
+            var session = InWorld();
+            session.Handle([0x02, 0xe8, 0x00, (byte)(first ? 1 : 0)], 0);
+            session.Handle(East, 0);
+            session.Handle(DodgeUse, 0);
+            session.Tick(0.2);
+            session.Handle([0x02, 0xe8, 0x00, (byte)(during ? 1 : 0)], 0.3);      // the key is still held
+            session.Tick(0.6);
+            Assert.True(session.Sprinting);
+            session.Handle(DodgeReleased, 1);
+            var (sprints, speed) = (session.Sprinting, session.Walk.Speed);
+            for (double t = 1; t <= 2; t += 0.05) session.Tick(t);
+            var at = session.Walk.Cell(2);
+            session.Handle(DodgeUse, 2.1);                                          // a fresh roll
+            for (double t = 2.1; t <= 2.8; t += 0.05) session.Tick(t);
+            bool again = session.Sprinting;
+            session.Handle(DodgeReleased, 2.9);
+            return (sprints, speed, at, again, session.Sprinting, session.Walk.Speed);
+        }
+        var changed = Play(before);
+        Assert.Equal(Play(during), changed);
+        Assert.Equal((during, true, during), (changed.Item1, changed.Item4, changed.Item5));
+        Assert.Equal(during, changed.Item2 > DirectionWalk.DefaultSpeed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Town_refill_gives_a_flask_back_in_town_only_and_the_well_once(bool town)
+    {
+        var types = new Dictionary<string, Poe2Items.ItemType> { [LifeFlask.Id] = LifeFlask, [ManaFlask.Id] = ManaFlask };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: WarriorSkills),
+            itemTypes: types, startingFlasks: true, area: new Poe2Areas.Area(town ? "G1_town" : "G1_2", 1, 1, [], Town: town),
+            serverObjects: [new(ServerObjectPoe2.HealingWellPath, 203, 200, ["Positioned", "BaseEvents", "InteractionAction", "Animated", "MinimapIcon", "StateMachine"])])
+            { TownRefill = true };
+        session.Handle(AreaGenerated, 0);
+        int Charges() => session.Flasks.Single(f => f.X == 0).Item.Charges;
+        (int Used, int Later, int Told) Use(double t)
+        {
+            session.Handle(Convert.FromHexString("008C0000000000"), t);
+            int used = Charges(), told = 0;
+            for (int i = 1; i <= 20; i++) told += session.Tick(t + i * 0.1).Count(m => m[0] == 0x00 && m[1] == 0xde);
+            return (used, Charges(), told);
+        }
+        Assert.Equal(60, Charges());
+        Assert.Equal(town ? (50, 60, 1) : (50, 50, 0), Use(1));
+        session.TownRefill = false;
+        int now = Charges();
+        Assert.Equal((now - 10, now - 10, 0), Use(4));
+        uint well = session.ServerObjectId(0);
+        var sent = session.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0402" + "FF" + "08" + well.ToString("X8") + "000000CB" + "000000C8"), 7).ToList();
+        for (int i = 1; i <= 20; i++) sent.AddRange(session.Tick(7 + i * 0.1));
+        Assert.Equal(60, Charges());
+        Assert.Single(sent, m => m[0] == 0x00 && m[1] == 0xde);
+    }
 }

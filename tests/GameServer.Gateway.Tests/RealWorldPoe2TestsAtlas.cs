@@ -178,7 +178,7 @@ public sealed partial class RealWorldPoe2Tests
         double now = 0;
         var boss = Assert.Single(map.Monsters).Object;
         var route = new Routes(map.Layout, map.Entry, [], []).To((boss.GridX, boss.GridY), 0);
-        int stop = route.FindLastIndex(p => Distance(p, (boss.GridX, boss.GridY)) > 60 * 60);
+        int stop = route.FindLastIndex(p => Distance(p, (boss.GridX, boss.GridY)) > 42 * 42);     // (one that waits in a pose notices her from 45 cells)
         Walk(session, route.GetRange(0, stop + 1), ref now);
         Assert.Equal(65, session.Level);
         Assert.Equal((int)boss.Life, session.MonsterLife(0));

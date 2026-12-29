@@ -49,10 +49,11 @@ public sealed class Poe2MonsterEmerge
 
     public const double MinimumRiseSeconds = 1.0, ClipTail = 0.3;
 
-    /// <summary>How near the player must come before a waiting monster rises (cells): ours, as PoE1's server (the
-    /// official one decides in its .ais AI files, not in the client). Env Game_POE2_EMERGE_CELLS overrides it.</summary>
+    /// <summary>How near the player must come before a waiting monster rises (cells). Recorded on the
+    /// official server (2026-12-27, 1.0.1): the Mud Burrow's grubs of both kinds rose as she came within 40 (the first of each place at 36 to 39, the
+    /// nearest she had been before up to 39.4); for other kinds inferred. Before, 24, a guess. Env Game_POE2_EMERGE_CELLS overrides it.</summary>
     public static int RiseCells { get; set; } =
-        int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_EMERGE_CELLS"), out int cells) && cells > 0 ? cells : 24;
+        int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_EMERGE_CELLS"), out int cells) && cells > 0 ? cells : 40;
 
     /// <summary>Emerge and aggro transitions are on unless Game_POE2_EMERGE=0.</summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("Game_POE2_EMERGE") != "0";

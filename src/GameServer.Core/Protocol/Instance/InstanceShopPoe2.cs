@@ -165,15 +165,16 @@ public static class InstanceShopPoe2
         return new LoginWriter().U16(HideoutUnlocksId).U8(0).Bytes(bits).ToArray();
     }
 
-    /// <summary>The answers to a 0x225: one 0x227 or 0x228 per list asked, the guild's empty (no guild). A hideout list
+    /// <summary>The answers to a 0x225: one 0x227 or 0x228 per list asked, keeping personal and guild ownership separate. A hideout list
     /// goes after an 0x229 (no hideout unlocked), which the client's hideout test needs (<see cref="HideoutUnlocks"/>).</summary>
-    public static IEnumerable<byte[]> AnswerLists(InstanceMicrotransactions.Lists lists, IReadOnlyList<InstanceMicrotransactions.Record> owned)
+    public static IEnumerable<byte[]> AnswerLists(InstanceMicrotransactions.Lists lists, IReadOnlyList<InstanceMicrotransactions.Record> owned,
+        IReadOnlyList<InstanceMicrotransactions.Record>? guild = null)
     {
         if (lists.HasFlag(InstanceMicrotransactions.Lists.Records)) yield return Owned(owned, InstanceMicrotransactions.Records);
         if (lists.HasFlag(InstanceMicrotransactions.Lists.StoreOwned)) yield return Owned(owned, InstanceMicrotransactions.StoreOwned);
         if ((lists & (InstanceMicrotransactions.Lists.Hideouts | InstanceMicrotransactions.Lists.GuildHideouts)) != 0) yield return HideoutUnlocks();
         if (lists.HasFlag(InstanceMicrotransactions.Lists.Hideouts)) yield return Hideouts(guild: false);
-        if (lists.HasFlag(InstanceMicrotransactions.Lists.GuildStore)) yield return Owned([], InstanceMicrotransactions.StoreSecond);
+        if (lists.HasFlag(InstanceMicrotransactions.Lists.GuildStore)) yield return Owned(guild ?? [], InstanceMicrotransactions.StoreSecond);
         if (lists.HasFlag(InstanceMicrotransactions.Lists.GuildHideouts)) yield return Hideouts(guild: true);
     }
 

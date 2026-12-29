@@ -17,7 +17,7 @@ Steam build 27491293 with the 1.0 profile generated these three areas from seed 
 | G1_2 | 13315637 | 520,562 | 30 |
 | G1_4 | 326038131 | 911,636 | 51 |
 
-Compare the same build, area and seed. A matching tile hash alone cannot establish that a quest object is reachable, that exits are paired correctly or that a player can return. Use the [Clearfell route](../poe2-1.0.md#run-the-clearfell-route) and [multi-seed task](https://ehco.github.io/LocalExile2/#WORLD-01) for those checks.
+Compare the same build, area and seed. A matching tile hash alone cannot establish that a quest object is reachable, that exits are paired correctly or that a player can return. Use the [Clearfell route](../poe2-1.0.md#run-the-clearfell-route) and [multi-seed task](https://ehco.github.io/ExileX2/#WORLD-01) for those checks.
 
 Use `scripts/re/levelgen/lg.ps1 poe2 files G1_town` to inspect the terrain files and identify missing or unparseable entries.
 Use `scripts/re/levelgen/lg.ps1 poe2 graph G1_town` to inspect the topology, including room slots and edges.
@@ -285,7 +285,7 @@ Of the 13,476 `.tmd` files in that build, two more have a waypoint of this form,
 Use the [verified private stage](../poe2-1.0.md#run-the-clearfell-route) and its matching installation. For a custom library, set `Game_POE2_BUNDLES` to the same `Bundles2` folder. Run from the repository root without spawn overrides.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 $env:LE2_STAGE = (Resolve-Path 'artifacts/poe2-trial').Path
 $env:LE2_LATER_SEEDS = '1,2'
 $env:LE2_LATER_AREAS = $null
@@ -393,6 +393,10 @@ checked: that needs the tile hash of a real client.
 
 ### The client's own hashes
 
+The client sends its tile hash on entering an area (C→S `0x9a`). When it is not that of the generated level, the Gateway logs
+`WARNING <area> seed <seed>: the client's level differs from the generated one` with both hashes: walls, objects and monsters
+are then not where the player sees them. An area served from a capture is not compared.
+
 The client logs "Generating level … area … with seed …", "Tile hash" and "Doodad hash" for each area. `poe2 clientlog
 <Client.txt> .` generates each pair and compares the tile hash (the generator has no doodad hash). A generator change
 must not lose a pair that agreed. A difference says something only on the generator's own build (27491293, revision 334594
@@ -452,7 +456,7 @@ and G3_1 seed 1 agree in every draw of the generator and in the tile hash):
 
 New in this build, the placer also clears the height of the vertices inside the spot (`0x1423ff8e0`).
 
-For implementation history of the shared terrain algorithms, consult the [archived generator notes](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/re/011-level-generation.md). The active generator reads PoE2 files only.
+For implementation history of the shared terrain algorithms, consult the [archived generator notes](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/re/011-level-generation.md). The active generator reads PoE2 files only.
 
 `poe2 which <area> <seed> <tile hash>` generates the area with each of its topologies in each orientation and says which
 gives the client's hash. With none, the layout itself is generated differently, whatever the world map chose. Then a

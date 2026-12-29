@@ -360,4 +360,64 @@ public class CurrencyPoe2Tests
         Assert.Equal(ItemRarity.Magic, session.Weapon1.Single().Item.Rarity);
         Assert.Equal(1, session.MainInventory.Single().Item.StackSize);
     }
+
+    [Fact]
+    public void A_refused_orb_costs_nothing_and_the_last_one_is_spent_with_its_craft()
+    {
+        SavedItem[] items = [new(Main, 0, 0, Transmute.Hash, 1), new(Weapon1, 0, 0, Wand.Hash, 1)];
+        var refused = InWorld(items, mods: new([Strength]));                    // no modifier for a wand
+        string before = System.Text.Json.JsonSerializer.Serialize(refused.SavedItems);
+        uint Orb(InstanceSessionPoe2 s) => s.MainInventory.Single().Id;
+        Assert.DoesNotContain("00DE", Ids(refused.Handle(UseOn(Main, Orb(refused), Weapon1, refused.Weapon1.Single().Id), 0)));
+        Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(refused.SavedItems));
+
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var made = InWorld(items, saved);
+        made.Handle(UseOn(Main, Orb(made), Weapon1, made.Weapon1.Single().Id), 0);
+        Assert.Empty(made.MainInventory);
+        var again = InWorld(saved[^1]);
+        Assert.Empty(again.MainInventory);
+        Assert.Equal(ItemRarity.Magic, again.Weapon1.Single().Item.Rarity);
+        Assert.Equal(made.Weapon1.Single().Item.Mods.Single().Values, again.Weapon1.Single().Item.Mods.Single().Values);
+    }
+
+    [Fact]
+    public void The_gamepad_goes_on_with_the_second_stack()
+    {
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var session = InWorld([new(Main, 0, 0, Transmute.Hash, 1), new(Main, 5, 3, Transmute.Hash, 2), new(Weapon1, 0, 0, Wand.Hash, 1), new(Main, 8, 0, Wand.Hash, 1)], saved);
+        void Use(uint inventory, uint item) => Assert.Contains("00DE", Ids(session.Handle(Convert.FromHexString($"009000{Transmute.Hash:X8}{inventory:X8}{item:X8}000000000100010000"), 0)));
+        Use(Weapon1, session.Weapon1.Single().Id);
+        Assert.Equal((5, 3, 2), session.MainInventory.Where(e => e.Item.TypeHash == Transmute.Hash).Select(e => ((int)e.X, (int)e.Y, (int)e.Item.StackSize)).Single());
+        Use(Main, session.MainInventory.Single(e => e.Item.TypeHash == Wand.Hash).Id);
+        var again = InWorld(saved[^1]);
+        Assert.Equal(1, again.MainInventory.Single(e => e.Item.TypeHash == Transmute.Hash).Item.StackSize);
+        Assert.Equal(ItemRarity.Magic, again.Weapon1.Single().Item.Rarity);
+        Assert.Equal(ItemRarity.Magic, again.MainInventory.Single(e => e.Item.TypeHash == Wand.Hash).Item.Rarity);
+    }
+
+    [Fact]
+    public void Identifying_a_worn_item_gives_what_it_gives_when_put_on_afterwards()
+    {
+        var life = Mod("Life", 777, Poe2ModTable.Prefix, 1, "Life", [("wand", 1)], ("base_maximum_life", 30, 30));
+        var table = new Poe2ModTable([life]);
+        SavedItem Unknown(uint inventory, byte x) => new(inventory, x, 0, Wand.Hash, 1, Rarity: 1, RequiredLevel: 1, Mods: [new SavedMod(life.Hash, [30])], Unidentified: true);
+        string Stats(InstanceSessionPoe2 s) => string.Join(' ', s.Sheet.Stats.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
+        var worn = InWorld([new(Main, 0, 0, Wisdom.Hash, 2), Unknown(Weapon1, 0)], mods: table);
+        string before = Stats(worn);
+        var reply = worn.Handle(UseOn(Main, worn.MainInventory.Single().Id, Weapon1, worn.Weapon1.Single().Id), 0);
+        Assert.NotEmpty(reply);
+        Assert.True(worn.Weapon1.Single().Item.Identified);
+        Assert.Equal(1, worn.MainInventory.Single().Item.StackSize);
+        Assert.Empty(worn.Handle(UseOn(Main, worn.MainInventory.Single().Id, Weapon1, worn.Weapon1.Single().Id), 1));   // known already
+        Assert.Equal(1, worn.MainInventory.Single().Item.StackSize);
+
+        var bag = InWorld([new(Main, 0, 0, Wisdom.Hash, 2), Unknown(Main, 3)], mods: table);
+        bag.Handle(UseOn(Main, bag.MainInventory.Single(e => e.Item.TypeHash == Wisdom.Hash).Id, Main, bag.MainInventory.Single(e => e.Item.TypeHash == Wand.Hash).Id), 0);
+        var after = InWorld([.. bag.SavedItems.Select(i => i.TypeHash == Wand.Hash ? i with { InventoryId = Weapon1, X = 0 } : i)], mods: table);
+        Assert.True(after.Weapon1.Single().Item.Identified);
+        Assert.Equal(Stats(after), Stats(worn));
+        Assert.Equal(InWorld([]).Sheet.MaximumLife + 30, worn.Sheet.MaximumLife);
+        Assert.Equal(before, Stats(worn));                                 // the hidden modifiers of a worn item count already (ours; not checked in the client)
+    }
 }

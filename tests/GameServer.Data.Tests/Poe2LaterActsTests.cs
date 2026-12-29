@@ -90,4 +90,16 @@ public class Poe2LaterActsTests
         // With bit 8 set, the missing key bytes must cause a clean failure.
         Assert.Null(TileWalk.Parse(TileOverBase(0x1a)));
     }
+
+    [Fact]
+    public void A_room_whose_entrances_disagree_leads_nowhere_in_either_order()
+    {
+        foreach (string[] descriptions in new[] { new[] { "entrance1", "entrance2" }, ["entrance2", "entrance1"] })
+        {
+            var set = Poe2Exits.Sets([Room("x.arm", descriptions)])["x.arm"];
+            Assert.Equal([1, 2], set.Enabled.Order());
+            Assert.Null(Poe2Exits.Destination(set, ["A", "B"]));
+            Assert.Equal("A", Poe2Exits.Destination(set, ["A", "A"]));
+        }
+    }
 }

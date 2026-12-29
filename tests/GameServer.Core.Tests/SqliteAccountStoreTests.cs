@@ -195,4 +195,120 @@ public class SqliteAccountStoreTests : IDisposable
         Assert.Equal(0, SqliteAccountStore.ImportJson(db, Path.Combine(_folder, "accounts.json")));
         Assert.NotNull(db.GetMeta("accounts_imported"));
     }
+
+    // A disposable accounts.json with these records.
+    string Json(Account[] accounts, Character[] characters)
+    {
+        string json = Path.Combine(_folder, "accounts.json");
+        File.Delete(json);
+        var store = new JsonAccountStore(json);
+        foreach (var a in accounts) store.AddAccount(a);
+        foreach (var c in characters) store.AddCharacter(c);
+        return json;
+    }
+
+    [Fact]
+    public void An_import_keeps_the_newer_records_it_finds_and_adds_the_missing_ones_once()
+    {
+        Account known = NewAccount("Known"), added = NewAccount("Added");
+        Character old = NewCharacter(known, "Seppy"), more = NewCharacter(added, "More");
+        using var db = new SaveDatabase(DbPath);
+        var store = new SqliteAccountStore(db);
+        store.AddAccount(known with { PasswordHash = "newer" });
+        store.AddCharacter(old with { Level = 40 });
+        string json = Json([known, added], [old, more]);
+        Assert.Equal(2, SqliteAccountStore.ImportJson(db, json));
+        Json([known, added], [old, more]);
+        Assert.Equal(0, SqliteAccountStore.ImportJson(db, json));
+        Assert.Equal(("newer", 40), (store.GetAccount(known.Id)!.PasswordHash, store.GetCharacter(old.Id)!.Level));
+        Assert.Equal((old.Id, more.Id), (Assert.Single(store.CharactersOf(known.Id)).Id, Assert.Single(store.CharactersOf(added.Id)).Id));
+    }
+
+    [Fact]
+    public void An_import_whose_file_cannot_be_renamed_is_still_final()
+    {
+        var a = NewAccount("Sepehr");
+        string json = Json([a], [NewCharacter(a, "Seppy")]);
+        File.WriteAllText(json + ".imported", "an older archive");
+        using (var db = new SaveDatabase(DbPath)) Assert.Equal(2, SqliteAccountStore.ImportJson(db, json));
+        Assert.True(File.Exists(json));
+        using var again = new SaveDatabase(DbPath);
+        var store = new SqliteAccountStore(again);
+        store.UpdateAccount(a with { PasswordHash = "newer" });
+        store.DeleteCharacter(store.FindCharacter("Seppy")!.Id);
+        Assert.Equal(0, SqliteAccountStore.ImportJson(again, json));
+        Assert.Equal("newer", store.GetAccount(a.Id)!.PasswordHash);
+        Assert.Null(store.FindCharacter("Seppy"));
+        Assert.Equal("an older archive", File.ReadAllText(json + ".imported"));
+    }
+
+    [Fact]
+    public void A_name_taken_late_in_an_import_leaves_nothing_of_it_and_the_mended_file_is_imported_once()
+    {
+        Account first = NewAccount("First"), owner = NewAccount("Owner");
+        Character fine = NewCharacter(first, "Fine"), taken = NewCharacter(first, "Taken");
+        using var db = new SaveDatabase(DbPath);
+        var store = new SqliteAccountStore(db);
+        store.AddAccount(owner);
+        store.AddCharacter(NewCharacter(owner, "taken"));
+        string json = Json([first], [fine, taken]);
+        Assert.ThrowsAny<Exception>(() => SqliteAccountStore.ImportJson(db, json));
+        Assert.Null(store.GetAccount(first.Id));
+        Assert.Null(store.GetCharacter(fine.Id));
+        Assert.Null(db.GetMeta("accounts_imported"));
+        Assert.True(File.Exists(json));
+        Json([first], [fine, taken with { Name = "Mended" }]);
+        Assert.Equal(3, SqliteAccountStore.ImportJson(db, json));
+        Assert.Equal(["Fine", "Mended"], store.CharactersOf(first.Id).Select(c => c.Name).Order());
+        Assert.Equal(0, SqliteAccountStore.ImportJson(db, json));
+    }
+
+    [Fact]
+    public void A_deletion_that_is_undone_leaves_the_character_its_save_and_its_account_after_a_restart()
+    {
+        var a = NewAccount("Sepehr");
+        Character kept = NewCharacter(a, "Kept", 2), gone = NewCharacter(a, "Gone", 1);
+        using (var db = new SaveDatabase(DbPath))
+        {
+            var store = new SqliteAccountStore(db);
+            store.AddAccount(a);
+            foreach (var c in new[] { kept, gone })
+            {
+                store.AddCharacter(c);
+                db.Put(SaveDatabase.Table.Characters, c.Name, c.Name);
+            }
+            Assert.Throws<IOException>(() => db.Atomically(() =>
+            {
+                store.DeleteCharacter(kept.Id);
+                throw new IOException("disk full");
+            }));
+            store.DeleteCharacter(gone.Id);
+        }
+        using var again = new SaveDatabase(DbPath);
+        var reopened = new SqliteAccountStore(again);
+        Assert.Equal(kept.Id, Assert.Single(reopened.CharactersOf(a.Id)).Id);
+        Assert.Equal("Kept", again.Get(SaveDatabase.Table.Characters, "Kept"));
+        Assert.Null(again.Get(SaveDatabase.Table.Characters, "Gone"));
+    }
+
+    [Fact]
+    public void A_late_update_of_a_deleted_character_does_not_reach_a_new_one_with_its_name()
+    {
+        var a = NewAccount("Sepehr");
+        Character old = NewCharacter(a, "Seppy"), fresh = NewCharacter(a, "Seppy") with { Items = [new(1, 0, 0, 7, 1)] };
+        using (var db = new SaveDatabase(DbPath))
+        {
+            var store = new SqliteAccountStore(db);
+            store.AddAccount(a);
+            store.AddCharacter(old);
+            store.DeleteCharacter(old.Id);
+            store.AddCharacter(fresh);
+            store.UpdateCharacter(old with { Level = 90, Items = [new(1, 0, 0, 9, 1)] });
+        }
+        using var again = new SaveDatabase(DbPath);
+        var reopened = new SqliteAccountStore(again);
+        Assert.Null(reopened.GetCharacter(old.Id));
+        foreach (var found in new[] { reopened.FindCharacter("Seppy")!, reopened.GetCharacter(fresh.Id)! })
+            Assert.Equal((fresh.Id, 1, 7u), (found.Id, found.Level, Assert.Single(found.Items!).TypeHash));
+    }
 }

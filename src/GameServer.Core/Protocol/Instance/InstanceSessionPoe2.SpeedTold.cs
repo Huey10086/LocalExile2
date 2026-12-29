@@ -44,24 +44,29 @@ public sealed partial class InstanceSessionPoe2
     private (int Move, int Action) MinionSpeedNow(Minion m, double now) => SpeedTold
         ? SpeedStats((1 + CreatedMove(m.Monster) / 10000.0) * MinionMoveMore(m, now), 1 - MinionChill(m, now)) : (CreatedMove(m.Monster), 0);
 
+    // The i-th monster's speed, when it is no longer what the client was told.
+    private IEnumerable<byte[]> TellMonsterSpeed(int i, double now)
+    {
+        if (_dormant[i] || _monsterLife[i] <= 0) { _speedTold.Remove(i); yield break; }     // made anew when it comes back
+        if (_daemons.Contains(i)) yield break;
+        int rest = CreatedMove(_monsters[i]);
+        var (told, speed) = (_speedTold.GetValueOrDefault(i, (rest, 0)), MonsterSpeedNow(i, now));
+        if (SameSpeed(told, speed, rest)) yield break;
+        _speedTold[i] = speed;
+        if (SpeedTold && told.Item2 != speed.Action) RepaceBoss(i, (100.0 + told.Item2) / (100 + speed.Action), now);
+        yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), SpeedList(speed));
+        var s = _monsterStates[i];
+        if (SpeedTold && _monsters[i].Variety is { MovementSpeed: > 0 } variety)
+            s.Walk.Pace(variety.MovementSpeed * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now), now);
+    }
+
     // The player's action speed is one of its states' stats (StateStats); its movement speed is in the sheet.
     private IEnumerable<byte[]> SpeedTick(double now)
     {
         if (now < _nextSpeeds || !InWorld) yield break;
         _nextSpeeds = now + SpeedToldSeconds;
         for (int i = 0; i < _monsters.Count; i++)
-        {
-            if (_dormant[i] || _monsterLife[i] <= 0) { _speedTold.Remove(i); continue; }     // made anew when it comes back
-            if (_daemons.Contains(i)) continue;
-            int rest = CreatedMove(_monsters[i]);
-            var (told, speed) = (_speedTold.GetValueOrDefault(i, (rest, 0)), MonsterSpeedNow(i, now));
-            if (SameSpeed(told, speed, rest)) continue;
-            _speedTold[i] = speed;
-            yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), SpeedList(speed));
-            var s = _monsterStates[i];
-            if (SpeedTold && _monsters[i].Variety is { MovementSpeed: > 0 } variety)
-                s.Walk.Pace(variety.MovementSpeed * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now), now);
-        }
+            foreach (var m in TellMonsterSpeed(i, now)) yield return m;
         foreach (var m in _minions.Where(m => m.Life > 0))
         {
             int rest = CreatedMove(m.Monster);
@@ -71,6 +76,21 @@ public sealed partial class InstanceSessionPoe2
             foreach (var update in InstanceCombatPoe2.StatsUpdate(m.Id, m.Monster.Object.WeaponSets, SpeedList(speed))) yield return update;
             if (SpeedTold) m.Walk.Pace(MinionWalkSpeed(m, now), now);
         }
+    }
+
+    // A slow that begins or ends in the middle of a boss's action: what is left of it takes that many times as long, on the client from the moment it is told.
+    // (Recorded, our client: chilled during it the Executioner's combo lasted 4.04 s for 3.25, and every later action came late by it.)
+    // His hits already due keep their times.
+    private void RepaceBoss(int i, double longer, double now)
+    {
+        var s = _monsterStates[i];
+        if (!_bosses.TryGetValue(i, out var b) || b.ActsUntil is not { } until || until <= now || s.FreeAt < until - 1e-6) return;
+        double more = (until - now) * (longer - 1);
+        if (s.NextDecision >= until - 1e-6) s.NextDecision += more;
+        s.FreeAt += more;
+        b.ActsUntil = until + more;
+        if (b.ChangingUntil >= until - 1e-6) b.ChangingUntil += more;
+        if (s.ClipMove is { Done: false } run) run.Rate /= longer;
     }
 
     private static (uint Key, int Value)[] SpeedList((int Move, int Action) speed) =>

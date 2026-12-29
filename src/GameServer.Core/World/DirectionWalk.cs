@@ -81,6 +81,9 @@ public sealed class DirectionWalk
     /// <summary>The direction walked (a unit vector; 0, 0 when standing), kept while the walk is paused.</summary>
     public (double X, double Y) Direction => (_dx, _dy);
 
+    /// <summary>The way walked right now: the direction, or with a turn limit how far it has turned to it.</summary>
+    public (double X, double Y) Heading => _turnRate is null || !Walking ? Direction : (_headX, _headY);
+
     /// <summary>The walking speed in grid cells per second.</summary>
     public double Speed => _speed;
 
@@ -239,6 +242,14 @@ public sealed class DirectionWalk
         MoveTo(x + 0.5, y + 0.5);
         _moves = false;
         (_since, _dx, _dy) = (now, 0, 0);
+        Remember(now);
+    }
+
+    /// <summary>Puts the walker in a cell without an end to its walk: another body shoved it there.</summary>
+    public void Shift(int x, int y, double now)
+    {
+        Advance(now);
+        MoveTo(x + 0.5, y + 0.5);
         Remember(now);
     }
 

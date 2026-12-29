@@ -184,4 +184,29 @@ public class HeavyStunWindowPoe2Tests
 
     static bool IsActionHit(byte[] m) => m.Length > 2 && m[0] == 0x01 && m[1] == 0xcd;
     static ushort HitFlags(byte[] m) => (ushort)(m[StunPoe2.ActionHitFlagsAt] << 8 | m[StunPoe2.ActionHitFlagsAt + 1]);
+
+    // A walk or a let go button does not end the parry; another action does, and its window with it.
+    [Theory]
+    [InlineData("00630080B400000000", true)]
+    [InlineData("01AC00", true)]
+    [InlineData("01A500000001030400FF000000001000000000", false)]
+    public void A_parry_cut_by_another_action_closes_its_window_at_once(string message, bool goesOn)
+    {
+        InstanceSessionPoe2 Parry(double at)
+        {
+            var s = Blocker("parry", seconds: 2);
+            s.Tick(0);
+            s.Handle(PressAt(Skill), at);
+            Assert.True(s.PlayerHeavyStunWindowOpen(at + 0.05));
+            s.Handle(Convert.FromHexString(message), at + 0.1);
+            return s;
+        }
+        var early = Parry(0.4);                                        // to 0.7 when nothing cuts it
+        Assert.Equal(goesOn, early.PlayerHeavyStunWindowOpen(0.65));
+        Assert.False(early.PlayerHeavyStunWindowOpen(0.75));
+        Assert.All(early.Tick(1).Where(IsActionHit), h => Assert.Equal(0, HitBuildupPoe2.Of(h)[0]));
+        var hit = Parry(0.8).Tick(1).Where(IsActionHit).Select(h => (int)HitBuildupPoe2.Of(h)[0]).ToList();
+        Assert.All(hit, h => Assert.Equal(goesOn ? HitBuildupPoe2.Full : 0, h));
+        Assert.True(!goesOn || hit.Count == 1);
+    }
 }

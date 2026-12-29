@@ -303,12 +303,15 @@ public class SupportTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
     public void Frost_Nexus_chills_the_ground_round_a_frozen_target()
     {
         if (!HitSupports) return;
+        // (Where the target stood when it was hit: each Ice Nova pushes it off, the ones before that did not freeze it too.)
+        (int X, int Y) stands = default;
         GroundEffectInfoPoe2? Ground(string? support)
         {
             var s = WithMana(Leveled("Ice Nova", support, 1, Still(205, 200, 4_000)));
             s.GroundEffectsEnabled = true;
             for (double t = 0.5; t < 20 && s.MonsterLife(0) > 0; t += 1)
             {
+                stands = s.MonsterCell(0, t);
                 UseFirst(s, t, t + 0.9);
                 if (!s.IsMonsterFrozen(0, t + 0.9)) continue;
                 var ground = s.GroundEffectsNow.FirstOrDefault(g => g.Type == "ChilledGround");
@@ -321,7 +324,7 @@ public class SupportTriggersPoe2Tests(Xunit.Abstractions.ITestOutputHelper outpu
         }
         Assert.Null(Ground(null));
         var g = Ground("Frost Nexus")!;
-        Assert.Equal((205, 200), ((int)g.Centre.X, (int)g.Centre.Y));
+        Assert.Equal(stands, ((int)g.Centre.X, (int)g.Centre.Y));
         Assert.Equal(InstanceSessionPoe2.AreaCells(30), g.RadiusCells, 3);
         SupportProof.Of("Frost Nexus", "chilling_ice_freezing_area_base_radius", "chilling_ice_create_chilled_ground_on_freeze_base_duration_ms");
     }

@@ -215,4 +215,48 @@ public class BossesLateScriptsPoe2Tests
         var pit = r.RewardsOf("Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultist_NecromancerBossMAP")!;   // MapSulphuricCaverns
         Assert.Equal((25, 7500), (pit.MapKeyChance, pit.ExperiencePercent));
     }
+
+    [Fact]
+    public void A_boss_is_registered_once_it_has_a_move_to_pick_and_then_kept()
+    {
+        var r = new BossRegistryPoe2();
+        const string id = "Metadata/Monsters/Test/Trap";
+        var trap = new Poe2BossesLate.Boss(id, 1, "Trap", [new("G4_4_2", "Halls", 47, "act4")], AttackDistance: [5, 16], Skills: [Skill("GATrapBurst", "geometry_attack", null, null, null)]);
+        Assert.Equal(0, InstanceSessionPoe2.RegisterLate(r, new Dictionary<string, Poe2BossesLate.Boss> { [id] = trap }));
+        Assert.Null(r.Find(id));
+        var whole = new Dictionary<string, Poe2BossesLate.Boss> { [id] = trap with { Skills = [.. trap.Skills!, Skill("GATrapSwing", "geometry_attack", "GroundSlam")] } };
+        Assert.Equal(1, InstanceSessionPoe2.RegisterLate(r, whole));
+        var script = r.Find(id);
+        Assert.Equal(["GATrapSwing"], script!.Phases.SelectMany(p => p.Moves).Select(m => m.Effect));
+        Assert.Equal(0, InstanceSessionPoe2.RegisterLate(r, whole));
+        Assert.Same(script, r.Find(id));
+    }
+
+    [Fact]
+    public void A_payload_without_an_action_strikes_only_with_the_move_that_triggers_it()
+    {
+        var boss = new Poe2BossesLate.Boss(Beira, 237, "Beira", [new("G1_2", "Clearfell", 2, "act4")], DamageMultiplier: 133, AttackDistance: [0, 6],
+            Skills: [Skill("EAAYamaTotemRelocate", "empty_action_attack", "Spell", 1000, 500, 5000), Skill("GAYamaTotemRelocate", "geometry_attack", null, null, null, 0, new Poe2BossesLate.StatSet("GAYamaTotemRelocate", 1, 0, MoreDamagePermyriad: 5000))]);
+        var script = InstanceSessionPoe2.LateScript(boss, Levels);
+        Assert.Equal(["EAAYamaTotemRelocate"], script.Phases[0].Moves.Select(m => m.Effect));
+        var used = new List<string>();
+        var attack = Poe2Monsters.AttackOf(BeiraVariety, Level2)!;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            monsters: [new Poe2Monster(Beira, 237, 2, new MonsterObjectPoe2(205, 200, 1000, BeiraVariety.Components, SharedStates: BeiraVariety.SharedStates, Skills: Poe2Bosses.SkillsFor(Table.Find(Beira)!, 2, attack)), BeiraVariety, Level2, attack)],
+            random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [.. script.Phases[0].Moves.Select(m => m with { Effect = "GSHagFrostCloud", MinCells = 0 })] }] });
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        var actions = new List<double>();
+        var hurt = new List<double>();
+        for (int k = 0; k < 230; k++)
+        {
+            double t = k * 0.05;
+            int life = session.PlayerLife;
+            actions.AddRange(session.Tick(t).Where(m => m[0] == 0x01 && m[1] == 0xc8 && Convert.ToHexString(m).Contains("00000103")).Select(_ => t));
+            if (session.PlayerLife != life) hurt.Add(t);
+        }
+        Assert.Equal(3, actions.Count);                                 // the cooldown passed twice
+        Assert.Equal(3, hurt.Count);
+        Assert.All(actions.Zip(hurt), p => Assert.InRange(p.Second - p.First, 0.45, 0.6));
+    }
 }

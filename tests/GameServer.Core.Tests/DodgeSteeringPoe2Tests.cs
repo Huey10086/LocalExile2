@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -7,12 +8,13 @@ namespace GameServer.Core.Tests;
 public class DodgeSteeringPoe2Tests
 {
     static InstanceSessionPoe2 RollEast(Func<int, int, bool>? walkable = null, bool moving = true,
-        IReadOnlyList<ServerObjectPoe2>? objects = null)
+        IReadOnlyList<ServerObjectPoe2>? objects = null, bool wasd = false)
     {
         var skills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Skills: skills),
             walkable: walkable, serverObjects: objects);
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        if (wasd) session.Handle([0, 0x62, 0, 1], 0);
         if (moving) session.Handle(Move(180, 0), 0);
         session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), 0);
         session.Handle(Convert.FromHexString("02E60000"), 0.1);   // tap, no sprint
@@ -43,6 +45,88 @@ public class DodgeSteeringPoe2Tests
         Assert.False(session.Rolling(1));
         Assert.Equal(end, session.Walk.Cell(1));
         Assert.Equal((end.X + (dx, dy) switch { (127, _) => 26, (-180, _) => -37, _ => 0 }, end.Y + (dx, dy) switch { (127, _) => 26, (0, 180) => 37, _ => 0 }), session.Walk.Cell(2));
+    }
+
+    // WASD (C→S 0x62 mode 1): the client turns the roll to the keys held, back the way it came too, for the distance it has left.
+    [Theory]
+    [InlineData(true, 0, 180, 235, 211)]
+    [InlineData(true, -180, 0, 224, 200)]
+    [InlineData(false, 0, 180, 235, 211)]       // also one from standing
+    public void With_wasd_the_rest_of_a_roll_goes_the_way_of_the_keys(bool moving, int dx, int dy, int x, int y)
+    {
+        var session = RollEast(moving: moving, wasd: true);
+        session.Handle(Move(dx, dy), 0.5);
+        Assert.Equal((x, y), session.RollEnd);
+        Assert.True(session.Rolling(0.95));
+        session.Tick(1);
+        Assert.False(session.Rolling(1));
+        Assert.Equal((x, y), session.Walk.Cell(1));
+    }
+
+    // The stick turns it likewise.
+    [Fact]
+    public void With_a_gamepad_the_rest_of_a_roll_goes_the_way_of_the_stick()
+    {
+        if (!Protocol.Poe2Build.Is101) return;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior)))) { ClientDevice = PlayerInputPoe2.Gamepad };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        session.Handle(Move(180, 0), 0);
+        var sent = session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), 0);
+        Assert.Contains(sent, m => m.AsSpan().IndexOf(new BlobWriter().Stats([(InstanceSessionPoe2.RollFollowsKeysStat, 1)]).ToArray().AsSpan(1)) >= 0);
+        session.Handle(Move(0, 180), 0.5);
+        Assert.Equal((235, 211), session.RollEnd);
+    }
+
+    [Fact]
+    public void With_wasd_letting_go_of_the_keys_keeps_the_way_and_turning_wins_no_distance()
+    {
+        var session = RollEast(wasd: true);
+        session.Handle(Move(0, 0), 0.3);
+        Assert.Equal((246, 200), session.RollEnd);
+        double cells = 0;
+        var at = session.Walk.Cell(0.3);
+        for (int i = 0; i < 14; i++)
+        {
+            double now = 0.3 + (i + 1) * 0.05;
+            session.Handle(i % 2 == 0 ? Move(0, 180) : Move(180, 0), now);
+            var to = session.Walk.Cell(now);
+            cells += Math.Abs(to.X - at.X) + Math.Abs(to.Y - at.Y);
+            at = to;
+        }
+        session.Tick(1);
+        Assert.InRange(cells, 0, 46 - 25 + 2);     // a roll has gone some 25 of its 46 cells after 0.3 s
+        Assert.False(session.Rolling(1));
+    }
+
+    [Fact]
+    public void A_wasd_roll_turned_into_a_wall_does_not_cross_it()
+    {
+        var session = RollEast((_, y) => y != 205, wasd: true);
+        session.Handle(Move(0, 180), 0.5);
+        session.Tick(1);
+        Assert.InRange(session.Walk.Cell(1).Y, 200, 204);
+    }
+
+    // The stat the game's own roll has (dynamic_target_updating_prioritises_movement_vector) goes out before the first roll with
+    // WASD, and is taken back with click-to-move.
+    [Fact]
+    public void The_client_is_told_that_the_keys_steer_only_with_wasd()
+    {
+        var skills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Skills: skills));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        IReadOnlyList<byte[]> Roll(double now) => session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), now);
+        byte[] Record(bool steers) => InstanceGemsPoe2.ActorSkills(session.PlayerId, [skills.First(s => s.Id == Poe2StartingSkills.DodgeRollId) with
+            { Stats = [.. InstanceSessionPoe2.DodgeRollRecordStats.Concat(steers ? [(InstanceSessionPoe2.RollFollowsKeysStat, 1)] : Array.Empty<(uint, int)>()).OrderBy(s => s.Item1)] }]);
+
+        Assert.Single(Roll(0));
+        session.Handle([0, 0x62, 0, 1], 1.5);
+        var first = Roll(2);
+        Assert.Equal((2, Convert.ToHexString(Record(true))), (first.Count, Convert.ToHexString(first[0])));
+        Assert.Single(Roll(4));
+        session.Handle([0, 0x62, 0, 0], 5.5);
+        Assert.Equal(Convert.ToHexString(Record(false)), Convert.ToHexString(Roll(6)[0]));
     }
 
     // The client lets a skill cut a roll from its lock window's end on (0.8 of the clip), a walk never.
@@ -139,5 +223,26 @@ public class DodgeSteeringPoe2Tests
         session.Handle(Move(127, 127), 1);
         session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), 1);
         Assert.Equal((233, 233), session.RollEnd);
+    }
+
+    [Fact]
+    public void A_click_made_in_a_roll_walks_round_the_wall_from_where_the_roll_ended()
+    {
+        bool Open(int x, int y) => x != 260 || y is < 190 or > 215;
+        var session = RollEast(Open);
+        session.WalkArea = new Poe2Pathfinder.Area(460, 460, (x, y) => Open(x, y) ? 255 : 0);
+        session.Handle(Move(0, 180), 0.3);
+        session.Handle(Convert.FromHexString($"01A500200029090400FF00{45:X8}{0:X8}"), 0.5);
+        session.Handle(Convert.FromHexString("01AD002000290900"), 0.55);
+        (int X, int Y) last = session.Walk.Cell(0.55);
+        for (double t = 0.58; t < 6; t += 0.02)
+        {
+            session.Tick(t);
+            var cell = session.Walk.Cell(t);
+            Assert.True(Open(cell.X, cell.Y), $"in the wall at {cell}");
+            Assert.True(Math.Max(Math.Abs(cell.X - last.X), Math.Abs(cell.Y - last.Y)) <= 3, $"a jump from {last} to {cell} at {t}");
+            last = cell;
+        }
+        Assert.True(last.X > 262 && !session.Walk.Walking, last.ToString());
     }
 }

@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -20,6 +21,10 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
     /// <summary>The text form's scale field, which the doodad's collision takes too (seen on the client's own map of MapCrossing: its statues close
     /// more or fewer cells than their hulls at scale 1). Version 6 of the binary form has one too, version 5 none.</summary>
     public float Scale { get; init; } = 1;
+
+    /// <summary>The record's lean, size and mirroring (a text record's quaternion, scale and flip; of version 6 no lean, whose
+    /// turns' order is not known), or null for none.</summary>
+    public Poe2Pose? Pose { get; init; }
 
     /// <summary>The virtual model the client registers for the record: "&lt;.tdt folder&gt;/&lt;record name&gt;.ao"
     /// (not in the bundle index; Agents/docs/protocol/08-area-transitions.md §5). A text .tmd record without a name gives
@@ -102,7 +107,7 @@ public static partial class TileObjectFile
             uint U(int o) => BinaryPrimitives.ReadUInt32LittleEndian(r.AsSpan(o));
             objects[i] = version == 6
                 ? new TileObject(F(0), F(4), F(8), 0, F(20), Str(U(28)) ?? "", Str(U(32)) ?? "", Str(U(36)) ?? "", Str(U(40)))
-                    { Mirror = r[44] != 0, Scale = F(24) }
+                    { Mirror = r[44] != 0, Scale = F(24), Pose = Poe2Pose.Of(F(20), null, F(24), r[44] != 0) }
                 : new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(20)) ?? "", Str(U(24)) ?? "", Str(U(28)) ?? "", Str(U(32)));
         }
         return objects;
@@ -135,7 +140,13 @@ public static partial class TileObjectFile
                 : ((t[0].Float + 0.5f) * TilePlacement.WorldPerCell, (t[1].Float + 0.5f) * TilePlacement.WorldPerCell);
             int z = hasPos ? 5 : 3;
             objects.Add(new TileObject(x, y, t[z].Float, 0, t[z + 1].Float, t[q + 1].Text, t[q + 2].Text, t[q + 3].Text,
-                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float)) { Mirror = !legacy && t[z + 6].Float != 0, Scale = legacy ? 1 : t[z + 7].Float });
+                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float))
+            {
+                Scale = legacy ? 1 : t[z + 7].Float,
+                Mirror = !legacy && t[z + 6].Float != 0,
+                Pose = Poe2Pose.Of(t[z + 1].Float, new(t[z + 2].Float, t[z + 3].Float, t[z + 4].Float, t[z + 5].Float),
+                    legacy ? 1 : t[z + 7].Float, !legacy && t[z + 6].Float != 0),
+            });
         }
         return objects;
     }

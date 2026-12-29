@@ -26,6 +26,8 @@ public sealed partial class InstanceSessionPoe2
         public required Func<double, bool> Going { get; init; }
         /// <summary>The other bodies round a cell.</summary>
         public required Func<(int X, int Y), double, List<Poe2Pathfinder.Body>> Bodies { get; init; }
+        /// <summary>How far it gets from a cell to another with those it may shove put aside; null: it shoves nobody.</summary>
+        public Func<(int X, int Y), (int X, int Y), double, (int X, int Y)>? Shoves { get; init; }
         public Func<int, int, bool>? Lands { get; init; }
         /// <summary>The cell the action aims at, where a move that goes to its target ends.</summary>
         public (int X, int Y) Aim { get; init; }
@@ -37,6 +39,8 @@ public sealed partial class InstanceSessionPoe2
         public Poe2AnimationClips.Move? Running;
         public (int X, int Y) From;
         public double Gone, Reach;
+        // The cell it had come to when it was last asked whom it shoves.
+        public (int X, int Y) Came;
 
         /// <summary>The cells a move has carried it by a time of the clip.</summary>
         public double Carried(Poe2AnimationClips.Move move, double ms)
@@ -101,9 +105,19 @@ public sealed partial class InstanceSessionPoe2
             // A way back (the total below 0) goes against the facing.
             var way = total < 0 ? (-c.Way.X, -c.Way.Y) : c.Way;
             if (c.Running != move && c.Played < move.To - 1e-6 && ClipMoveEnd(c, way, Math.Abs(total - gone), move.Mode == "Everything", now) is { } end)
-                (c.Running, c.From, c.Gone, c.Reach) = (move, c.Walk.Cell(now), gone,
+                (c.Came, c.Running, c.From, c.Gone, c.Reach) = (c.Walk.Cell(now), move, c.Walk.Cell(now), gone,
                     Math.Min(Distance(c.Walk.Cell(now), end), move.ToTarget ? Distance(c.Walk.Cell(now), c.Aim) : double.PositiveInfinity));
             if (c.Running != move) continue;
+            if (move.Mode == "Everything" && c.Shoves is { } shoves && c.Walk.Cell(now) is var came && came != c.Came)
+            {
+                c.Came = shoves(c.Came, came, now);
+                if (c.Came != came)
+                {
+                    // Somebody who cannot get out of its way (a wall behind her) stops it there.
+                    c.Reach = Distance(c.From, c.Came);
+                    c.Walk.Place(c.Came, now);
+                }
+            }
             double ahead = Math.Min(c.Played + c.RateNow * ClipMoveAhead, move.To);
             // A clip that draws back first (the dash, 3 cells) does not take it backwards: ours.
             double far = Math.Clamp((c.Carried(move, ahead) - c.Gone) * Math.Sign(total), 0, c.Reach);

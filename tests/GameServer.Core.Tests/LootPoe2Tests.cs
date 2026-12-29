@@ -37,7 +37,7 @@ public class LootPoe2Tests
         var sizes = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables, new Poe2DropContext(2), new Random(seed)))
             .Select(g => (int)g.StackSize).ToList();
 
-        Assert.InRange(sizes.Count, 70, 130);                    // 25 % of the kills
+        Assert.InRange(sizes.Count, 12, 42);                     // 6.3 % of the kills, as measured
         Assert.All(sizes, s => Assert.InRange(s, 2, 21));        // 3.25 × 0.75–1.25, × 5 as rare gold
         Assert.True(sizes.Count(s => s <= 4) > sizes.Count * 9 / 10);
         // A level 40 pile is bigger, and item rarity makes it bigger again.
@@ -671,5 +671,42 @@ public class LootPoe2Tests
         Assert.Contains(InstanceProtocolPoe2.RemoveObject(first), session.Tick(3.05));
 
         Assert.Single(session.Handle(HeldAt(Punch, 2, 0), 3.2), Starts);   // another key, down all along
+    }
+
+    [Fact]
+    public void A_bag_that_fills_on_the_way_leaves_the_item_for_another_click()
+    {
+        var items = Enumerable.Range(0, 60).Where(i => i is not (11 or 23 or 35))
+            .Select(i => new SavedItem(1, (byte)(i % 12), (byte)(i / 12), Wisdom.Hash, 40))
+            .Append(new SavedItem(1, 11, 0, Club.Hash, 1));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+            walkSpeed: 10, itemTypes: Gear, items: items);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString($"002A0000000001{session.MainInventory.Single(e => e.X == 11 && e.Y == 0).Id:X8}000000"), 0);
+        session.Handle(Convert.FromHexString("002B00"), 0);                               // the club to the ground
+        uint club = Assert.Single(session.GroundItems).Key;
+        session.Handle(Convert.FromHexString("00630080B400000000"), 1);
+        session.Tick(6);
+        session.Handle(Pick(club), 6);
+        session.Tick(6.2);
+        Assert.Single(session.GroundItems);                                               // still under way
+        uint scroll = session.MainInventory.Single(e => (e.X, e.Y) == (0, 0)).Id;
+        session.Handle(Convert.FromHexString($"002A0000000001{scroll:X8}000000"), 6.2);
+        session.Handle(Convert.FromHexString("002C00000000010000000B00000001000000"), 6.2);   // into the middle of the free column
+        Assert.Null(session.Held);
+        for (double now = 6.3; now < 16; now += 0.1) session.Tick(now);
+        Assert.Equal(club, Assert.Single(session.GroundItems).Key);
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Club.Hash);
+        scroll = session.MainInventory.Single(e => (e.X, e.Y) == (11, 1)).Id;
+        session.Handle(Convert.FromHexString($"002A0000000001{scroll:X8}000000"), 16);
+        session.Handle(Convert.FromHexString("002C00000000010000000000000000000000"), 16);
+        for (int again = 0; again < 2; again++)
+        {
+            session.Handle(Pick(club), 17 + 5 * again);
+            session.Handle(InstanceCombatPoe2Tests.Release, 17 + 5 * again);
+            session.Tick(21 + 5 * again);
+            Assert.Empty(session.GroundItems);
+            Assert.Single(session.MainInventory, e => e.Item.TypeHash == Club.Hash);
+        }
     }
 }

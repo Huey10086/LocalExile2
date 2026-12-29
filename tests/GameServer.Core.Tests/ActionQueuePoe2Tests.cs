@@ -346,4 +346,50 @@ public sealed class ActionQueuePoe2Tests
         InstanceProtocol.CompactInt(w, 0);
         return w.U8(0).ToArray();
     }
+
+    [Theory]
+    [InlineData(0, null, false)]
+    [InlineData(0, 100, true)]
+    [InlineData(5, null, true)]
+    [InlineData(2, null, false)]
+    public void A_waiting_cast_is_paid_when_it_starts(int left, int? restored, bool starts)
+    {
+        var (s, releases) = Caster();
+        s.Handle(Press(Spark, 10, 0), 0);
+        Assert.Empty(s.Handle(Press(Bolt, 10, 0), 0.4));
+        s.Handle(Release, 0.42);
+        Assert.Equal(95, s.PlayerMana);                                    // only the first is paid while the second waits
+        WornStats.Set(s, "_playerMana", left);
+        Run(s, 0.433, 0.6);
+        if (restored is { } r) WornStats.Set(s, "_playerMana", r);
+        int before = s.PlayerMana;
+        var at = Run(s, 0.633, 0.8);
+        Assert.Equal(starts ? 1 : 0, at.Count);
+        Assert.InRange(s.PlayerMana - before + (starts ? 5 : 0), 0, 1);      // and what the mana comes back by
+        for (double t = 0.833; t < 3; t += 0.033) Assert.Empty(Starts(s.Tick(t)));
+        Assert.Equal(starts ? [Spark, Bolt] : [Spark], releases.Select(x => x.Skill));
+    }
+
+    [Fact]
+    public void A_waiting_use_does_not_come_after_a_long_stun()
+    {
+        var (s, releases) = Caster();
+        (s.StunMessages, s.PlayerHeavyStunnableOverride) = (true, true);
+        s.Handle(Press(Spark, 10, 0), 0);
+        s.Handle(Release, .01);
+        Run(s, 0.033, 0.4);
+        Assert.Empty(s.Handle(Press(Bolt, 10, 0), 0.41));
+        s.Handle(Release, 0.42);
+        Assert.Equal(Bolt, s.QueuedSkillId);
+        WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(45, 45, 2000, 7, 21391, 26777), 0.45, -1, true);
+        Assert.True(s.PlayerHeavyStunned(1));
+        double free = 0.45;
+        for (; s.PlayerStunned(free); free += 0.05) Assert.Empty(Starts(s.Tick(free)));
+        Assert.True(free > 1.2);
+        int mana = s.PlayerMana;
+        for (double t = free; t < free + 3; t += 0.033) Assert.Empty(Starts(s.Tick(t)));
+        Assert.True(s.PlayerMana >= mana);
+        Assert.Equal([Spark], releases.Select(r => r.Skill));
+        Assert.Single(Starts(s.Handle(Press(Bolt, 10, 0), free + 3)));
+    }
 }

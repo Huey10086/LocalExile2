@@ -1,3 +1,4 @@
+﻿using GameServer.Core.Protocol.Instance;
 using System.Text.Json;
 using GameServer.Data.Ggpk;
 using GameServer.Data.Terrain;
@@ -244,7 +245,8 @@ static class Poe2
                 }
                 {
                     uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
-                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true);
+                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true, league: Poe2MapWorld.League,
+                        worldMapSeed: Poe2MapWorld.Seed, leagueSite: Poe2MapWorld.SiteOf(args[1]).Feature);   // Game_POE2_MAP_WORLD, as the Gateway
                     foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
                     // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
@@ -252,7 +254,7 @@ static class Poe2
                     // created with, whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>") and its way.
                     if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
                         foreach (var (o, i) in level.Objects.Concat(level.TileNpcs).Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
-                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}) {o.Model ?? "(type's model)"}" +
+                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}{(o.Height is { } z ? $", z {z}" : "")}){(o.Pose is { } p ? $" tilt {p.Tilt} x{p.Scale}{(p.Mirror ? " mirrored" : "")}" : "")} {o.Model ?? "(type's model)"}" +
                                 (o.Model is { } m && Open().Read(m) is null ? " (no file)" : "") +
                                 (o.Way is { } way ? $" way {way} -> {o.Target}{o.OpenFlag}{(o.Scripted ? " scripted" : "")}" : ""));
                     // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
@@ -357,6 +359,8 @@ static class Poe2
                 return Poe2Census.ClientLog(args.Skip(1).ToArray());
             case "which":
                 return Poe2Census.Which(args.Skip(1).ToArray());
+            case "worldseeds":
+                return Poe2Census.WorldSeeds(args.Skip(1).ToArray());
             case "tdtscan":
                 return Poe2Census.TdtScan(args.Skip(1).ToArray());
             case "all":

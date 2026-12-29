@@ -50,7 +50,7 @@ public partial class StartDistancePoe2Tests
         string In(string file) => Path.Combine(data, file);
         var (skills, clips, bosses) = (Poe2MonsterSkills.Load(In("monster-skills.json")), Poe2AnimationClips.Load(In("animation-clips.json")), Poe2Bosses.Load(In("bosses.json")));
         InstanceSessionPoe2 Session(Poe2Monster m, int d) => new(Player with { GridX = X - d }, monsters: [m], random: new Zero())
-            { AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = bosses, IntroClipMoves = false };     // (he stays where the test measures from)
+            { AreaPushes = false, AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = bosses, IntroClipMoves = false };     // (he stays where the test measures from)
         // (The scripts of bosses-late.json for whose action fires a part that strikes at every contact: the Vermin Lord's roll.)
         var late = Poe2BossesLate.Load(In("bosses-late.json"));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
@@ -85,15 +85,15 @@ public partial class StartDistancePoe2Tests
                         // (The hand's maximum - 1 for an attack at the ground: Miller 14, so 13.)
                         bool ground = walks && move.Aim == BossAim.Target && (skill.Active.StartsWith("geometry_attack", StringComparison.Ordinal) || skill.Active.StartsWith("empty_action_attack", StringComparison.Ordinal));
                         int most = (int)Math.Min(double.IsPositiveInfinity(move.MaxCells) ? special && !ground ? 120 : reach : move.MaxCells, 200);
-                        if (ground) most = Math.Min(most, v.MaximumAttackDistance + Poe2SkillRecordStats.KnownDistanceBonus(skill.RecordStats()) - 1);
+                        if (ground) most = Math.Min(most, v.MaximumAttackDistance + skill.KnownDistance() - 1);
                         yield return new($"{boss.Name}:{strikes}", boss.SkillId(move.Effect!)!.Value,
                             ground ? Math.Min(most, Math.Max(1, v.MinimumAttackDistance - 1)) : Math.Max(least, (int)Math.Ceiling(move.MinCells)), most, most, d =>
                             {
                                 var s = Session(monster, d);
                                 s.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [alone] }] });
                                 return s;
-                            }, Boss: true) { Variety = id, Key = boss.Skills.FirstOrDefault(k => k.Id == move.Effect)?.Animation, Kind = KindOf(move, skill), Client = ground ? v.MaximumAttackDistance + Poe2SkillRecordStats.KnownDistanceBonus(skill.RecordStats()) - 1 : 120,
-                                Stands = ground ? Touching(v.MaximumAttackDistance + Poe2SkillRecordStats.KnownDistanceBonus(skill.RecordStats()) - 1, least) : Math.Max(most, known.MovementSpeed > 0 ? reach : 0) };     // (`alone` does not say that it stands still)
+                            }, Boss: true) { Variety = id, Key = boss.Skills.FirstOrDefault(k => k.Id == move.Effect)?.Animation, Kind = KindOf(move, skill), Client = ground ? v.MaximumAttackDistance + skill.KnownDistance() - 1 : 120,
+                                Stands = ground ? Touching(v.MaximumAttackDistance + skill.KnownDistance() - 1, least) : Math.Max(most, known.MovementSpeed > 0 ? reach : 0) };     // (`alone` does not say that it stands still)
                     }
                 }
                 else if (skills.Find(id) is { } entry && Poe2MonsterSkills.Build(entry, bare) is { } kit)
@@ -200,7 +200,7 @@ public partial class StartDistancePoe2Tests
     static InstanceSessionPoe2 Slams(IReadOnlyList<Poe2Monster> monsters, (int X, int Y) player, Func<int, int, bool>? walkable = null)
     {
         var s = new InstanceSessionPoe2(Player with { GridX = player.X, GridY = player.Y }, monsters: monsters, random: new Zero(), walkable: walkable)
-            { AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
+            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return s;
     }
@@ -249,7 +249,7 @@ public partial class StartDistancePoe2Tests
                 var cells = new byte[W * W];
                 for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) cells[y * W + x] = (byte)(Open(x, y) ? 5 : 0);
                 var s = new InstanceSessionPoe2(Player with { GridX = 100 - d, GridY = 100 }, monsters: [monster], random: new Zero(), walkable: Open)
-                {
+                { AreaPushes = false,
                     AnimationClips = clips, MonsterSkillsEnabled = true, MonsterStartLine = true,
                     WalkArea = Poe2Pathfinder.Area.FromGrid(cells, W, W), ShotGrid = (cells, W, W),
                 };
@@ -282,11 +282,21 @@ public partial class StartDistancePoe2Tests
     }
 
     /// <summary>A boss walks as the Hulk does. The Swollen Miller's slam is 45 cells long and his script uses it from as far, but his hand's
-    /// maximum is 14, so the client starts it from 13. With no way there he does not start it and nobody is hit.</summary>
+    /// maximum is 14, so the client starts it from 13 while it is not told the slam's own 45 (BossDistance). With no way there he does not start it
+    /// and nobody is hit. Told, he starts it from where he stands (recorded once on the official server, 27 Dec, 1.0.1: from 25 to 53 cells).</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void The_Swollen_Miller_walks_to_where_his_slam_starts(bool way)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void The_Swollen_Miller_walks_to_where_his_slam_starts(bool way, bool told)
+    {
+        bool before = Poe2SkillRecordStats.BossDistance;
+        Poe2SkillRecordStats.BossDistance = told;
+        try { MillerSlams(way, told); }
+        finally { Poe2SkillRecordStats.BossDistance = before; }
+    }
+
+    static void MillerSlams(bool way, bool told)
     {
         if (Root() is not { } data) return;
         var table = Poe2Bosses.Load(Path.Combine(data, "bosses.json"));
@@ -299,17 +309,17 @@ public partial class StartDistancePoe2Tests
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 10, attack)), v, new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10), attack);
         var slam = InstanceSessionPoe2.BossScripts.Find(id)!.Phases.SelectMany(p => p.Moves).First(m => m.Effect == "SwollenMillerSlam");
         var s = new InstanceSessionPoe2(Player with { GridX = X - 35 }, monsters: [miller], random: new Zero(), walkable: way ? null : (x, _) => x >= X - 3 || x <= X - 32)
-            { AnimationClips = Poe2AnimationClips.Load(Path.Combine(data, "animation-clips.json")), MonsterSkillsEnabled = true, BossTable = table };
+            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(data, "animation-clips.json")), MonsterSkillsEnabled = true, BossTable = table };
         s.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [slam with { CooldownSeconds = 1000 }] }] });
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         int life = s.PlayerLife;
         double? started = null;
         double t = 0;
         for (; t < 20 && started is null; t += 0.05) if (s.Tick(t).Any(m => Starts(m, boss.SkillId("SwollenMillerSlam")!.Value))) started = t;
-        Assert.Equal(way, started is not null);
+        Assert.Equal(way || told, started is not null);
         if (started is not double at) { Assert.Equal(life, s.PlayerLife); return; }
         var (x, y) = s.MonsterCell(0, at);
-        Assert.InRange(Math.Sqrt((x - (X - 35)) * (x - (X - 35)) + (y - Y) * (y - Y)), v.MinimumAttackDistance - 1, 13);
+        Assert.InRange(Math.Sqrt((x - (X - 35)) * (x - (X - 35)) + (y - Y) * (y - Y)), told ? 34 : v.MinimumAttackDistance - 1, told ? 35 : 13);
         Assert.Equal(life, s.PlayerLife);
         for (; t < at + 5 && s.PlayerLife == life; t += 0.02) foreach (var _ in s.Tick(t)) { }
         Assert.True(s.PlayerLife < life, "the slam did not hit");
@@ -356,7 +366,7 @@ public partial class StartDistancePoe2Tests
         var monster = Slammer(id, effect, (X, Y))!.Value.Monster;
         var kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Load(Path.Combine(Root()!, "monster-skills.json")).Find(id)!, monster with { Kit = null })!;
         var s = new InstanceSessionPoe2(Player with { GridX = X - cells, Life = 500_000_000 }, monsters: [monster with { Kit = kit }], random: new Random(1))
-            { AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
+            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int step = 0; step < 6000; step++)

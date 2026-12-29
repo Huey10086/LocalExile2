@@ -296,7 +296,7 @@ public sealed class Poe2MonsterSkills
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(x => (uint)Math.Max(0, x))] : null,
                 Minion: s.Minion,
                 Stats: WithRange(s, numbers is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null, v),
-                SkillStats: (IReadOnlyList<(uint, int)>)[.. (held is { Shoots: true } && s.FiresArrows ? s.ArrowRecordStats(held.Bow) : s.RecordStats()).Concat(Times(s)).DistinctBy(x => x.Key).OrderBy(x => x.Key)] is { Count: > 0 } own ? own : null)));
+                SkillStats: (IReadOnlyList<(uint, int)>)[.. (held is { Shoots: true } && s.FiresArrows ? s.ArrowRecordStats(held.Bow) : s.RecordStats()).Concat(Times(s)).Concat(minion ? [] : Poe2MonsterSpeeds.Default.Record(v.Id, s.Id)).DistinctBy(x => x.Key).OrderBy(x => x.Key)] is { Count: > 0 } own ? own : null)));
         }
         var hit = m.Attack ?? m.Ranged;
         // The rarity's share of the attack, which the spells take too.
@@ -333,6 +333,14 @@ public sealed class Poe2MonsterSkills
             var parts = (s.Parts ?? []).Select(p => byId.GetValueOrDefault(p)).OfType<Skill>().ToList();
             if (MoveOf(s, parts, ActorSkillsPoe2.FirstSkillId + (uint)k, v, m, hit, rarity, attackMs, scaled) is not { } move) continue;
             move = move with { Row = s.Effect };
+            // An empty action fires nothing on the client: the part with the projectile is an action of its own (0x1f9).
+            if (move.Kind == MonsterMoveKind.Projectile && s.Projectile is null && s.Active.StartsWith("empty_action", StringComparison.Ordinal)
+                && parts.FirstOrDefault(p => p.Projectile is not null) is { } fires)
+                move = move with
+                {
+                    TriggeredSkillId = ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, fires),
+                    TriggeredScales = fires.Flags?.Contains("use_scaled_contact_offset") == true,
+                };
             // Its range is the client's (Poe2Spells.ActionRange, 0x141d812f0; between the two bodies, Poe2ClientReach), its clip a spell's
             // without a key.
             if (s == explosion) move = move with { EndsIt = true, Animation = s.Animation ?? InstanceSessionPoe2.DefaultSpellKey, 
@@ -815,6 +823,11 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     public Poe2Monsters.ColdDrain? ColdDot { get; init; }
     /// <summary>No cooldown: the monster's everyday attack (its sling, its basic bolt).</summary>
     public bool Basic { get; init; }
+    /// <summary>The skill record the server starts at each release as a triggered action (S→C 0x1f9), so that the client draws its
+    /// projectiles; null when the move's own action draws them.</summary>
+    public uint? TriggeredSkillId { get; init; }
+    /// <summary>The client scales the height that action is told by its actor's size (use_scaled_contact_offset).</summary>
+    public bool TriggeredScales { get; init; }
     /// <summary>A channelled skill: its action loops on the client until the server ends it.</summary>
     public bool Channels { get; init; }
     /// <summary>Its action class moves its user itself (a dash, a teleport, a dodge by monster_dodge_distance): not its clip's root motion.</summary>

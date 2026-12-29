@@ -64,7 +64,7 @@ public class BossEffectAuditPoe2Tests
             var adds = script.Adds.Where(a => kinds.ContainsKey(a.Variety)).SelectMany(a => Enumerable.Repeat(a.Variety, Math.Min(a.Count, 12)))
                 .Select(a => Made(a, kinds[a], X, true)).ToList();
             var whole = new InstanceSessionPoe2(Player with { GridX = X - 10, Life = 500_000_000 }, monsters: [Made(boss.Id, kind, X, false), .. adds], random: new Seeded())
-                { AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table, GroundEffectsEnabled = true };
+                { AreaPushes = false, AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table, GroundEffectsEnabled = true };
             whole.OverrideBoss(boss.Id, script);
             if (moves is null) fights.Add(Minutes(whole, boss));
             foreach (var phase in script.Phases)
@@ -76,7 +76,7 @@ public class BossEffectAuditPoe2Tests
                     foreach (int d in ((int[])[Math.Max(least, most / 2), least + 1, Math.Max(least, most - 1), 12, 20]).Distinct())
                     {
                         var s = new InstanceSessionPoe2(Player with { GridX = X - d }, monsters: [Made(boss.Id, kind, X, false), .. adds], random: new Zero())
-                            { AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table, GroundEffectsEnabled = true };
+                            { AreaPushes = false, AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = table, GroundEffectsEnabled = true };
                         s.OverrideBoss(boss.Id, script with { Phases = [new BossPhasePoe2("one") { Moves = [alone] }], OnAggro = null, Intro = null });
                         var row = Play(s, boss, alone, phase.Name, by, d);
                         if (best is null || row.Starts && !best.Starts || row.Hits.Count > 0 && best.Hits.Count == 0) best = row;

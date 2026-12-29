@@ -93,4 +93,57 @@ public class PlayerObjectPoe2Tests
         // Positioned 17, Stats 17, Buffs 2, Life (one additional short pool in 1.0), Animated 1.
         Assert.Equal(2 + 17 + 17 + 2 + (Poe2Build.Is100 ? 139 : 125) + 1, PlayerObjectPoe2.PlayerOffset);
     }
+
+    [Fact]
+    public void The_names_length_moves_what_follows_it_and_changes_nothing_of_it()
+    {
+        byte[] Of(string name, byte row, uint experience) => new PlayerObjectPoe2(GridX: 0, GridY: 0, Life: 1, Name: name, ClassRow: row, Experience: experience).Blob();
+        int at = PlayerObjectPoe2.PlayerOffset;
+        foreach (var (name, row, experience) in new[] { ("Abc", (byte)2, 7u), (new string('W', 23), (byte)9, 4_250_334_444u) })
+        {
+            var blob = Of(name, row, experience);
+            Assert.Equal((uint)name.Length, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(at)));
+            Assert.Equal(name, System.Text.Encoding.Unicode.GetString(blob, at + 4, 2 * name.Length));
+            int after = at + 4 + 2 * name.Length;
+            Assert.Equal((row, experience), (blob[after], BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(after + 1))));
+            Assert.Equal(PlayerObjectPoe2.BlobLength + 2 * name.Length, blob.Length);
+            Assert.Equal(Of("", row, experience)[(at + 4)..], blob[after..]);            // class, experience and every component after
+            Assert.Equal(Of("", row, experience)[..at], blob[..at]);
+        }
+    }
+
+    // A compact number as the client reads it: one byte below 0x80, two below 0x4000.
+    static uint Compact(byte[] b, ref int at)
+    {
+        uint first = b[at++];
+        if (first < 0x80) return first;
+        Assert.True(first < 0xc0);
+        return (first & 0x3f) << 8 | b[at++];
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(127, 1)]
+    [InlineData(128, 2)]
+    [InlineData(129, 2)]
+    public void The_stat_pairs_are_whole_on_both_sides_of_a_longer_count(int count, int width)
+    {
+        var stats = Enumerable.Range(0, count).Select(i => (Key: (uint)(300 + 7 * i), Value: 1 + i % 60)).ToList();
+        byte[] blob = new PlayerObjectPoe2(GridX: 0, GridY: 0, Life: 42, Stats: stats).Blob();
+        int at = 19;
+        void ReadList()
+        {
+            int from = at;
+            Assert.Equal((uint)count, Compact(blob, ref at));
+            Assert.Equal(width, at - from);
+            foreach (var (key, value) in stats) Assert.Equal((key, (uint)value), (Compact(blob, ref at), Compact(blob, ref at)));
+        }
+        ReadList();
+        Assert.Equal([0, 0, 0, 0, 0, 2, 0x40], blob[at..(at + 7)]);                   // the active set, four bytes, the two weapon sets' lists
+        at += 7;
+        ReadList();
+        Assert.Equal(0x41, blob[at++]);
+        ReadList();
+        Assert.Equal(42u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(at + 8)));     // Life, 8 bytes on, as in the empty blob (30 and 38)
+    }
 }

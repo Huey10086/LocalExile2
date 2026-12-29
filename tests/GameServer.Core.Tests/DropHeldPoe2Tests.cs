@@ -191,4 +191,31 @@ public class DropHeldPoe2Tests
         Assert.Empty(session.Handle(Command(Poe2ClientMessages.DestroyCursorItemCommand), 1));
         Assert.Equal(Relic.Hash, session.Held!.Item.TypeHash);
     }
+
+    [Fact]
+    public void A_split_stack_dropped_and_taken_back_keeps_the_total()
+    {
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var session = InWorld([new SavedItem(Main, 3, 2, Wisdom.Hash, 30)], saved);
+        int Bag() => session.MainInventory.Sum(e => (int)e.Item.StackSize);
+        int Ground() => session.GroundItems.Values.Sum(g => (int)g.Item.StackSize);
+        session.Handle(Convert.FromHexString($"009900{Main:X8}{session.MainInventory.Single().Id:X8}{12:X8}000000"), 0);
+        Assert.Equal((18, 12, 0), (Bag(), (int)session.Held!.Item.StackSize, Ground()));
+        session.Handle(Drop, 1);
+        Assert.Equal((18, 12), (Bag(), Ground()));
+        Assert.Null(session.Held);
+        uint id = session.GroundItems.Single().Key;
+        var use = Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000C8" + "000000C8");
+        for (int again = 0; again < 2; again++)
+        {
+            session.Handle(use, 2 + again);
+            session.Tick(2.5 + again);
+            Assert.Equal((30, 0), (Bag(), Ground()));
+        }
+        session = InWorld(saved[^1]);
+        session.Handle(use, 1);
+        session.Tick(2);
+        Assert.Equal((30, 0), (Bag(), Ground()));
+        Assert.Null(session.Held);
+    }
 }

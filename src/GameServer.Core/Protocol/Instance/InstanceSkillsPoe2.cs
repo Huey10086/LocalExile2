@@ -94,14 +94,18 @@ public static class InstanceSkillsPoe2
     /// (0x141fe1250). The block's other fields are not sent.</param>
     /// <param name="start">Flag 0x2000: where the action starts, which the .geal scripts' GetOriginLocation gives (0x14239dc30: action
     /// +0x180 with the flag, else the place of its actor).</param>
+    /// <param name="height">How high its projectiles start (<see cref="ProjectileHeight"/>): 0x20 of flag 0x200's first byte, an i32 before
+    /// the list (+0x2c of the block, reader 0x141d98f30 of build 27643583, → action +0x18c). A triggered action has no contact event, so the
+    /// client makes one at the actor's own place, 138 units up (0x141c27b90), which this height replaces (0x141d06470).</param>
     public static byte[] TriggeredAction(uint objectId, uint skillId, ushort sequence, int x, int y, ushort flags = 0,
-        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null)
+        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null, int? height = null)
     {
         flags = (ushort)(flags & ~(0x20 | 0x200 | 0x2000));
         if (start is not null) flags |= 0x2000;
         if (targetObjectId is not null) flags |= 0x20;
         if (!Poe2Build.Is100 || data is { Count: 0 or > 0x7f }) data = null;
-        if (data is not null) flags |= 0x200;
+        if (!Poe2Build.Is100) height = null;
+        if (data is not null || height is not null) flags |= 0x200;
         var w = new LoginWriter().U16(TriggeredActionId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence).U16(flags);
         // 1.0.0 (reader 0x142462da0): a u32 (+0x28) before the target object; not known, 0 works.
         if (Poe2Build.Is100) w.U32(0);
@@ -110,14 +114,19 @@ public static class InstanceSkillsPoe2
         {
             InstanceProtocol.CompactInt(w, s.X); InstanceProtocol.CompactInt(w, s.Y);
         }
-        if (data is not null)
+        if (data is not null || height is not null)
         {
-            w.U8(0x80).U8(0).U8((byte)data.Count);
-            foreach (int v in data) w.RawU32(unchecked((uint)v));
+            w.U8((byte)((data is null ? 0 : 0x80) | (height is null ? 0 : 0x20))).U8(0);
+            if (height is { } up) w.U32(unchecked((uint)up));
+            if (data is not null) w.U8((byte)data.Count);
+            foreach (int v in data ?? []) w.RawU32(unchecked((uint)v));
         }
         InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
         return w.ToArray();
     }
+
+    /// <summary>World units above the ground as the client's height steps (7.8125 units each, its constant 0x143bf2adc).</summary>
+    public static int ProjectileHeight(double units) => (int)Math.Round(units / 7.8125);
 
     public const ushort ActionDataId = 0x30e;
 
@@ -170,6 +179,30 @@ public static class InstanceSkillsPoe2
         if (knockback is { } percent) w.U16(unchecked((ushort)percent));
         return w.ToArray();
     }
+
+    // Where an action hit's target begins: behind what its kind byte announces.
+    private static int TargetAt(byte[] hit)
+    {
+        byte kind = hit[HitBuildupPoe2.KindAt];
+        return HitBuildupPoe2.KindAt + 1 + ((kind & 0x10) != 0 ? 2 : 0) + ((kind & 0x20) != 0 ? 1 : 0) + ((kind & 0x40) != 0 ? 1 : 0)
+            + ((kind & 0x80) != 0 ? 4 : 0) + ((kind & 0x02) != 0 ? 1 : 0);
+    }
+
+    private static int CompactLength(byte first) => first < 0x80 ? 1 : first < 0xc0 ? 2 : first < 0xe0 ? 3 : first < 0xf0 ? 4 : 5;
+
+    /// <summary>The object an action hit strikes when it arrives; null for any other message and for a hit that waits for its swing's contact.</summary>
+    internal static uint? PlayedNowOn(byte[] message)
+    {
+        if (message.Length <= HitBuildupPoe2.KindAt + 1 || (message[0] << 8 | message[1]) != ActionHitId || (message[HitBuildupPoe2.KindAt] & 1) == 0) return null;
+        int at = TargetAt(message), length = CompactLength(message[at]);
+        uint value = length switch { 1 => message[at], 2 => message[at] & 0x3fu, 3 => message[at] & 0x1fu, 4 => message[at] & 0x0fu, _ => 0 };
+        for (int i = 1; i < length; i++) value = value << 8 | message[at + i];
+        return value;
+    }
+
+    /// <summary>An action hit's angle byte (<see cref="HitAngle"/>).</summary>
+    internal static byte? AngleOf(byte[] hit) =>
+        hit.Length > HitBuildupPoe2.KindAt + 4 && TargetAt(hit) is var at && at + CompactLength(hit[at]) + 2 is var angle && angle < hit.Length ? hit[angle] : null;
 
     /// <summary>The action hit made to knock back by this distance percent (<see cref="ActionHit"/>'s knockback), before a light stun is added.</summary>
     public static byte[] WithKnockback(byte[] actionHit, short percent)
@@ -324,6 +357,10 @@ public static class InstanceSkillsPoe2
     /// message's flags to the action (+0x158, 0x142546cf0) and asks it whether it may start there (vtable +0x48,
     /// 0x141c20110): yes with bit 0 or 6. Without it, it first walks until the target is in range.</summary>
     public const ushort InPlaceFlag = 0x0001;
+
+    /// <summary>The same with bit 6, and the swing keeps its step: with bit 0 the client also takes out the step forward that a melee
+    /// clip makes (build 27643583: 0x141c20aa6, 0x141f357a9, 0x141fdf53f), and only the start asks for bit 6 (0x141c20148, 0x141c36cb5).</summary>
+    public const ushort StandFlag = 0x0040;
 
     /// <summary>The C→S 0x1a5 option bit for a target object id.</summary>
     public const byte TargetOption = 0x08;

@@ -361,4 +361,49 @@ public class GemSupportsPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void A_support_moved_counts_once_and_a_skill_it_does_not_fit_leaves_it_on_the_cursor()
+    {
+        var spell = new Poe2Gems.Gem("Metadata/Items/Gems/SkillGemBolt", 700, "Bolt", 0x71717171, 441, 205, 1, Poe2Gems.SkillKind, 1, 100, 0, 0, new Poe2Gems.Effect(176, "BoltPlayer", 0x71717172, "bolt", "Bolt", Types: ["Spell", "Damage"]),
+            [new Poe2Gems.Level(1, 6200, [7900], new Poe2Gems.Combat(1000, 20, [new(0, 5)], 30))], SkillTypes: ["Spell", "Damage"]);
+        var slam = RollingSlam with { SkillTypes = ["Attack", "Melee"], Effect = RollingSlam.Effect with { Types = ["Attack", "Melee"] } };
+        foreach (bool fits in new[] { true, false })
+        {
+            var brutality = Brutality with { SupportData = new Poe2Supports.Support(4100, "Brutality I", "Brutality I", 1, 1, fits ? [] : ["Attack"], [], [], false, false, [new Poe2Supports.SupportLevel(1, 120, new Dictionary<string, int>())]) };
+            var table = new Poe2Gems([slam, spell, brutality], []);
+            var types = new[] { slam, spell, brutality }.ToDictionary(g => g.Id, g => TypeOf(g, "Base", "SkillGem", "Quality", "Sockets"));
+            int[] gems = [Poe2Gems.Encode(589, 1, 0), Poe2Gems.Encode(700, 1, 1), Poe2Gems.EncodeSupport(4100, 1, 0, 0)];
+            InstanceSessionPoe2 Enter(IEnumerable<int> with)
+            {
+                var x = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: InstanceGemsPoe2.Skills(table, with)), itemTypes: types, gems: with, gemTable: table);
+                x.Handle(AreaGenerated, 0);
+                return x;
+            }
+            // Cost and count of supports of the slam and of the spell.
+            string Costs(InstanceSessionPoe2 s) => string.Join(' ', new byte[] { 0, 1 }.Select(n => s.PlayerSkills.Single(k => k.Id == InstanceGemsPoe2.GemSkillId(n)))
+                .Select(k => $"{k.Stats!.Single(q => q.Key == InstanceGemsPoe2.ManaCostStat).Value}/{k.Supports?.Count ?? 0}"));
+            uint Slot(InstanceSessionPoe2 s, uint hash) => s.SkillSlots.Single(e => e.Item.TypeHash == hash).Id;
+            bool Held(InstanceSessionPoe2 s) => s.SavedItems.Any(i => i.TypeHash == brutality.Hash);
+            var session = Enter(gems);
+            Assert.Equal("16/1 30/0", Costs(session));
+            session.Handle(Take(SkillSlots, Slot(session, slam.Hash), 0), 1);
+            Assert.Equal(("14/0 30/0", true), (Costs(session), Held(session)));
+            var answer = session.Handle(Put(SkillSlots, Slot(session, spell.Hash), 0), 2);
+            if (fits)
+            {
+                Assert.Equal(("14/0 36/1", false), (Costs(session), Held(session)));
+                Assert.Equal([gems[0], gems[1], Poe2Gems.EncodeSupport(4100, 1, 1, 0)], session.Gems);
+            }
+            else
+            {
+                Assert.Empty(answer);
+                Assert.Equal(("14/0 30/0", true), (Costs(session), Held(session)));
+                session.Handle(Put(SkillSlots, Slot(session, slam.Hash), 0), 3);
+                Assert.Equal(("16/1 30/0", false), (Costs(session), Held(session)));
+                Assert.Equal(gems, session.Gems);
+            }
+            Assert.Equal(Costs(session), Costs(Enter([.. session.Gems])));
+        }
+    }
 }

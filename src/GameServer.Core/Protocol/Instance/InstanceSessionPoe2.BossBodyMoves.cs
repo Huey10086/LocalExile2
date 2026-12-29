@@ -24,7 +24,7 @@ public sealed partial class InstanceSessionPoe2
     // Whether a clip the skill may play moves the boss itself.
     private bool ClipCarries(int i, Poe2Bosses.Skill skill) =>
         _monsters[i].Variety is { } variety && KeyOfSkill(i, skill, true) is { } key
-        && AnimationClips.Played(variety.Id, key, UpcomingSequence(MonsterId(i)), _monsters[i].Object.Model, 1) is { } t
+        && AnimationClips.Played(Stanced(i, key), key, UpcomingSequence(MonsterId(i)), _monsters[i].Object.Model, 1) is { } t
         && AnimationClips.ClipOf(t.Ao, t.Clip) is { BodyMoves.Length: > 0 } or { Root.Length: > 1 };
 
     // The plan of a body move (null: none, or the clip lacks the events its class times on).
@@ -35,6 +35,14 @@ public sealed partial class InstanceSessionPoe2
         if (move.UnlessClipMoves && ClipCarries(i, skill)) return null;
         var kind = BossBodyMovesPoe2.KindOf(skill.Active);
         var ctx = Context(i);
+        var goes = move.Goes?.Invoke(ctx, at);
+        if (goes is { } place) player = place;
+        if (skill.Active == "minotaur_burrow")
+        {
+            if (goes is not { } up) return null;
+            double land = (BurrowDiveSeconds + Math.Max(0, Distance(at, up) - BurrowDiveCells) / BurrowCellsPerSecond) / slow;
+            return new BossBodyPlan(BossBodyMoveKind.Burrow, 0, land, up) { End = up };
+        }
         switch (kind)
         {
             case BossBodyMoveKind.DashToTarget:
@@ -65,6 +73,24 @@ public sealed partial class InstanceSessionPoe2
             default:
                 return null;
         }
+    }
+
+    // The Devourer's burrow, recorded once on the official server, 27 Dec, 1.0.1 (nine dives of 60 to 118 cells, each within 0.03 s of this): the dive's
+    // clip carries him 20 cells, then he goes 60 cells a second; he comes up with a clip of 1 s, whose contact is its blow.
+    internal const double BurrowDiveSeconds = 0.65, BurrowDiveCells = 20, BurrowCellsPerSecond = 60, BurrowEmergeSeconds = 1.0, BurrowContactSeconds = 0.218;
+
+    // Ours: two frames.
+    private const double BurrowPlacedBefore = 0.033;
+
+    // When such a move has him under the ground, by its clip's own events; a burrow, from the end of the dive until he is up (emerge_01's
+    // start_collidable is its contact). Recorded: she walked over his place, 4.7 cells from his middle, until the eruption's 3.0 s.
+    private (double From, double Until) Submerged(int i, BossMovePoe2 move, BossBodyPlan? body, double now, double slow)
+    {
+        if (body is { Kind: BossBodyMoveKind.Burrow }) return (now + BurrowDiveSeconds / slow, now + body.Land + BurrowContactSeconds / slow);
+        var ctx = Context(i);
+        string effect = move.Effect ?? move.Name;
+        return ctx.SkillEventSeconds(effect, "stop_collidable") is [var from, ..] && ctx.SkillEventSeconds(effect, "start_collidable") is [.., var until] && until > from
+            ? (now + from / slow, now + until / slow) : (double.PositiveInfinity, double.NegativeInfinity);
     }
 
     /// <summary>A ShieldCharge's speed for the i-th monster (<see cref="BossBodyMovesPoe2.ShieldChargeSpeed"/>): its
@@ -109,6 +135,24 @@ public sealed partial class InstanceSessionPoe2
                     _monsterStates[i].Walk.Synced(t);
                     return [];
                 });
+                break;
+            case BossBodyMoveKind.Burrow when plan.End is { } up:
+                (body.From, body.Landing, body.Target) = (cast.From, up, up);
+                // The client's action (1.0.1: class table 0x1438917c0) never moves him: it plays the dive, counts the way left down under the ground
+                // (0x141d6e2c0) and plays the coming up. Recorded: his place jumps twice, at the dive's end and as he comes up. The first has to be
+                // there before the dive ends, as the client measures the way left from it then (0x141d6e0f0).
+                double far = Distance(cast.From, up), own = BurrowDiveSeconds + Math.Max(0, far - BurrowDiveCells) / BurrowCellsPerSecond;
+                double on = far > BurrowDiveCells ? BurrowDiveCells / far : 1;
+                (int X, int Y) dived = ((int)Math.Round(cast.From.X + (up.X - cast.From.X) * on), (int)Math.Round(cast.From.Y + (up.Y - cast.From.Y) * on));
+                IEnumerable<byte[]> Placed((int X, int Y) cell, double t)
+                {
+                    if (!MonsterAlive(i) || b.Current != cast) return [];
+                    _monsterStates[i].Walk.Place(cell, t);
+                    _monsterStates[i].Walk.Synced(t);
+                    return [InstanceMovementPoe2.Teleport(MonsterId(i), cell.X, cell.Y)];
+                }
+                ctx.Schedule(now + (BurrowDiveSeconds - BurrowPlacedBefore) * plan.Land / own, t => Placed(dived, t));
+                if (far > BurrowDiveCells) ctx.Schedule(now + plan.Land, t => Placed(up, t));
                 break;
             case BossBodyMoveKind.ShieldCharge when plan.End is { } end:
                 (body.From, body.Landing, body.Target) = (cast.From, end, end);

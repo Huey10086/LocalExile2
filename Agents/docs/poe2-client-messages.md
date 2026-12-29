@@ -195,13 +195,13 @@ code ID because its wire ID already means something else on the older client.
 | `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x1404206d0` (+8) | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
 | `0x5c` | `0x5c` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x142122360` | 13 | Handled (wave 21) |
 | `0x5d` | `0x5d` | BindInteract | u8 route, u8 gamepad button (0-23) to interact with; sent by `0x1402e1be0` ("ConsoleSkillBind1") | `0x1402e1be0` |  | Handled: answered with S→C `0x6a`, which sets it (`InstanceSessionPoe2.Gamepad.cs`; decoded on 1.0.1) |
-| `0x5e` | `0x5e` | GamepadTargetingSetting | u8 route, u16; sent by `0x142122b80`; kept at player +0x7b34 | `0x142122b80` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x5e` | `0x5e` | GamepadTargetingSetting | u8 route, u16 options: bit 0 targeting on; bits 1-3 the page in use (the client's own, sent as 0); melee bits 4-7 and ranged 8-11: large selection area, distance weighting, aim overrides the soft lock, combat direction first; melee bits 12-13 and ranged 14-15 the threat bias (off, low, medium, high). Sent after each change by `0x142122b80` (build 27643583: `0x14250cfd0`); kept at player +0x7b34 (`+0x7e14`), 0 at the start of a session | `0x142122b80` |  | Handled on 1.0.1: saved with the skill bar and sent back on entering, the same message S→C (`0x1425014c6`); no answer. Only the client's input and interface code reads the options: it picks the target and names it in the use, so the server's hits do not depend on them. Not seen live |
 | `0x5f` | `0x5f` | CutGem | u8 route, u32 gem key, u32 the uncut gem's inventory (`1` main, `0x800`+ a stash tab), u32 item | `0x140a50190` (+1) | 1 | Handled (wave 30; from a stash tab too: live `005F 00 900D0738 00000800 00000005`) |
 | `0x60` | `0x60` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
 | `0x61` | `0x61` | CutGemAlt | u8 route, u32 gem key, u32 the uncut gem's inventory, u32 item, u32 inventory and u32 item of the skill gem to put it in (0, 0: none), u8, u8 (`0xff` absent); sent by `0x142122dd0` from the gem cutting `0x140a50190`, `0x140dd6570` | `0x142122dd0` |  | Handled: into the main inventory, or into the socket it names (see 1.0 below) |
-| `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Ignored (wave 87: framed by mode) |
+| `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Handled (`InstanceSessionPoe2.WasdAim.cs`: mode 1 is WASD, 0 click-to-move, 2 the cursor's cell, 3 the object under it; answered with the stance and S→C `0x1dc`) |
 | `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122ea0` | 4941 | Handled (wave 12) |
-| `0x67` | `0x67` | SkillConfig | u8 route, u32, u8, 5 bytes, u8 a, [u8 if a], u8 b, [u8 if b], 4 × u8, 24 bytes, 24 bytes; sent by `0x1421225c0`–`0x1421229d0`, the skill menu ("SkillMenuReservationActivate" / "Deactivate"); the last three of the 4 × u8 switch a persistent skill per weapon set | `0x1421225c0` (+3) |  | The switch is handled (`SwitchPersistent`; [Spirit](poe2-gem-mechanics.md)), the rest ignored |
+| `0x67` | `0x67` | SkillConfig | u8 route, u32, u8, 5 bytes, u8 a, [u8 if a], u8 b, [u8 if b], 4 × u8, 24 bytes, 24 bytes; sent by `0x1421225c0`–`0x1421229d0`, the skill menu ("SkillMenuReservationActivate" / "Deactivate"); the last three of the 4 × u8 switch a persistent skill per weapon set; the u8 after the id holds the player's choices for the skill: bit 5 from the gamepad targeting page, 7 from the skill panel, 1, 4 and 6 with the last 24 bytes | `0x1421225c0` (+3) |  | The switch is handled (`SwitchPersistent`; [Spirit](poe2-gem-mechanics.md)); bits 5 and 7 are saved with the skill bar and go back in every `0x66` on 1.0.1; the rest ignored |
 | `0x68` | `0x68` | RebindHud | u8 route; sent by `0x1402dfcd0` (the rebind HUD `0x1402f3e10`) | `0x1402dfcd0` |  | Ignored (framed from the catalogue; no handler); answer: none |
 | `0x6c` | `0x6c` | Resurrect | u8 = the game object's `+0x181` (set before the click, not by the button), u8 0; the death panel `0x1403b42f0`'s button `+0x348` (wave 107) | `0x142122300` | 16 | Handled (wave 23) |
 | `0x70` | `0x70` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
@@ -270,14 +270,14 @@ code ID because its wire ID already means something else on the older client.
 | `0xdb` | `0xdb` | TradeRequest | u8 route, u32 player object; sent by command 28 InitiateTrade | `0x142124ce0` |  | Ignored (framed from the catalogue; no handler); no other player; answer: none |
 | `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
 | `0xea` | `0xea` | SetStatus | u8 route, wstr; sent by command 21 SetStatus, the status box `0x140b0c340` | `0x140ae0a10` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
+| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Handled (saved with the account) |
 | `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), wstr | `0x142103490` | 8 | Handled (wave 57) |
 | `0xee` | `0xee` | ColourStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), u32 colour | `0x1402ab8e0` |  | Handled (wave 57) |
-| `0xef` | `0xef` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Ignored (framed from the catalogue; no handler) |
+| `0xef` | `0xef` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Handled (saved with the account) |
 | `0xf1` | `0xf1` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
-| `0xf2` | `0xf2` | StashTabFlag | u8 route, u8 kind, u16 tab; sent by `0x1402ac600` | `0x1402ac600` |  | Ignored (framed from the catalogue; no handler) |
-| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Ignored (framed from the catalogue; no handler) |
-| `0xf4` | `0xf4` | Cs0F4 | route:u8 u8 u16 n8(u8 u8) | `0x1402a0750` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0xf2` | `0xf2` | StashFolderDelete | u8 route, u8 kind, u16 folder; sent by `0x1402ac600` | `0x1402ac600` |  | Handled (saved with the account) |
+| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Handled (saved with the account) |
+| `0xf4` | `0xf4` | StashTabAffinities | u8 route, u8 kind, u16 tab, u8 n, n × (u8 affinity, u8 on) | `0x1402a0750` (+1) |  | Handled (saved with the account) |
 | `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y (a node's Location; the Traverse button of its popup on the Atlas panel, 1.0 `0x140dc9dc0`) | `0x140c07300` (+1) |  | Handled with `Game_POE2_ENDGAME=1`: refused with a chat line, nothing opened or spent (WORLD-10, not seen live) |
 | `0xf9` | `0xf9` | Cs0F9 | u8 route, u8 | `0x1404ef5b0` |  | Ignored (framed from the catalogue; no handler) |
 | `0xfa` | `0xfa` | Cs0FA | u8 route, u32, u32 | `0x140642760` |  | Ignored (framed from the catalogue; no handler) |
@@ -362,7 +362,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x1bb` | `0x1bb` | AsyncTradeSetPrice | u8 route, u32 BE inventory, u32 BE item (bit 31: a note follows), wstr note (written always; writer `0x141f51ef0` jumps to `0x141d08330`) | `0x140251bf0` (+2) |  | Handled (wave 109: the price on a Merchant's tab item or the held item) |
 | `0x1bc` | `0x1bc` | AsyncTradePriceAndMove | u8 route, u8 (source inventory +0x144 = 0x61), u32 BE item, wstr note, u32 BE tab inventory, u8 x, u8 y (writer `0x141f521e0`) | `0x140c8eb00` |  | Handled (wave 109: a main inventory item priced into a Merchant's tab) |
 | `0x1ff` | `0x1ff` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
-| `0x200` | `0x200` | AppStateByte | u8 route, u8 the new value; sent by the game application's vtable `0x1433ac188` slot 48 (`0x14164a8e0`) when a state byte changes (old ≠ new); which state is not settled | `0x14164a8e0` | 3 | Ignored (framed from the catalogue; wave 87 took it for the friend answer, which is 0x9d); answer: none |
+| `0x200` | `0x200` | InputDevice (AppStateByte in the generated layouts) | u8 route, u8 the input device used from now on: 0 none, 1 mouse and keyboard, 2 gamepad, 3 touch, 4 WASD (names at `0x1439920b0`); sent when it changes (build 27643583: `0x141894c80`, wire `0x21b`). The opening's last byte names the first one in its low four bits | `0x14164a8e0` | 3 | Handled on 1.0.1: S→C `0x2f9` to the Player component, u16 LE flags `0x1000`, u8 the device for 2 and 3, else 0 (`+0x44f`; reader `0x1420f6360`, creation `0x1420f4f19`). With 2 or 3 the client stands still for an action without an enemy as the target (`0x1422211f7`; `PlayerInputPoe2.cs`). Not seen live |
 | `0x205` | `0x205` | Cs205 | u8 route, u32, u32 | `0x14046d3c0` (+1) |  | Ignored (framed from the catalogue; no handler) |
 | `0x206` | `0x206` | Cs206 | u8 route, u32, u32 | `0x140456f10` (+1) |  | Ignored (framed from the catalogue; no handler) |
 | `0x208` | `0x208` | Cs208 | u8 route, u32, u32 | `0x14048bde0` (+1) |  | Ignored (framed from the catalogue; no handler) |
@@ -708,6 +708,8 @@ contact (Spark's `impact_01`, `spark_projectile.ao`). Spark's own action class (
 clone per spark (indices 2, 3, … from the cast's counter) and flies each on a path seeded from the sequence, the index,
 the repeats and the caster's id (PORTING-POE2.md, "Spark's sparks"); no message carries a seed.
 
+**A killing `0x1cd` goes behind the `0x1cf` that sets the life to 0**, else its angle comes too late for the fall (PORTING-POE2.md, "By the side of the blow").
+
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
 (or a full bar on the client) marks the hit heavy (`+0x55` bit 0, lambda `0x141e58090`), with `+0x50` the target's
@@ -889,7 +891,7 @@ components Base, Stack, Toggleable and Usable. The older `/Omens/` path matches 
   the server sets none of them until that was seen live.
 - **The quest reward window's pick (wave 102).** On 1.0, Renly's window opens with server wire `0xb5` (code `0xa8`), and the
   client answers with the buy, wire `0xb6` (code `0xa9`): the server checks the open offer first and ignores a stale pick.
-  See [PR #8](https://github.com/Ehco/LocalExile2/pull/8). Confirm the `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
+  See [PR #8](https://github.com/Ehco/ExileX2/pull/8). Confirm the `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
 - **The Atlas panel (wave 105, WORLD-10).** `0xa0`, `0x18d`, `0x2f0`, `0x303`, `0x35b` and `0x365` (code ids, as `0x93` and `0x107`) are decoded
   statically, framed from the catalogue and dropped, which costs no waystone (`EndgamePoe2Tests`). Their wire ids on 1.0 (build
   27491293): `0xac`, `0x19f`, `0x311`, `0x38b`, `0x395`, `0x9f` and `0x115`. `0xf8` (1.0 wire `0x106`) runs a node's map and is refused: the

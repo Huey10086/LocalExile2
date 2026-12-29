@@ -549,7 +549,9 @@ public sealed partial class InstanceSessionPoe2
         if (dashed is not null) use = use with { Dashes = true };
         // Out of a walk a weapon's own strike has another clip, which carries her some ten cells further (the real client, 2026-12-27, after a walk up).
         // That one with a direction held and the enemy in reach already has it too is inferred (moving_animation asks only whether she moves); not away from him.
-        _strikeClip = (g.Gem.Effect.Id, StrikeClip(use) ?? (walked || Walk.Walking && !HeldAwayFrom((from.X + aim.X, from.Y + aim.Y), from) ? Poe2PlayerClips.MovingSuffix : null));
+        // Standing too, when what he strikes at is farther than the reach without the step (0x141c20aa0): a held swing at nothing goes on stepping.
+        _strikeClip = (g.Gem.Effect.Id, StrikeClip(use) ?? (walked || Walk.Walking && !HeldAwayFrom((from.X + aim.X, from.Y + aim.Y), from)
+            || shape == AttackShapePoe2.Strike && StepsWhileStanding(skillId, weapon, combat, Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y), monster) ? Poe2PlayerClips.MovingSuffix : null));
         // The next strike of a sequence has its own set and speed (InstanceSessionPoe2.ComboStrikes.cs).
         var combo = shape == AttackShapePoe2.Strike ? NextComboStrike(use, swing, _approach is not null) : null;
         if (combo is { Final: true }) use = use with { Final = true };

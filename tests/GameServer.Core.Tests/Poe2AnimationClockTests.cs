@@ -406,4 +406,38 @@ public class Poe2AnimationClockTests
         Assert.True(timing is not null, gap);
         Assert.Equal(("static_spell_projectile_01", 0.666, 1.3), (timing!.Clip, timing.ContactSeconds, timing.DurationSeconds));
     }
+
+    [Fact]
+    public void Two_contacts_at_one_time_stay_two_in_the_order_of_the_clip()
+    {
+        const string one = "\"contact\":[896]";
+        Assert.Contains(one, Json);
+        foreach (var (events, seconds) in new[] { ("[896,896,929]", new[] { 0.896, 0.896, 0.929 }), ("[896,929,929]", [0.896, 0.929, 0.929]) })
+        {
+            var clips = Poe2AnimationClips.Parse(Json.Replace(one, "\"contact\":" + events));
+            var t = clips.Swing("Metadata/Monsters/Urchins/SlingUrchin1", "Snipe", 0xffff, null, (0, 6), (0, 6), 1, false).Timing!;
+            Assert.Equal(seconds, t.ContactsSeconds.Select(c => Math.Round(c, 9)));
+            Assert.Equal(seconds[0], t.ContactSeconds, 9);
+        }
+    }
+
+    [Fact]
+    public void Turning_actor_and_target_together_changes_no_contact()
+    {
+        foreach (string shape in new[] { "Circle", "Cone" })
+        {
+            var p = new Poe2AnimationClips.Pattern(shape, "Left", -0.3, 2.6, 100, 0, 1, [0, 0], [20, -10], [[0, 0], [1, 1]]);
+            (double X, double Y) Turned((double X, double Y) v, int quarters) { for (; quarters > 0; quarters--) v = (-v.Y, v.X); return v; }
+            foreach (var target in new (double, double)[] { (0, 6), (3, 5), (-3, 5), (2, 6) })
+            {
+                double? straight = Poe2AnimationClock.SweepProgress(p, (0, 6), target);
+                Assert.NotNull(straight);
+                for (int q = 1; q < 4; q++) Assert.Equal(straight.Value, Poe2AnimationClock.SweepProgress(p, Turned((0, 6), q), Turned(target, q))!.Value, 6);
+            }
+            // The facing held and the target alone turned: another moment of the sweep or none.
+            Assert.NotEqual(Poe2AnimationClock.SweepProgress(p, (0, 6), (0, 6)), Poe2AnimationClock.SweepProgress(p, (0, 6), (4, 4)));
+            // The local offset is turned with the facing once: without it the contact comes at another moment.
+            Assert.NotEqual(Poe2AnimationClock.SweepProgress(p, (0, 6), (3, 5)), Poe2AnimationClock.SweepProgress(p with { LocalOffset = [0, 0] }, (0, 6), (3, 5)));
+        }
+    }
 }

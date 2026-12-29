@@ -311,7 +311,13 @@ public sealed class SentHullsEstatePoe2Tests(ITestOutputHelper output, LocalBund
                 Assert.True(faults.Count == 0, $"{id} seed {seed}: {string.Join("; ", faults)}");
             }
         }
-        finally { Poe2Areas.ServeLaterActs([]); Poe2Areas.ServeEndgame([]); (Poe2Travel.Current, Poe2Travel.Enabled) = (null, false); }
+        finally
+        {
+            Poe2Areas.ServeLaterActs([]);
+            Poe2Areas.ServeEndgame([]);
+            Poe2Endgame.Reset();
+            (Poe2Endgame.Rules, Poe2Endgame.Enabled, Poe2Travel.Current, Poe2Travel.Enabled) = (null, false, null, false);
+        }
     }
 
     static HashSet<int> Joined(Func<int, bool> open, int width, int height, int from)

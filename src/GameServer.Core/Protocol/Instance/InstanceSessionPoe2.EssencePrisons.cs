@@ -44,7 +44,7 @@ public sealed partial class InstanceSessionPoe2
             var o = CurrentObject(k);
             o = o with { GridX = prison.X, GridY = prison.Y,
                 ExtraStats = [.. o.ExtraStats, (InstanceCombatPoe2.IsHiddenMonster, 1), (InstanceCombatPoe2.MonsterInsideMonolith, 1)] };
-            yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
+            yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), CreationBlob(k, o));
             if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), o.MainHandType, o.OffHandType);
         }
     }

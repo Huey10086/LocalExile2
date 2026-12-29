@@ -179,4 +179,27 @@ public class InAreaLiftPoe2Tests
         Assert.DoesNotContain(Ticks(session, 3.1, 14), m => m[0] == 0x01 && m[1] == 0xdd);
         Assert.Empty(session.InAreaTaken);
     }
+
+    [Fact]
+    public void A_second_ride_after_a_checkpoint_lands_once_at_its_own_end()
+    {
+        var checkpoint = new ServerObjectPoe2(ServerObjectPoe2.CheckpointPath, 400, 400,
+            ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction", "StateMachine"]);
+        var second = new AreaTransitionObjectPoe2(405, 400, Manor, InAreaTarget: (800, 800)) { Lift = new(Down, 111, 5, 4, 1.5, new(Down + "End", 800, 800, 1.5f)) };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
+            exits: [Lift(Exit), second], serverObjects: [checkpoint], checkpoints: [0], random: new Random(1));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(session.ExitId(0)), 0);
+        Ticks(session, 0.1, 2.9);
+        Assert.NotEmpty(session.TravelToCheckpoint(0, 3));
+        session.Handle(Click(session.ExitId(1)), 3.5);
+        var sent = Ticks(session, 3.6, 30);
+        var landed = sent.Where(m => m[0] == 0x01 && m[1] == 0xdd).ToList();
+        Assert.Equal(InstanceMovementPoe2.Teleport(Player, 800, 800)[..2], Assert.Single(landed)[..2]);
+        Assert.InRange(session.Walk.Cell(30).X, 790, 810);
+        Assert.Single(session.InAreaTaken);
+        session.Handle(WalkEast, 30);
+        Ticks(session, 30.1, 31);
+        Assert.True(session.Walk.Cell(31).X > session.Walk.Cell(30).X || session.Walk.Cell(31).X > 800);
+    }
 }

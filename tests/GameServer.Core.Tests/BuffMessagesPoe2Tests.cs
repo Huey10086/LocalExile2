@@ -420,6 +420,33 @@ public class BuffMessagesPoe2Tests
         Assert.Empty(CheckBookkeeping(all));
         Assert.Empty(s.BuffInstancesShown);
     }
+
+    [Fact]
+    public void A_buff_shown_then_withheld_then_shown_again_is_removed_once_for_each_time_it_was_shown()
+    {
+        var s = SpellsPoe2Tests.InWorld(Contagion, 1000, (240, 200));
+        uint m = s.MonsterId(0);
+        var (shown, hidden) = (new Poe2Buffs([ChilledRow]), new Poe2Buffs([ChilledRow with { Implementation = "ContagionDebuff", List = 8 }]));
+        var all = new List<byte[]>();
+        List<byte[]> Apply(Poe2Buffs table, double now)
+        {
+            s.Buffs = table;
+            var sent = s.ApplyBuff(m, "chilled", 2, now, values: [-30]).ToList();
+            all.AddRange(sent);
+            return sent;
+        }
+        Assert.Equal(["01EB"], Apply(shown, 0).Select(Id));
+        Assert.Equal(["01EC"], Apply(hidden, 0.3).Select(Id));             // the shown one goes; the new one is not told
+        Assert.Empty(CheckBookkeeping(all));
+        Assert.Contains("chilled", s.BuffsOn(m));
+        Assert.Empty(Apply(hidden, 0.6));
+        Assert.Equal(["01EB"], Apply(shown, 0.9).Select(Id));
+        Assert.Single(CheckBookkeeping(all));
+        for (double t = 1; t < 4; t += 0.1) all.AddRange(s.Tick(t));
+        Assert.Empty(CheckBookkeeping(all));
+        Assert.DoesNotContain("chilled", s.BuffsOn(m));
+        Assert.Empty(s.BuffInstancesShown);
+    }
 }
 
 /// <summary>A corpse a raise takes away (0x2fa) loses its buffs without a message: the client dropped them with it.</summary>
@@ -439,5 +466,29 @@ public class BuffsOfRemovedObjectsPoe2Tests
         Assert.Contains(sent, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(corpse)));
         Assert.DoesNotContain(sent, m => Convert.ToHexString(m, 0, 2) == "01EC");
         Assert.Empty(session.BuffsOn(corpse));
+    }
+
+    [Fact]
+    public void A_consumed_corpse_gets_no_removal_and_the_other_one_gets_its_own()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: [new(MinionsPoe2Tests.Unearth, 1, 1, Minion: true)]),
+            monsters: [MinionsPoe2Tests.Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0), MinionsPoe2Tests.Monster("Metadata/Monsters/Zombies/Other", 1735, 100, 0)],
+            minion: MinionsPoe2Tests.Monster(Poe2Monsters.UnearthMinion, 1706, 0, 40, damage: 6), random: new Random(1));
+        session.Handle(WornStats.AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Buffs = new Poe2Buffs([new Poe2Buffs.Buff("chilled", 1, false, 3, 1, true, [], "Chill", 0)]);
+        var (eaten, left) = (session.MonsterId(0), session.MonsterId(1));
+        var on = new[] { eaten, left }.Select(id => session.ApplyBuff(id, "chilled", 3, 0, values: [-30]).Single()).ToList();
+
+        var sent = new List<(double T, byte[] M)>(session.Handle(MinionsPoe2Tests.CastEast, 0).Select(m => (0.0, m)));
+        for (double t = 0.1; t <= 4; t += 0.1) sent.AddRange(session.Tick(t).Select(m => (t, m)));
+
+        Assert.Single(sent, s => s.M.SequenceEqual(InstanceProtocolPoe2.RemoveObject(eaten)));
+        Assert.DoesNotContain(sent, s => s.M.SequenceEqual(InstanceProtocolPoe2.RemoveObject(left)));
+        var (at, off) = Assert.Single(sent, s => Convert.ToHexString(s.M, 0, 2) == "01EC");
+        Assert.Equal(on[1][2..6], off[2..6]);                              // the other corpse's
+        Assert.Equal(on[1][13..15], off[13..15]);
+        Assert.InRange(at, 2.95, 3.15);
+        Assert.Empty(session.BuffsOn(eaten));
+        Assert.Empty(session.BuffsOn(left));
     }
 }

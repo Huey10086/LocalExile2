@@ -222,7 +222,7 @@ public sealed partial class InstanceSessionPoe2
     private bool ShowBarrage(BossContextPoe2 b, BossMoveCastPoe2 cast)
     {
         int i = b.Index;
-        double rate = MonsterActionSpeed(i, cast.Start) * MonsterAttackSpeed(i);
+        double rate = MonsterActionSpeed(i, cast.Start) * MonsterAttackSpeed(i, effect: cast.Move.Effect);
         if (b.SkillData(cast.Move.Effect!)?.Animation is not { } key
             || ClockedSwing(_monsters[i], key, cast.From, cast.At, (int)Math.Round(cast.Seconds * rate * 1000), false, cast.Sequence) is not { Source: "contact" } clip
             || clip.ContactsAt.Count < DaemonPathPoe2.Marks || clip.ContactsAt.Any(p => p is null)) return false;
@@ -252,7 +252,7 @@ public sealed partial class InstanceSessionPoe2
     {
         string effect = cast.Move.Effect!;
         int i = b.Index;
-        double rate = MonsterActionSpeed(i, cast.Start) * MonsterAttackSpeed(i);
+        double rate = MonsterActionSpeed(i, cast.Start) * MonsterAttackSpeed(i, effect: cast.Move.Effect);
         double? moves = b.SkillEventSeconds(effect, "move_daemons") is [var m, ..] ? m : null;
         bool struck = false;
         foreach (var path in paths)

@@ -41,7 +41,13 @@ public sealed class LocalBundles : IDisposable
 
     public bool Exists(string path) => opened.Value.Terrain.Exists(path);
 
+    internal TerrainCache Terrain => opened.Value.Terrain;
+
     public Poe2Level Generate(string area, uint seed) => Poe2Level.Generate(opened.Value.Terrain, Read, area, seed);
+
+    /// <summary>As the official server made it for a character of the Conquerors league (Poe2MapWorld 57:1).</summary>
+    public Poe2Level GenerateConquerors(string area, uint seed) =>
+        Poe2Level.Generate(opened.Value.Terrain, Read, area, seed, league: 57, worldMapSeed: 1, leagueSite: area == "G1_5" ? "ConquerorsSuppliesEzomyte" : null);   // Poe2MapWorld.SiteOf
 
     public void Dispose()
     {
@@ -837,8 +843,11 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 Walk(session, excursion, ref now);
                 var click = Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{npc.GridX:X8}{npc.GridY:X8}");
                 session.Handle(click, now);
-                Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+                var opened = session.Tick(now += 0.2);
                 Assert.Equal(id, session.TalkingTo);
+                // An unheard talk (an Introduction) starts at the click; Continue brings the options.
+                if (!opened.Any(m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id))))
+                    Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
                 session.Handle(Convert.FromHexString("00A400"), now += 0.1);
                 Assert.Equal(0u, session.TalkingTo);
                 output.WriteLine($"Opened and closed dialogue with {npc.TypePath} ({npc.Talks.Count} options).");
@@ -1113,7 +1122,8 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             for (int tick = 0; tick < 200 && session.ServerObject(index).State("spawned") != 1; tick++) session.Tick(now += 0.033);
             Assert.Equal(1, session.ServerObject(index).State("spawned"));   // out of her portal
             Click(id, now);
-            Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+            Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id, 0)));      // her unheard Introduction
+            Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
             session.Handle(Convert.FromHexString("00A10001"), now += 0.1);
             session.Handle(Convert.FromHexString("00A400"), now += 0.1);
             Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);

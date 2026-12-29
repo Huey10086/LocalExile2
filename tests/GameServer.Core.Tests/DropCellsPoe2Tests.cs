@@ -95,7 +95,7 @@ public class DropCellsPoe2Tests
     public void A_kills_items_and_gold_each_have_their_cell_and_the_place_changes_nothing_of_what_drops()
     {
         int many = 0;
-        for (int seed = 0; seed < 40; seed++)
+        for (int seed = 0; seed < 160; seed++)
         {
             var open = Killed(seed);
             var cells = Cells(open);
@@ -133,7 +133,7 @@ public class DropCellsPoe2Tests
     [Fact]
     public void All_of_it_is_taken_with_a_click_and_what_is_left_lies_where_it_lay()
     {
-        var s = Enumerable.Range(0, 100).Select(seed => Killed(seed)).First(k => k.GroundItems.Values.Count(g => g.Item.TypeHash == Wisdom.Hash) > 2);
+        var s = Enumerable.Range(0, 5000).Select(seed => Killed(seed)).First(k => k.GroundItems.Values.Count(g => g.Item.TypeHash == Wisdom.Hash) > 2);
         var scrolls = s.GroundItems.Where(g => g.Value.Item.TypeHash == Wisdom.Hash).OrderBy(g => g.Key).ToList();
         double now = 1;
         foreach (var (id, _) in scrolls.Skip(1))

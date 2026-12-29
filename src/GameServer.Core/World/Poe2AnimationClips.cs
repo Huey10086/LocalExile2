@@ -29,12 +29,19 @@ public sealed class Poe2AnimationClips
     /// <param name="ContactAt">Where each "contact" of <paramref name="Events"/> is (x, y: model space, world units; null
     /// for one without a position).</param>
     /// <param name="ContactRef">Its second point in the same way ("contact_ref"; null for one without).</param>
+    /// <param name="ContactUp">How high above the ground (world units) each of <paramref name="ContactAt"/> is; null in a file from before it was read.</param>
     /// <param name="Root">Its root motion: how far ahead (world units) the clip has its object, evenly spaced over its length.</param>
+    /// <param name="At">Where its other named events are, in the same way ("at"; null in a file from before it was read).</param>
     /// <param name="Aims">When it takes the action's aim along to its target, of a clip that strikes: [from ms, to ms, degrees a second (0: at once), change].</param>
     public sealed record Clip(int Length, Dictionary<string, int[]>? Events = null, int[]? Trail = null, int[]? Slow = null,
         Pattern[]? Patterns = null, float[]?[]? ContactAt = null, float[]?[]? ContactRef = null, Move[]? Moves = null, Turn[]? Turns = null,
-        float[]? Root = null, double[][]? Aims = null)
+        float[]? Root = null, double[][]? Aims = null, Dictionary<string, float[]?[]>? At = null,
+        float?[]? ContactUp = null)
     {
+        /// <summary>Where the n-th event of a name is; null when the data has no position for it.</summary>
+        public StrikePlace? PlaceOf(string name, int n) => name == "contact" ? Strike(n)
+            : At?.GetValueOrDefault(name) is { } at && n < at.Length && at[n] is [float x, float y, .. var second] ? new(x, y, second is [float tx, float ty] ? (tx, ty) : null) : null;
+
         /// <summary>Where the n-th contact strikes; null when the data has no position for it.</summary>
         public StrikePlace? Strike(int n) => ContactAt is { } at && n < at.Length && at[n] is [float x, float y]
             ? new(x, y, ContactRef is { } to && n < to.Length && to[n] is [float tx, float ty] ? (tx, ty) : null) : null;
@@ -96,10 +103,12 @@ public sealed class Poe2AnimationClips
     public sealed record Key(Entry[]? Pool = null, Entry[][]? Then = null, string? Ref = null);
 
     /// <summary>A variety's clips. <paramref name="Stance"/> is its MonsterVarieties Stance (the ACT stance the client
-    /// creates it in, e.g. Beira's "stance2", whose only key is her pre-emerge Idle); null: the ACT's top level.</summary>
+    /// creates it in, e.g. Beira's "stance2", whose only key is her pre-emerge Idle); null: the ACT's top level.
+    /// <paramref name="StanceActs"/>: what each other stance plays otherwise than <paramref name="Acts"/> (null: not at all), "stance1" the top level
+    /// once a creation stance is left (<see cref="InStance"/>); null in a file from before it was read. <paramref name="StanceNumber"/>: that stance's place in its ACT, as the creation data names it.</summary>
     public sealed record Variety(string[] Aos, bool? SlowToIdle, bool UsesAnimationLength, Dictionary<string, Key> Acts,
         Dictionary<string, string>? Skills = null, string? Stance = null, Dictionary<string, string>? Asks = null,
-        Dictionary<string, string[]>? Stances = null, int? EmergeMs = null);
+        Dictionary<string, string[]>? Stances = null, int? EmergeMs = null, Dictionary<string, Dictionary<string, Key?>>? StanceActs = null, byte? StanceNumber = null);
 
     /// <summary>
     /// Whether an ACT key the variety's ACT lacks is played as its Animation.dat fallback (env
@@ -160,7 +169,7 @@ public sealed class Poe2AnimationClips
 
     /// <summary>How many parts the `then` chain has that a variety plays for an ACT key; 1 without a chain.</summary>
     public int ChainParts(string varietyId, string key) =>
-        ThenFirstPart && ThenNextPart && _varieties.TryGetValue(varietyId, out var v) && PlayedKey(v, key) is { } played && ActOf(v, played) is { Then: { Length: > 0 } then }
+        ThenFirstPart && ThenNextPart && Known(varietyId, out var v) && PlayedKey(v, key) is { } played && ActOf(v, played) is { Then: { Length: > 0 } then }
             ? then.Length + 1 : 1;
 
     /// <summary>The key of a chain's part (0 the first, which is the key itself): every reader of a clip here takes it as any other key.</summary>
@@ -178,14 +187,14 @@ public sealed class Poe2AnimationClips
         !ThenFirstPart && ThenPartsMustAgree ? [pool, .. k.Then ?? []] : [pool];
 
     /// <summary>Whether the clips file has the variety.</summary>
-    public bool HasVariety(string varietyId) => _varieties.ContainsKey(varietyId);
+    public bool HasVariety(string varietyId) => Known(varietyId, out _);
 
     /// <summary>The ACT key the client plays when an action asks a variety for <paramref name="key"/>: the key itself when
     /// the variety's ACT has it, else its Animation.dat fallback chain's first key the ACT has (MeleeCombo → Melee,
     /// OffFrenzy → Frenzy, SpellAreaOfEffectFire → SpellProjectileFire → SpellProjectile → SpellAreaOfEffect); null when
     /// none is there (the client plays nothing) or the variety is unknown.</summary>
     public string? PlayedKey(string varietyId, string key) =>
-        _varieties.TryGetValue(varietyId, out var v) ? PlayedKey(v, key) : null;
+        Known(varietyId, out var v) ? PlayedKey(v, key) : null;
 
     string? PlayedKey(Variety v, string key)
     {
@@ -202,7 +211,7 @@ public sealed class Poe2AnimationClips
     /// <summary>The key the client asks for when a variety's GrantedEffects row starts as an action: its Animation, else its
     /// action class's ("skills", "asks"); null when not known.</summary>
     public string? AskedKey(string varietyId, int effect) =>
-        KeyOf(varietyId, effect) ?? (_varieties.TryGetValue(varietyId, out var v)
+        KeyOf(varietyId, effect) ?? (Known(varietyId, out var v)
             ? v.Asks?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null);
 
     /// <summary>Whether the client finds an animation for a key, or for one of its fallbacks, in a stance of the actor (null:
@@ -224,7 +233,7 @@ public sealed class Poe2AnimationClips
     /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null (no row, or a row
     /// without an Animation: InstanceSessionPoe2.DefaultMeleeKey covers the plain melee).</summary>
     public string? KeyOf(string varietyId, int effect) =>
-        _varieties.TryGetValue(varietyId, out var v) && v.Skills?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } k ? k : null;
+        Known(varietyId, out var v) && v.Skills?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } k ? k : null;
 
     /// <summary>What a strike of each stat set of an effect deals (1/10000 of the hit; the main set first), null where it is
     /// open (animation-clips.json "strikeShares").</summary>
@@ -334,12 +343,41 @@ public sealed class Poe2AnimationClips
             { SweepHits = sweepHits ?? SweepHitsByDefault, TableCharges = f?.TableCharges ?? [], SourceBuild = f?.Build };
     }
 
-    public Variety? VarietyOf(string id) => _varieties.GetValueOrDefault(id);
+    public Variety? VarietyOf(string id) => Known(id, out var v) ? v : null;
+
+    const char InStanceMark = '#';
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Variety> _inStance = new(StringComparer.OrdinalIgnoreCase);
+
+    bool Known(string id, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Variety? v) => _varieties.TryGetValue(id, out v) || _inStance.TryGetValue(id, out v);
+
+    /// <summary>
+    /// The name every lookup here takes for a variety that has changed to an ACT stance ("stance3"; "stance1": the ACT's top level): a stance's
+    /// block replaces keys of the same name, so its clips, their lengths and their events are others (the Crowbell's Flurry, 2500 ms with contacts at
+    /// 777 and 1484, is bell_combo_01 of 4000 ms in stance3; recorded 2026-12-27, our client). The variety's own name when
+    /// `stance` is null or the one it is created in, when that stance plays nothing otherwise, and with a file that does not say.
+    /// </summary>
+    public string InStance(string varietyId, string? stance)
+    {
+        if (stance is null || !_varieties.TryGetValue(varietyId, out var v) || stance == v.Stance || v.StanceActs?.GetValueOrDefault(stance) is not { Count: > 0 } other) return varietyId;
+        string name = varietyId + InStanceMark + stance;
+        _inStance.GetOrAdd(name, _ =>
+        {
+            var acts = new Dictionary<string, Key>(v.Acts);
+            foreach (var (key, entry) in other)
+                if (entry is null) acts.Remove(key);
+                else acts[key] = entry;
+            return v with { Acts = acts };
+        });
+        return name;
+    }
+
+    /// <summary>The variety's own name of an <see cref="InStance"/> one.</summary>
+    public static string WithoutStance(string varietyId) => varietyId.IndexOf(InStanceMark) is >= 0 and var at ? varietyId[..at] : varietyId;
 
     // The clips a variety may play for an ACT key, on each of its rigs; empty when one is not known.
     List<Clip> ClipsOf(string varietyId, string key)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { } pool) return [];
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { } pool) return [];
         var clips = v.Aos.SelectMany(ao => pool.Select(e => ClipOf(ao, e.Clip))).ToList();
         return clips.Contains(null) ? [] : [.. clips.OfType<Clip>()];
     }
@@ -364,14 +402,14 @@ public sealed class Poe2AnimationClips
     /// <summary>A clip a variety may play for a key that has no event of that name; null when all have it or one is not known.</summary>
     public string? Lacks(string varietyId, string key, string name)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { } pool || ClipsOf(varietyId, key).Count == 0) return null;
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { } pool || ClipsOf(varietyId, key).Count == 0) return null;
         return v.Aos.SelectMany(ao => pool.Where(e => ClipOf(ao, e.Clip)!.Events?.GetValueOrDefault(name) is not { Length: > 0 })).FirstOrDefault()?.Clip;
     }
 
     /// <summary>Whether a variety plays for a key only clips that its ACT has for a death.</summary>
     public bool PlaysDeath(string varietyId, string key)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { Length: > 0 } pool) return false;
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { Length: > 0 } pool) return false;
         var deaths = v.Acts.Where(a => a.Key.StartsWith("Death", StringComparison.Ordinal)).SelectMany(a => a.Value.Pool ?? []).Select(e => e.Clip).ToHashSet(StringComparer.Ordinal);
         return pool.All(e => deaths.Contains(e.Clip));
     }
@@ -380,7 +418,7 @@ public sealed class Poe2AnimationClips
     /// alike on every rig it may have; null otherwise.</summary>
     public Clip? OnlyClip(string varietyId, string key, string? model)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { Pool: [var only] } k || k.Then is { Length: > 0 }) return null;
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { Pool: [var only] } k || k.Then is { Length: > 0 }) return null;
         Clip? found = null;
         foreach (var ao in model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos)
         {
@@ -399,7 +437,7 @@ public sealed class Poe2AnimationClips
     /// AOFile), or null when the data does not say (a stance change's emerge: Draven's ChangeToStance1 = emerge_01).</summary>
     public int? KeyLengthMs(string varietyId, string key)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
             || k.Pool is not { Length: > 0 } pool) return null;
         int? length = null;
         foreach (var ao in v.Aos)
@@ -417,7 +455,7 @@ public sealed class Poe2AnimationClips
     /// same ones; null otherwise or without the event.</summary>
     public int[]? KeyEventMs(string varietyId, string key, string eventName)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
             || k.Pool is not { Length: > 0 } pool) return null;
         int[]? times = null;
         foreach (var ao in v.Aos)
@@ -430,11 +468,16 @@ public sealed class Poe2AnimationClips
         return times;
     }
 
+    /// <summary>Where each time of <see cref="KeyEventMs"/> is on the model, null for one without a place or that the rigs have in different ones.</summary>
+    public IReadOnlyList<StrikePlace?>? KeyEventPlaces(string varietyId, string key, string eventName) =>
+        KeyEventMs(varietyId, key, eventName) is { } times && ClipsOf(varietyId, key) is { Count: > 0 } clips
+            ? [.. times.Select((_, n) => clips.Select(c => c.PlaceOf(eventName, n)).Distinct().ToList() is [var one] ? one : null)] : null;
+
     /// <summary>The length (ms) of a named clip of a variety (one its ACT names outside the creation stance's keys:
     /// a stance block's ChangeToStance clip), when every AOFile has it with the same length; else null.</summary>
     public int? ClipLengthMs(string varietyId, string clip)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || v.Aos.Length == 0) return null;
+        if (!Known(varietyId, out var v) || v.Aos.Length == 0) return null;
         int? length = null;
         foreach (var ao in v.Aos)
         {
@@ -472,6 +515,10 @@ public sealed class Poe2AnimationClips
 
         /// <summary>Where each contact of <see cref="ContactsSeconds"/> is, as <see cref="ContactAt"/>; empty for a sweep.</summary>
         public IReadOnlyList<StrikePlace?> ContactsAt { get; init; } = [];
+
+        /// <summary>How high above the ground each of <see cref="ContactsAt"/> is (<see cref="Clip.ContactUp"/>); empty when the data has none
+        /// or the AOFiles the monster may have differ.</summary>
+        public IReadOnlyList<float?> ContactsUp { get; init; } = [];
     }
 
     /// <summary>
@@ -494,7 +541,7 @@ public sealed class Poe2AnimationClips
         (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee,
         Poe2AnimationClock.Reach? reach = null, bool near = false)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v)) return (null, "no clips for the variety");
+        if (!Known(varietyId, out var v)) return (null, "no clips for the variety");
         string asked = key;
         bool byClip = ByClip(varietyId, v, key);
         key = PlayedKey(v, key) ?? key;
@@ -521,7 +568,11 @@ public sealed class Poe2AnimationClips
                     return (null, part == pool
                         ? $"{key}: its AOFiles time it differently and the object names none"
                         : $"{key} is a 'then' chain whose parts time it differently (Game_POE2_ACT_THEN_FIRST=0)");
-                else if (!first.ContactsAt.SequenceEqual(t.ContactsAt)) first = first with { ContactAt = first.ContactAt == t.ContactAt ? t.ContactAt : null, ContactsAt = [] };
+                else
+                {
+                    if (!first.ContactsAt.SequenceEqual(t.ContactsAt)) first = first with { ContactAt = first.ContactAt == t.ContactAt ? t.ContactAt : null, ContactsAt = [] };
+                    if (!first.ContactsUp.SequenceEqual(t.ContactsUp)) first = first with { ContactsUp = [] };
+                }
             }
         return (first, null);
     }
@@ -559,7 +610,7 @@ public sealed class Poe2AnimationClips
     /// <summary>The same with the clip (of several AOFiles, the first one's).</summary>
     public (Clip Clip, double Seconds)? PlayedClip(string varietyId, string key, ushort sequence, string? model, double attackSeconds)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
+        if (!Known(varietyId, out var v) || ActOf(v, PlayedKey(v, key) ?? key) is not { } k
             || k.Pool is not { Length: > 0 } pool) return null;
         var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
         (Clip Clip, double Seconds)? played = null;
@@ -584,7 +635,8 @@ public sealed class Poe2AnimationClips
     public (string Ao, string Clip, double Seconds)? Played(string varietyId, string key, ushort sequence, string? model, double attackSeconds)
     {
         if (ActionSeconds(varietyId, key, sequence, model, attackSeconds) is not { } seconds) return null;
-        var v = _varieties[varietyId];
+        Known(varietyId, out var known);
+        var v = known!;
         bool byClip = ByClip(varietyId, v, key);
         var k = ActOf(v, PlayedKey(v, key) ?? key)!;
         var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
@@ -597,16 +649,16 @@ public sealed class Poe2AnimationClips
 
     /// <summary>Every clip an ACT key may play for a variety, the parts of a `then` chain too.</summary>
     public IEnumerable<string> ClipNames(string varietyId, string key) =>
-        _varieties.TryGetValue(varietyId, out var v) && ActOf(v, PlayedKey(v, key) ?? key) is { } k
+        Known(varietyId, out var v) && ActOf(v, PlayedKey(v, key) ?? key) is { } k
             ? (k.Pool ?? []).Concat((k.Then ?? []).SelectMany(p => p)).Select(e => e.Clip) : [];
 
     /// <summary>Whether a variety's actions last as long as their clips (false: the attack or cast time); true when it is unknown.</summary>
-    public bool TimesByClip(string varietyId) => !_varieties.TryGetValue(varietyId, out var v) || v.UsesAnimationLength;
+    public bool TimesByClip(string varietyId) => !Known(varietyId, out var v) || v.UsesAnimationLength;
 
     /// <summary>The same for the action that plays one animation key: the skill may say so where its monster does not (<see cref="Poe2SkillClipLength"/>).</summary>
-    public bool TimesByClip(string varietyId, string key) => TimesByClip(varietyId) || Poe2SkillClipLength.Of(varietyId, key);
+    public bool TimesByClip(string varietyId, string key) => TimesByClip(varietyId) || Poe2SkillClipLength.Of(WithoutStance(varietyId), key);
 
-    static bool ByClip(string varietyId, Variety v, string key) => v.UsesAnimationLength || Poe2SkillClipLength.Of(varietyId, key);
+    static bool ByClip(string varietyId, Variety v, string key) => v.UsesAnimationLength || Poe2SkillClipLength.Of(WithoutStance(varietyId), key);
 
     /// <summary>What <see cref="Swing"/>'s gap ends with when the clip's sweep never passes over the target.</summary>
     public const string NotCovered = "sweep does not cover the target's bearing";
@@ -637,7 +689,7 @@ public sealed class Poe2AnimationClips
     /// </summary>
     public bool StrikesAhead(string varietyId, string key, ushort sequence, string? model, int cells, double attackSeconds, Poe2AnimationClock.Reach reach)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v)) return true;
+        if (!Known(varietyId, out var v)) return true;
         // (It may have any of its models while the object names none.)
         if (model is null && v.Aos.Length > 1) return v.Aos.Any(ao => StrikesAhead(varietyId, key, sequence, ao, cells, attackSeconds, reach));
         if (Played(varietyId, key, sequence, model, attackSeconds) is not { } played || ClipOf(played.Ao, played.Clip) is not { Patterns: { Length: > 0 } patterns } clip
@@ -649,7 +701,7 @@ public sealed class Poe2AnimationClips
 
     /// <summary>Whether the client plays nothing at all for an action of the variety: its ACT has neither the key nor a fallback.</summary>
     public bool PlaysNothing(string varietyId, string key) =>
-        FallbacksEnabled && _varieties.TryGetValue(varietyId, out var v) && ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { Length: > 0 };
+        FallbacksEnabled && Known(varietyId, out var v) && ActOf(v, PlayedKey(v, key) ?? key)?.Pool is not { Length: > 0 };
 
     (SwingTiming?, string?) SwingOn(Variety v, bool byClip, string ao, string key, Entry[] pool, ushort sequence, int? entryIndex, (double X, double Y) facing,
         (double X, double Y) target, double attackSeconds, bool melee, Poe2AnimationClock.Reach reach, bool near)
@@ -718,6 +770,7 @@ public sealed class Poe2AnimationClips
             SweepExcludes = source == "sweep" ? [.. clip.Patterns!.Select(p => p.Excludes)] : [],
             ContactAt = source == "contact" ? clip.Strike(0) : null,
             ContactsAt = source == "contact" && clip.ContactAt is { } places ? [.. places.Select((_, n) => clip.Strike(n))] : [],
+            ContactsUp = source == "contact" ? clip.ContactUp ?? [] : [],
         }, null);
     }
 

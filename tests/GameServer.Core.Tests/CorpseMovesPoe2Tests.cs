@@ -53,6 +53,34 @@ public sealed class CorpseMovesPoe2Tests : IDisposable
         return ((int, int))corpse.GetType().GetProperty("Cell")!.GetValue(corpse)!;
     }
 
+    // The client's death handler (1.0.0 0x142222720): the blow's direction less the facing, plus half a turn, in quarters round 0, 90, 180 and 270 degrees.
+    [Theory]
+    [InlineData(-1, 0, "DeathBackward")]    // it faces along +x: struck from the front
+    [InlineData(1, 0, "DeathForward")]      // from behind
+    [InlineData(0, -1, "DeathRight")]
+    [InlineData(0, 1, "DeathLeft")]
+    public void A_body_falls_the_way_the_blow_goes(int dx, int dy, string row) =>
+        Assert.Equal(row, InstanceSessionPoe2.DeathRow(InstanceSkillsPoe2.HitAngle(dx, dy), 0));
+
+    [Theory]
+    [InlineData(77u)]
+    [InlineData(4311u)]
+    [InlineData(70_000u)]
+    public void A_killing_blow_goes_behind_the_death_it_causes(uint monster)
+    {
+        byte[] early = InstanceSkillsPoe2.ActionHit(1, monster, 0x20, 9), blow = InstanceSkillsPoe2.ActionHit(1, monster, 0x20, 7, sequence: null),
+            other = InstanceSkillsPoe2.ActionHit(1, monster + 1, 0x20, 7), waits = InstanceSkillsPoe2.ActionHit(1, monster, 0x20, 7, 5, applyNow: false),
+            hurt = InstanceCombatPoe2.LifeUpdate(monster, 300), death = InstanceCombatPoe2.LifeUpdate(monster, 0), mana = InstanceCombatPoe2.LifeUpdate(monster, 0, 1);
+        Assert.Equal(monster, InstanceSkillsPoe2.PlayedNowOn(blow));
+        Assert.Null(InstanceSkillsPoe2.PlayedNowOn(waits));
+        Assert.Equal((byte)7, InstanceSkillsPoe2.AngleOf(blow));
+        Assert.Equal((byte)9, InstanceSkillsPoe2.AngleOf(early));
+
+        Assert.Equal([early, hurt, other, death, blow], InstanceSessionPoe2.BlowsAfterDeaths([early, hurt, blow, other, death]));
+        byte[][][] same = [[blow, hurt], [blow, mana], [waits, death], [other, death], [death, blow]];
+        foreach (var batch in same) Assert.Same(batch, InstanceSessionPoe2.BlowsAfterDeaths(batch));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

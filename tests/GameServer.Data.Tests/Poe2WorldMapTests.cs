@@ -97,4 +97,66 @@ public class Poe2WorldMapTests
         var any = new TopologyInfo("a.dgr", [7, 3, 3, 0], 1, [8]);
         Assert.Equal([(4, 0), (4, 3), (4, 7), (9, 0), (9, 3), (9, 7)], Poe2WorldMap.Fitting([(9, any), (4, any)], [2]));
     }
+
+    [Fact]
+    public void Codes_turn_round_with_the_vector_off_the_diagonals()
+    {
+        int[] back = [2, 3, 0, 1, 6, 7, 4, 5];
+        for (int dx = -40; dx <= 40; dx++)
+            for (int dy = -40; dy <= 40; dy++)
+            {
+                int code = Poe2WorldMap.Code(dx, dy);
+                if (dx == 0 && dy == 0) Assert.Equal(8, code);
+                else if (dx == 0) Assert.Equal(dy > 0 ? 2 : 0, code);
+                else if (dy == 0) Assert.Equal(dx > 0 ? 1 : 3, code);
+                else
+                {
+                    // Eight sectors of 45 degrees round the axes and the diagonals; the client's table has steps of a few degrees there.
+                    double off = Math.Abs(Math.Abs(Math.Atan2(Math.Abs(dy), Math.Abs(dx)) * 180 / Math.PI - 45) - 22.5);
+                    if (off < 4 || dx * dx + dy * dy < 400) continue;
+                    bool diagonal = Math.Abs(Math.Atan2(Math.Abs(dy), Math.Abs(dx)) * 180 / Math.PI - 45) < 22.5;
+                    int expected = diagonal ? (dx > 0, dy > 0) switch { (true, true) => 6, (false, true) => 7, (true, false) => 5, _ => 4 }
+                        : Math.Abs(dx) > Math.Abs(dy) ? dx > 0 ? 1 : 3 : dy > 0 ? 2 : 0;
+                    Assert.Equal((dx, dy, expected), (dx, dy, code));
+                    Assert.Equal((dx, dy, back[expected]), (dx, dy, Poe2WorldMap.Code(-dx, -dy)));
+                }
+            }
+    }
+
+    [Fact]
+    public void A_taken_direction_is_only_dearer_and_a_chosen_one_is_out()
+    {
+        byte[] all = [0, 1, 2, 3, 4, 5, 6, 7];
+        for (byte free = 0; free < 8; free++)
+            for (int place = 0; place < 8; place++)
+            {
+                byte[] others = [.. all.Where(c => c != free)];
+                Assert.Equal(free, Poe2WorldMap.FreeCode(others.ToHashSet(), place, false, new HashSet<byte>()));         // the one not taken
+                Assert.Equal(free, Poe2WorldMap.FreeCode(new HashSet<byte> { free }, place, false, others.ToHashSet()));  // chosen counts more than taken
+                Assert.Equal(free, Poe2WorldMap.FreeCode(new HashSet<byte> { free }, place, false, others.Reverse().ToHashSet()));
+                byte town = Poe2WorldMap.FreeCode(others.ToHashSet(), place, true, new HashSet<byte>());
+                Assert.InRange(town, 0, 3);                                                                                // a town has the four axes alone
+                if (free < 4) Assert.Equal(free, town);
+            }
+        var none = all.ToHashSet();
+        Assert.Equal(8, Enumerable.Range(0, 8).Select(p => Poe2WorldMap.FreeCode(none, p, false, none)).Distinct().Count());   // exhausted: its own place
+        Assert.All(Enumerable.Range(0, 8), p => Assert.InRange(Poe2WorldMap.FreeCode(none, p, true, none), 0, 3));
+    }
+
+    [Fact]
+    public void A_wildcard_pass_leaves_the_strict_one_as_it_was()
+    {
+        byte[] want = [0, 0, 2, 3];
+        int[] dirs = [1, 8, 3, 8];
+        bool[] Pass(int pass) => [.. Enumerable.Range(0, 9).Select(o => Poe2WorldMap.Fits(want, dirs, o, pass))];
+        Assert.All(Pass(0), Assert.False);
+        var loose = Pass(1);
+        int Turned(int code, int o) => Enumerable.Range(0, 8).Single(d => Poe2WorldMap.Fits([(byte)code], [d], o, 0));
+        bool[] expected = [.. Enumerable.Range(0, 9).Select(o => o < 8 && want.Zip(dirs).All(p => p.Second == 8 || Turned(p.First, o) == p.Second))];
+        Assert.Equal(expected, loose);                                              // the places that are no wildcard fit
+        Assert.Contains(true, loose);
+        Assert.Contains(false, loose[..8]);
+        Assert.All(Pass(0), Assert.False);
+        Assert.Equal(loose, Pass(1));
+    }
 }
