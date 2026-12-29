@@ -7,6 +7,8 @@ public sealed class LocalStop : IDisposable
 {
     readonly EventWaitHandle? signal;
     readonly RegisteredWaitHandle? registration;
+    readonly EventWaitHandle? legacySignal;
+    readonly RegisteredWaitHandle? legacyRegistration;
     readonly PosixSignalRegistration? terminate;
     public static LocalStop? Listen(CancellationTokenSource shutdown) => new(shutdown);
 
@@ -21,17 +23,25 @@ public sealed class LocalStop : IDisposable
             });
             return;
         }
+        // Launchers built before the rename still request a graceful save using the old event.
         signal = new(false, EventResetMode.AutoReset, $@"Local\ExileX2.Stop.{Environment.ProcessId}");
-        registration = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
-        {
-            try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
-        }, null, Timeout.Infinite, true);
+        legacySignal = new(false, EventResetMode.AutoReset, $@"Local\LocalExile2.Stop.{Environment.ProcessId}");
+        registration = Register(signal);
+        legacyRegistration = Register(legacySignal);
+
+        RegisteredWaitHandle Register(EventWaitHandle handle) =>
+            ThreadPool.RegisterWaitForSingleObject(handle, (_, _) =>
+            {
+                try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
+            }, null, Timeout.Infinite, true);
     }
 
     public void Dispose()
     {
         terminate?.Dispose();
         registration?.Unregister(null);
+        legacyRegistration?.Unregister(null);
         signal?.Dispose();
+        legacySignal?.Dispose();
     }
 }
