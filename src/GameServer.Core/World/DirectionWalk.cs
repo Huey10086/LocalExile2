@@ -263,6 +263,8 @@ public sealed class DirectionWalk
     {
         Advance(now);
         MoveTo(x + 0.5, y + 0.5);
+        _stepLeft = 0;
+        if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
         Remember(now);
     }
 

@@ -110,6 +110,20 @@ public class DirectionWalkContactTests
         Assert.False(walk.Walking);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_shove_during_a_partial_step_continues_from_the_new_cell(bool click)
+    {
+        var walk = new DirectionWalk(0, 0, 1, (_, _) => true);
+        if (click) walk.WalkTo(10, 0, 0);
+        else walk.Turn(1, 0, 0);
+        walk.Shift(4, 1, 0.1);
+        Assert.Equal((4, 1), walk.Cell(0.25));
+        Assert.Equal(click ? (10, 0) : (12, 1), walk.Cell(8.1));
+        Assert.Equal(!click, walk.Walking);
+    }
+
     [Fact]
     public void A_position_correction_keeps_the_original_goal_without_overshooting()
     {
