@@ -28,10 +28,10 @@ public partial class StartDistancePoe2Tests
     static IEnumerable<Attack> Swings(string data)
     {
         string In(string file) => Path.Combine(data, file);
-        var clips = Poe2AnimationClips.Load(In("animation-clips.json"));
+        var clips = TablesPoe2.Clips(In("animation-clips.json"));
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (var (id, known) in File.Exists(In(file)) ? Poe2Monsters.Load(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+            foreach (var (id, known) in File.Exists(In(file)) ? TablesPoe2.Varieties(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
             {
                 if (!seen.Add(id) || known.MaximumAttackDistance <= 0 || known.AttackEffect < 0) continue;      // one without a melee effect does not swing
                 var v = known with { MovementSpeed = 0, MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null };
@@ -47,7 +47,7 @@ public partial class StartDistancePoe2Tests
     {
         var all = new Dictionary<string, Poe2Monsters.Variety>(StringComparer.Ordinal);
         foreach (var file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            if (Path.Combine(Root()!, file) is var path && File.Exists(path)) foreach (var (id, v) in Poe2Monsters.Load(path)) all.TryAdd(id, v);
+            if (Path.Combine(Root()!, file) is var path && File.Exists(path)) foreach (var (id, v) in TablesPoe2.Varieties(path)) all.TryAdd(id, v);
         return all;
     });
 
@@ -83,7 +83,7 @@ public partial class StartDistancePoe2Tests
     public void The_table_of_the_monsters_blows_is_written()
     {
         if (Root() is not { } data || Environment.GetEnvironmentVariable("Game_POE2_MONSTER_BLOW_TIMES") is not { Length: > 0 } file) return;
-        var clips = Poe2AnimationClips.Load(Path.Combine(data, "animation-clips.json"));
+        var clips = TablesPoe2.Clips(Path.Combine(data, "animation-clips.json"));
         var text = new StringBuilder("attack\tvariety\tkind\tcells\tkey\tclip\tsource\taction_ms\tcontacts_ms\thit_ms\tothers\tgap\n");
         foreach (var a in Swings(data).Concat(All(data)).Concat(All(data, shaped: false, special: true)))
             foreach (int d in new[] { a.Least, Math.Clamp((a.Least + Math.Min(a.Most, 60)) / 2, a.Least, Math.Max(a.Least, a.Most)) }.Distinct())

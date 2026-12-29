@@ -13,7 +13,7 @@ public class MonsterShieldPoe2Tests
     const string Id = "Metadata/Monsters/Wraith/WraithSpookyLightning";
     static readonly Poe2Monsters.LevelStats Level9 = new(9, 58, 19.02, 96, 67, 77, 26);
 
-    static Poe2Monster Wraith(MonsterRarity rarity = MonsterRarity.Normal, bool shields = true, int ratio = 35)
+    internal static Poe2Monster Wraith(MonsterRarity rarity = MonsterRarity.Normal, bool shields = true, int ratio = 35)
     {
         bool was = Poe2Monsters.EnergyShields;
         Poe2Monsters.EnergyShields = shields;
@@ -30,7 +30,7 @@ public class MonsterShieldPoe2Tests
         finally { Poe2Monsters.EnergyShields = was; }
     }
 
-    static InstanceSessionPoe2 World(Poe2Monster m, Poe2Waystones.MapRun? run = null)
+    internal static InstanceSessionPoe2 World(Poe2Monster m, Poe2Waystones.MapRun? run = null)
     {
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 1000, Mana: 500), monsters: [m], random: new Random(1)) { CombatRules = true, MapRun = run };
         s.Handle(WornStats.AreaGenerated, 0);
@@ -38,7 +38,7 @@ public class MonsterShieldPoe2Tests
     }
 
     // `chaos`: the share of it that is chaos.
-    static List<byte[]> Hit(InstanceSessionPoe2 s, int damage, double now = 1, double chaos = 0, bool past = false)
+    internal static List<byte[]> Hit(InstanceSessionPoe2 s, int damage, double now = 1, double chaos = 0, bool past = false)
     {
         WornStats.Set(s, "_chaosShare", (double?)chaos);
         return (List<byte[]>)WornStats.Call(s, "DamageMonster", 0, damage, now, 0, true, true, false, false, past)!;

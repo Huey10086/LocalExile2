@@ -57,19 +57,24 @@ public class MonsterVolleySurveyPoe2Tests
         return new(releases.Sum(r => r.Count), releases.Count, hits.Count, wrong);
     }
 
-    [Fact]
-    public void One_release_hits_the_player_at_most_once()
+    [Theory]
+    [InParts(7)]
+    public void One_release_hits_the_player_at_most_once(int part, int parts)
     {
         if (Root() is not { } data) return;
         string In(string file) => Path.Combine(data, file);
-        var (skills, clips) = (Poe2MonsterSkills.Load(In("monster-skills.json")), Poe2AnimationClips.Load(In("animation-clips.json")));
+        var (skills, clips) = (TablesPoe2.Skills(In("monster-skills.json")), TablesPoe2.Clips(In("animation-clips.json")));
         bool was = VolleyHitsPoe2.Enabled;
         var rows = new SortedDictionary<(string Skill, string Monster), (string? Name, int Projectiles, int Releases, int Old, int New)>();
         var wrong = new List<string>();
+        string? path = Environment.GetEnvironmentVariable("LE2_VOLLEY_REPORT") is { Length: > 0 } report ? report : null;
+        if (path is not null && part > 0) return;        // the first part writes the whole
+        // Every skill of every monster once, looked for first: a part takes its share.
+        var all = new List<((string Skill, string Monster) Key, Poe2Monsters.Variety Known, Poe2Monsters.Variety V, Poe2Monster Bare, MonsterKit Kit, MonsterMove Move)>();
         try
         {
             foreach (var file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-                foreach (var (id, known) in File.Exists(In(file)) ? Poe2Monsters.Load(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+                foreach (var (id, known) in File.Exists(In(file)) ? TablesPoe2.Varieties(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
                 {
                     var v = known with { MovementSpeed = 0, MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null };
                     var bare = new Poe2Monster(id, 1, 10, new MonsterObjectPoe2(X, Y, 100_000, MonsterObjectPoe2.BaseComponents), v,
@@ -79,49 +84,60 @@ public class MonsterVolleySurveyPoe2Tests
                     {
                         // The same skill on another monster is another clip, with other contacts.
                         var key = (move.HitEffect ?? move.Effect, id);
-                        if (rows.ContainsKey(key)) continue;
-                        var volley = move.Shot!.Volley!;
-                        // Once, and before its swing, which reaches as far as the Constricted Spitter's shot without a cooldown does.
-                        var monster = bare with { Kit = kit with { Moves = [move with { CooldownSeconds = 1000, Basic = false }], KeepsDistance = false } };
-                        int least = Math.Max(v.Body.Size + 5, (int)Math.Ceiling(move.MinCells)), most = Math.Max(least, (int)Math.Min(move.MaxCells, 60));
-                        var row = (known.Name, Projectiles: 0, Releases: 0, Old: 0, New: 0);
-                        foreach (int cells in Enumerable.Range(0, 1 + (most - least) / 6).Select(k => least + 6 * k).Append(most).Distinct())
-                        {
-                            VolleyHitsPoe2.Enabled = false;
-                            var alone = Use(monster, cells, clips, each: true);
-                            VolleyHitsPoe2.Enabled = true;
-                            var together = Use(monster, cells, clips, volley.CanShotgun);
-                            row = (row.Name, Math.Max(row.Projectiles, together.Projectiles), Math.Max(row.Releases, together.Releases),
-                                Math.Max(row.Old, alone.Hits), Math.Max(row.New, together.Hits));
-                            string at = $"{known.Name} {key} at {cells}: ";
-                            if (alone.Wrong is { } first) wrong.Add($"{at}each alone, {first}");
-                            if (together.Wrong is { } second) wrong.Add(at + second);
-                            // A volley shared out over the contacts is one volley in all, less what the client's own share leaves out: the one more
-                            // goes by the projectiles fired, not the contacts (Poe2MonsterVolley.CountAt; 21 over 12 contacts are 17).
-                            int whole = 0;
-                            for (int c = 0; c < together.Releases; c++) whole += volley.CountAt(together.Releases, whole);
-                            if (volley.Distributes && together.Releases > 0 && together.Projectiles != whole)
-                                wrong.Add($"{at}{together.Projectiles} projectiles of {whole}");
-                        }
-                        if (row.Releases == 0) wrong.Add($"{known.Name} {key}: never used");
-                        rows[key] = row;
+                        if (all.All(a => a.Key != key)) all.Add((key, known, v, bare, kit, move));
                     }
                 }
+            foreach (var (key, known, v, bare, kit, move) in InPartsAttribute.Of(all, part, parts, whole: path is not null))
+            {
+                var volley = move.Shot!.Volley!;
+                // Once, and before its swing, which reaches as far as the Constricted Spitter's shot without a cooldown does.
+                var monster = bare with { Kit = kit with { Moves = [move with { CooldownSeconds = 1000, Basic = false }], KeepsDistance = false } };
+                int least = Math.Max(v.Body.Size + 5, (int)Math.Ceiling(move.MinCells)), most = Math.Max(least, (int)Math.Min(move.MaxCells, 60));
+                var row = (known.Name, Projectiles: 0, Releases: 0, Old: 0, New: 0);
+                foreach (int cells in Enumerable.Range(0, 1 + (most - least) / 6).Select(k => least + 6 * k).Append(most).Distinct())
+                {
+                    VolleyHitsPoe2.Enabled = false;
+                    var alone = Use(monster, cells, clips, each: true);
+                    VolleyHitsPoe2.Enabled = true;
+                    var together = Use(monster, cells, clips, volley.CanShotgun);
+                    row = (row.Name, Math.Max(row.Projectiles, together.Projectiles), Math.Max(row.Releases, together.Releases),
+                        Math.Max(row.Old, alone.Hits), Math.Max(row.New, together.Hits));
+                    string at = $"{known.Name} {key} at {cells}: ";
+                    if (alone.Wrong is { } first) wrong.Add($"{at}each alone, {first}");
+                    if (together.Wrong is { } second) wrong.Add(at + second);
+                    // A volley shared out over the contacts is one volley in all, less what the client's own share leaves out: the one more
+                    // goes by the projectiles fired, not the contacts (Poe2MonsterVolley.CountAt; 21 over 12 contacts are 17).
+                    int whole = 0;
+                    for (int c = 0; c < together.Releases; c++) whole += volley.CountAt(together.Releases, whole);
+                    if (volley.Distributes && together.Releases > 0 && together.Projectiles != whole)
+                        wrong.Add($"{at}{together.Projectiles} projectiles of {whole}");
+                }
+                if (row.Releases == 0) wrong.Add($"{known.Name} {key}: never used");
+                rows[key] = row;
+            }
         }
         finally
         {
             VolleyHitsPoe2.Enabled = was;
-            if (Environment.GetEnvironmentVariable("LE2_VOLLEY_REPORT") is { Length: > 0 } path)
+            if (path is not null)
                 File.WriteAllLines(path, rows.Select(r =>
                     $"{r.Key.Skill}\t{r.Key.Monster}\t{r.Value.Name}\t{r.Value.Projectiles}\t{r.Value.Releases}\t{r.Value.Old}\t{r.Value.New}"));
         }
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {rows.Count} skills: " + string.Join("; ", wrong));
         // The Risen Arbalest's multi shot: three contacts (rapid_fire_01) of three bolts each.
-        var arbalest = rows.First(r => r.Key.Skill == "RisenArbalestMultiShot").Value;
-        Assert.Equal((9, 3, 3), (arbalest.Projectiles, arbalest.Releases, arbalest.New));
-        Assert.True(arbalest.Old > 3, $"{arbalest}");
+        if (Mine("RisenArbalestMultiShot") is { } arbalest)
+        {
+            Assert.Equal((9, 3, 3), (arbalest.Projectiles, arbalest.Releases, arbalest.New));
+            Assert.True(arbalest.Old > 3, $"{arbalest}");
+        }
         // Rootdredge's three shells: three releases of one moment.
-        var shells = rows.First(r => r.Key.Skill == "MMSDredgeFiendShamanBossMortar").Value;
-        Assert.Equal((3, 3, 3), (shells.Projectiles, shells.Releases, shells.New));
+        if (Mine("MMSDredgeFiendShamanBossMortar") is { } shells) Assert.Equal((3, 3, 3), (shells.Projectiles, shells.Releases, shells.New));
+        // Of the first monster with the skill; null: another part has it.
+        (string? Name, int Projectiles, int Releases, int Old, int New)? Mine(string skill)
+        {
+            var first = all.Select(a => a.Key).Where(k => k.Skill == skill).Min();
+            Assert.NotNull(first.Skill);
+            return rows.TryGetValue(first, out var row) ? row : null;
+        }
     }
 }

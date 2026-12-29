@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -40,12 +41,17 @@ public class MonsterAiPoe2Tests
     }
 
     // The zombie's n-th action: each carries its own sequence (InstanceSessionPoe2.ActionSequence).
-    static byte[] Swing(int x, int n = 1) => InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-        InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(n));
+    static byte[] Swing(int x, int n = 1) => InstanceSessionPoe2.Decided(Zombie, InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
+        InstanceSessionPoe2.AttackOrderFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(2 * n - 1), InstanceSessionPoe2.OrderLast));      // (each order counts two on)
 
-    /// <summary>A melee swing at the player: its action (0x1c8) alone (the action hit goes with the damage unless
+    /// <summary>A melee swing at the player: its order (0x1c8) and its begin (0x1ca), nothing else (the action hit goes with the damage unless
     /// InstanceSessionPoe2.MonsterHitSync); the action returned.</summary>
-    internal static byte[] SwingAtPlayer(IReadOnlyList<byte[]> sent) => sent.Single();
+    internal static byte[] SwingAtPlayer(IReadOnlyList<byte[]> sent)
+    {
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(InstanceSessionPoe2.OrderBegins(BinaryPrimitives.ReadUInt32BigEndian(sent[0].AsSpan(2)), inItsFrame: true), sent[1]);
+        return sent[0];
+    }
 
     // The zombie's melee hit on the player at (205, 200): its action hit, applied at once (no sequence).
     static readonly byte[] ZombieHit = InstanceSkillsPoe2.ActionHit(Zombie, InstanceSessionPoe2.DefaultPlayerId,
@@ -97,6 +103,7 @@ public class MonsterAiPoe2Tests
     public void A_monster_in_range_walks_to_the_edge_of_its_reach()
     {
         var session = InWorld(230);
+        session.ChaseByOrder = false;
 
         var chase = session.Tick(0);
 
@@ -112,6 +119,7 @@ public class MonsterAiPoe2Tests
     public void In_reach_it_swings_and_its_hit_takes_the_players_life()
     {
         var session = InWorld(205);
+        session.ChaseByOrder = true;
 
         Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(0)));
         Assert.Empty(session.Tick(0.9));
@@ -141,6 +149,7 @@ public class MonsterAiPoe2Tests
     public void Resurrect_at_checkpoint_revives_the_player_where_it_entered()
     {
         var session = InWorld(205, damage: 60);
+        session.ChaseByOrder = true;
         session.Tick(0);
         session.Tick(1);
 
@@ -177,6 +186,7 @@ public class MonsterAiPoe2Tests
     public void Monsters_wait_for_the_client_to_load_and_while_it_is_paused()
     {
         var session = InWorld(205);
+        session.ChaseByOrder = true;
 
         Assert.Empty(session.Tick(-0.1));
         session.Handle(Convert.FromHexString("01FF0001"), 0);     // pause
@@ -190,6 +200,7 @@ public class MonsterAiPoe2Tests
     public void A_hit_from_the_player_provokes_a_monster_beyond_its_aggro_range()
     {
         var session = InWorld(230, aggro: 5);
+        session.ChaseByOrder = false;
         var punch = Convert.FromHexString("01A500000001020400FF08000010010000" + "00E6" + "000000C8");
 
         Assert.Empty(session.Tick(0));
@@ -255,7 +266,7 @@ public class MonsterAiPoe2Tests
         var skills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 20);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5800, Mana: 500, Skills: skills),
-            monsters: [new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(240, 200, 20000, MonsterObjectPoe2.BaseComponents), variety, null, new Poe2Monsters.Attack(1, 1, 2000, 7, 21391, 26777))], random: new Random(1));
+            monsters: [new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(240, 200, 20000, MonsterObjectPoe2.BaseComponents), variety, null, new Poe2Monsters.Attack(1, 1, 2000, 7, 21391, 26777))], random: new Random(1)) { ChaseGivesUp = false, SightRange = false };     // (that one lets go: ChaseOrdersPoe2Tests; and 300 cells are out of sight: SightPoe2Tests)
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         if (hit)
         {

@@ -53,15 +53,6 @@ public class MinionGemChangesPoe2Tests
 
     static byte[] Want(int number) => Convert.FromHexString($"006700{Slot():X8}000000000000000007{number:X2}{number:X2}00" + new string('0', 96));
 
-    // The entries of the client's list of what is out that these messages take away.
-    static int Removed(InstanceSessionPoe2 s, IEnumerable<byte[]> sent)
-    {
-        byte[] none = InstanceGemsPoe2.ActorDeployed(s.PlayerId, []);
-        int count = none.Length - 2;
-        return sent.Where(m => m.Length > none.Length && m.AsSpan(0, 13).SequenceEqual(none.AsSpan(0, 13)) && m.AsSpan(14, count - 14).SequenceEqual(none.AsSpan(14, count - 14)))
-            .Sum(m => Enumerable.Range(0, BinaryPrimitives.ReadUInt16LittleEndian(m.AsSpan(count))).Count(k => m[count + 2 + 20 * k + 19] == (byte)InstanceGemsPoe2.DeployedChange.Remove));
-    }
-
     static List<byte[]> Messages(IEnumerable<(double At, byte[] Message)> run) => [.. run.Select(m => m.Message)];
 
     [Fact]
@@ -130,42 +121,6 @@ public class MinionGemChangesPoe2Tests
         Assert.Equal(1.05, s.MinionFactors(second).Hit / without, 3);
     }
 
-    // One of the two is dead: a cut to one takes that one, its entry of the client's list too.
-    [Fact]
-    public void A_cut_number_takes_the_dead_minion_before_the_living()
-    {
-        if (!Ready || GameServer.Core.Protocol.Poe2Build.Is101) return;     // 1.0.1 has another list (MinionCountPoe2Tests)
-        var s = World([new(Gem(Snipers).Hash, 10, 0)]);
-        Run(s, 0.1, 1);
-        s.Handle(Want(2), 1);
-        Run(s, 1, 4);
-        Assert.Equal(2, s.MinionIds.Count);
-        WornStats.Call(s, "Unsummon", 0, 4.0);
-        uint living = Assert.Single(s.MinionIds);
-
-        Assert.Equal(1, Removed(s, s.Handle(Want(1), 5)));
-        Assert.Equal(living, Assert.Single(s.MinionIds));
-        Assert.Equal(0, Removed(s, Messages(Run(s, 5, 16))));
-        Assert.Equal(living, Assert.Single(s.MinionIds));
-    }
-
-    [Fact]
-    public void A_cut_number_with_all_dead_lets_one_return()
-    {
-        if (!Ready || GameServer.Core.Protocol.Poe2Build.Is101) return;
-        var s = World([new(Gem(Snipers).Hash, 10, 0)]);
-        Run(s, 0.1, 1);
-        s.Handle(Want(2), 1);
-        Run(s, 1, 4);
-        WornStats.Call(s, "Unsummon", 0, 4.0);
-        WornStats.Call(s, "Unsummon", 0, 4.0);
-        Assert.Empty(s.MinionIds);
-
-        Assert.Equal(1, Removed(s, s.Handle(Want(1), 5)));
-        Run(s, 5, 20);
-        Assert.Single(s.MinionIds);
-    }
-
     static List<uint> Lightnings(InstanceSessionPoe2 s) => [.. s.MinionIds.Where(id => s.MinionVariety(id) == InstanceSessionPoe2.LivingLightningVariety)];
 
     // Uses Arc from `at` on until a Living Lightning that is not in `before` is out: its id, or null.
@@ -204,8 +159,8 @@ public class MinionGemChangesPoe2Tests
 
     // The bolt in a Living Lightning's skill list is that of the support which summoned it.
     [Theory]
-    [InlineData(0, "LivingLightningZapAttack")]
-    [InlineData(1, "LivingLightningZapAttackTwo")]
+    [InlineData(0, "LivingLightningZapSpell")]
+    [InlineData(1, "LivingLightningZapSpellTwo")]
     public void Two_gems_keep_their_own_bolts(int slot, string bolt)
     {
         if (!Ready) return;

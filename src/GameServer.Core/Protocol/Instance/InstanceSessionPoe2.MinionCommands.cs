@@ -31,10 +31,15 @@ public sealed partial class InstanceSessionPoe2
         CommandRule("SummonMistRavenPlayer", "CommandMistRavenPlayer", (s, by, skill, aim, _, _, now) => s.MirrorBreaker(by, skill, aim, now)),
         CommandRule(FlockEffect, "CommandMadFlightPlayer", (s, by, skill, aim, _, hand, now) => s.MadFlight(by, skill, aim, hand, now)) with
             { Ready = (s, now) => s.Commandable(FlockEffect, now).Count > 0 && s.FlightReady() },   // InstanceSessionPoe2.RavenFlock.cs
+        CommandRule(Poe2SkillKinds.SupportingFire, "CommandDeathFromAbovePlayer", (s, by, skill, aim, target, _, now) => s.DeathFromAbove(by, skill, aim, target, now)),   // InstanceSessionPoe2.SupportingFire.cs
     ];
 
     private List<Minion> Commandable(string summon, double now) => SocketedSkill(summon) is not uint id ? []
         : [.. _minions.Where(m => m.SkillId == id && m.Life > 0 && m.Monster.Kit?.Command is not null && now >= m.CommandAt && !MinionFrozen(m, now))];
+
+    // The seconds until one of the skill's minions can obey again; null when it has none that could.
+    private double? CommandReadyIn(string summon, double now) => SocketedSkill(summon) is not uint id ? null
+        : _minions.Where(m => m.SkillId == id && m.Life > 0 && m.Monster.Kit?.Command is not null).Select(m => (double?)Math.Max(0, m.CommandAt - now)).Min();
 
     private IEnumerable<byte[]> Obey(SkillCastPoe2 cast, CommandEffect effect, double now)
     {
@@ -48,6 +53,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var cured in CuresOnCommand(now)) yield return cured;
         foreach (var stack in GainPuppets(PassiveStat(PuppetOnCommand), now)) yield return stack;
         foreach (var gained in ArchonOnCommand(now)) yield return gained;
+        if (IsSquad(by)) by.Walk.Place(Walk.Cell(now), now);
         var at = MinionCell(by, now);
         if (by.Walk.Stop(now) is { } stop) yield return SendWalk(by.Id, by.Walk, stop, now);
         ushort sequence = NextActionSequence(by.Id);
@@ -80,7 +86,7 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    private Func<int> RollIn((int Min, int Max) damage) => () => _random.Next(damage.Min, damage.Max + 1);
+    private Func<int> RollIn((int Min, int Max) damage) => () => MinionRoll(damage.Min, damage.Max);
 
     // "Enrage all Skeletal Reavers, causing them to lose life over time and gain Rage on hit": "Lose 1% of maximum Life per second,
     // 20% more Life loss each second", "Gain 2 Rage on Hit"; the gem has attack_speed_+%_per_rage 3.
@@ -227,6 +233,13 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    /// <summary>Whether Explosive Demise takes a minion of a skill with Sacrificial Lamb II at any life: on unless <c>Game_POE2_ALWAYS_DETONATABLE=0</c>.
+    /// sacrificial_lamb_minion_always_detonatable; that the threshold is what makes a minion Detonatable is inferred from the skill's text.</summary>
+    public static bool AlwaysDetonatable { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ALWAYS_DETONATABLE") != "0";
+
+    private static bool CanDetonate(Minion m, int most) =>
+        m.Life <= most || AlwaysDetonatable && m.Supports?.Stat("sacrificial_lamb_minion_always_detonatable") is not (null or 0);
+
     // "Detonate an allied Minion whose current Life is below a threshold, dealing heavy Attack damage to nearby enemies": the aimed
     // one, else the nearest within command_minion_target_ally_search_radius; its own damage and "8% of Minion's maximum Life", as Fire.
     private IEnumerable<byte[]> ExplosiveDemise(Minion by, MinionCommand skill, (int X, int Y) aim, uint? target, HandSkill hand, double now)
@@ -234,7 +247,7 @@ public sealed partial class InstanceSessionPoe2
         var stats = HandStats(hand).Stats;
         int most = stats.GetValueOrDefault("command_minion_target_ally_below_x_life");
         double search = AreaCells(stats.GetValueOrDefault("command_minion_target_ally_search_radius"));
-        var near = _minions.Where(m => m != by && m.Life > 0 && m.Life <= most && !m.Untargetable && m.TotemRadius <= 0).ToList();
+        var near = _minions.Where(m => m != by && m.Life > 0 && CanDetonate(m, most) && !m.Untargetable && m.TotemRadius <= 0).ToList();
         var victim = near.Find(m => m.Id == target) ?? near.Where(m => Distance(MinionCell(m, now), aim) <= search).MinBy(m => Distance(MinionCell(m, now), aim));
         if (victim is null) yield break;
         var at = MinionCell(victim, now);

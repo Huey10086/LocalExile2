@@ -259,6 +259,47 @@ public class MonsterHitSyncPoe2Tests : SharedState
         return null;
     }
 
+    // The client's rule (1.0.1, 0x141d67d50): a swing keeps the direction it began with, whatever its clip turns the body, unless its pattern has
+    // defer_damage_prediction (1) and update_target_direction (2); then it is swept by the way the body faces as the pattern begins (0.70 s here).
+    // The player goes from the zombie's west to its east at 0.1 s.
+    [Theory]
+    [InlineData(true, 3, "[[0,600,0,0]]", true)]
+    [InlineData(true, 3, "[[0,600,400,0]]", true)]      // 180 degrees in 0.45 s
+    [InlineData(true, 3, "[[0,600,30,0]]", false)]      // 18 of them
+    [InlineData(true, 3, null, false)]                  // the clip does not turn it
+    [InlineData(true, 1, "[[0,600,0,0]]", false)]       // only when it has moved since
+    [InlineData(true, 2, "[[0,600,0,0]]", false)]
+    [InlineData(true, 0, "[[0,600,0,0]]", false)]
+    [InlineData(false, 3, "[[0,600,0,0]]", false)]
+    public void A_swing_takes_the_bodys_direction_only_where_its_pattern_says_so(bool on, int anew, string? aims, bool struck)
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        var clips = Poe2AnimationClips.Parse("""
+        {"animations":{"Melee":[1,false]},
+         "rigs":{"z.ao":{"amd":"x","clips":{"attack_01":{"length":1366,AIMS"patterns":[{"shape":"Cone","direction":"Left","rotation":-0.471239,"angle":2.47837,
+           "length":127.168,"width":0.0,"xScale":1.0,"offset":[0.0,0.0],"localOffset":[0.0,0.0],"keys":[[0.513967,0.0],[0.614525,1.0]],"anew":ANEW}]}}}},
+         "varieties":{"Metadata/Monsters/FungusZombie/FungusZombieMedium":{"aos":["z.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,
+            "acts":{"Melee":{"pool":[{"clip":"attack_01"}]}}}}}
+        """.Replace("AIMS", aims is null ? "" : $"\"aims\":{aims},").Replace("ANEW", $"{anew}"));
+        var variety = new Poe2Monsters.Variety(Zombie, 384, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1366,
+            MaximumAttackDistance: 9, MovementSpeed: 10, ObjectSize: 3, MaxAgroRange: 105, AttackEffect: 1195);
+        var monster = new Poe2Monster(variety.Id, 600, 4, new MonsterObjectPoe2(206, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(100, 100, 1366, 9, 21391, 26777));
+        bool before = InstanceSessionPoe2.ClipFaces;
+        try
+        {
+            InstanceSessionPoe2.ClipFaces = on;
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1)) { AnimationClips = clips };
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            session.Tick(0);
+            for (double t = 0.02; t < 0.1; t += 0.02) session.Tick(t);
+            session.Walk.Place(212, 200, 0.1);
+            Assert.Equal(struck, Losses(session, 0.12).Length > 0);
+        }
+        finally { InstanceSessionPoe2.ClipFaces = before; }
+    }
+
     // The same zombie with a combo of three of those cones, one after the other, the first two naming the first and the second
     // further stat set (80 % and 160 % of the hit, as Viper Napuatzi's small and large strike), the third none.
     static InstanceSessionPoe2 ComboSwings(string sets, string shares, uint life = 5000, bool sweepHits = true)
@@ -332,8 +373,8 @@ public class MonsterHitSyncPoe2Tests : SharedState
     [Fact]
     public void The_game_data_has_the_shares_and_the_sweeps_that_leave_out()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
-        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        if (!PresetWorldPoe2.Ready) return;
+        var clips = TablesPoe2.Clips(PresetWorldPoe2.Table("animation-clips.json"));
         Assert.True(clips.ShareCount >= 50, "animation-clips.json has no strikeShares: make it again with scripts/re/poe2/animation_clips.py");
         Assert.Contains(clips.ClipOf("Metadata/Monsters/PlagueBringer/PlagueBringer.ao", "attack_02")!.Patterns!, p => p is { Set: 3, Excludes: 1 });
     }
@@ -359,7 +400,7 @@ public class MonsterHitSyncPoe2Tests : SharedState
     [InlineData("sword_bloodloss_slash.atl|bloodloss_slash_sword_sword_01c", 2)]
     public void A_players_attack_has_as_many_sweeps_as_the_game_says_it_hits(string clip, int hits)
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PresetWorldPoe2.Table("player-clips.json")));
         var patterns = doc.RootElement.GetProperty("clips").EnumerateObject().Single(c => c.Name.EndsWith("/" + clip, StringComparison.Ordinal))
             .Value.GetProperty("patterns").EnumerateArray()

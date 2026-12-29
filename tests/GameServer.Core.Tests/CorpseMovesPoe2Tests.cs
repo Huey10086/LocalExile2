@@ -35,7 +35,7 @@ public sealed class CorpseMovesPoe2Tests : IDisposable
         var monster = new Poe2Monster(id, 1, 30, new MonsterObjectPoe2(300, 300, 100, variety.Components, Rotation: (float)(Math.PI / 2)), variety, Level,
             Poe2Monsters.AttackOf(variety, Level), Poe2Monsters.RangedOf(variety, Level));
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 100, GridY: 100, Life: 1_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [monster], random: new Random(1)) { AnimationClips = Clips.Value, CorpseMovesOn = on };
+            monsters: [monster], random: new Random(1)) { AnimationClips = Clips.Value, CorpseMovesOn = on, SightRange = false };     // he stands out of sight
         s.WalkArea = new Poe2Pathfinder.Area(600, 600, (x, y) => closed?.Invoke(x, y) == true ? 0 : 255);
         s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         Put(s, "NextDecision", 1000.0);

@@ -151,8 +151,8 @@ public partial class MonsterSkillsPoe2Tests
     [InlineData(1, false)]
     public void A_player_out_of_the_radius_when_it_lands_is_missed(int cellsPast, bool cursed)
     {
-        // The last cell inside (26 units, 23.9 cells, and the areas' slack) and the first outside, while the curse is on its way.
-        int cellsAway = (int)(InstanceSessionPoe2.AreaCells(26) + InstanceSessionPoe2.AreaSlack) + cellsPast;
+        // The last cell inside (26 cells and her targeting size, 3) and the first outside, while the curse is on its way.
+        int cellsAway = 26 + 3 + cellsPast;
         var session = Cursed(true, Curser(MageId, 215));
         double cast = CastAt(session);
         Run(session, cast + 1, from: cast + Step);

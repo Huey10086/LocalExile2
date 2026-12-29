@@ -18,7 +18,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     /// <param name="Use">Null for a spell's, which has <see cref="Bursts"/> instead.</param>
-    private sealed record Hazard((int X, int Y) At, double Until, AttackUse? Use, double Radius)
+    internal sealed record Hazard((int X, int Y) At, double Until, AttackUse? Use, double Radius)
     {
         /// <summary>The stat set that goes off, over <see cref="Radius"/>.</summary>
         public int Set { get; init; }
@@ -70,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
     // own roll of 0 to 99, seeded with the action and how often it has rearmed; each time takes 100 off it.
     private bool Rearms(Hazard h) => h.Rearm > 99
         || h.Rearm > 0 && new Poe2TinyMt(h.Sequence, h.Index, PlayerId, h.Rearmed, 0, 0, 0, 0).Range(0, 99) < h.Rearm;
-    private readonly List<Hazard> _hazards = [];
+    internal readonly List<Hazard> _hazards = [];
     private readonly List<byte[]> _hazardMessages = [];
     private double _hazardsTicked;
 

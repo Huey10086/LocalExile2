@@ -35,9 +35,9 @@ public class MonsterPoe2Tests
         const string model = "Metadata/Monsters/Zombies/CourtGuards/CourtGuardZombie01.ao";
         var plain = Zombie().Blob();
         var modeled = Zombie(model).Blob();
-        Assert.Equal(Poe2Build.Is100 ? 205 : 191, plain.Length);
-        Assert.Equal(Poe2Build.Is100 ? 327 : 313, modeled.Length);
-        int animated = Poe2Build.Is100 ? 156 : 142;
+        Assert.Equal(205, plain.Length);
+        Assert.Equal(327, modeled.Length);
+        int animated = 156;
         Assert.Equal(0, plain[animated]);
         Assert.Equal(1, modeled[animated]);
         Assert.Equal(59u, BinaryPrimitives.ReadUInt32LittleEndian(modeled.AsSpan(animated + 1)));
@@ -56,7 +56,7 @@ public class MonsterPoe2Tests
         Assert.Equal(1326, BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(6)));
         Assert.Equal(1.5f, BinaryPrimitives.ReadSingleLittleEndian(blob.AsSpan(10)));
         Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(14)));  // team
-        Assert.Equal(Poe2Build.Is100 ? "0180F01E" : "0180EF1E", Convert.ToHexString(blob, 19, 4));  // maximum_life 30
+        Assert.Equal("0180F01E", Convert.ToHexString(blob, 19, 4));  // maximum_life 30
         Assert.Equal(30u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(35))); // Life's pool
     }
 
@@ -119,8 +119,38 @@ public class MonsterPoe2Tests
         Assert.Contains("Odd", Assert.Single(notes));
     }
 
+    // The client ends at a record of a pair that the area has not named ("Unknown object type serialized by server", seen five times with practice targets).
+    // The first is as recorded for Lachlann (28 Dec, 1.0.1, once): row 216 at 7 and at 9 in the opening message of an area of level 7.
+    [Theory]
+    [InlineData(9, null)]
+    [InlineData(75, 7)]
+    public void A_monster_with_a_level_of_its_own_is_named_before_it_is_created(int level, int? typeLevel)
+    {
+        var area = Poe2Areas.ById("G1_7")!;
+        Assert.Equal(7, area.Level);
+        var own = new Poe2Monster(Unarmed, 1736, (byte)level, Zombie()) { TypeLevel = (byte?)typeLevel };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1150, GridY: 1300, Life: 58), monsters: [new(Unarmed, 1735, 7, Zombie()), own], area: area);
+        var sent = session.EnterWorld().ToList();
+        int named = sent.FindIndex(m => m[0] == 0 && m[1] == InstanceProtocolPoe2.MonsterTypesId);
+        Assert.Equal(InstanceProtocolPoe2.MonsterTypes(typeLevel is null ? [(1735, 7), (1736, 9), (1736, 7)] : [(1735, 7), (1736, 7)]), sent[named]);
+        int created = sent.FindIndex(m => m.SequenceEqual(InstanceProtocolPoe2.CreateObject(session.MonsterId(1),
+            InstanceEntities.ObjectTypeHash($"{Unarmed}@{typeLevel ?? level}"), own.Object.Blob())));
+        Assert.True(created > named, $"named {named}, created {created}");
+    }
+
+    // Else a minion that comes later in an area without monsters would not be named again.
     [Fact]
-    public void Entering_the_world_registers_each_type_once_then_creates_the_monsters_after_the_exits()
+    public void What_an_earlier_entry_named_does_not_count_for_the_next()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1150, GridY: 1300, Life: 58));
+        var named = (HashSet<(ushort Row, byte Level)>)WornStats.Get(session, "_registeredTypes")!;
+        named.Add((1736, 7));
+        Assert.DoesNotContain(session.EnterWorld(), m => m[0] == 0 && m[1] == InstanceProtocolPoe2.MonsterTypesId);
+        Assert.Empty(named);
+    }
+
+    [Fact]
+    public void Entering_the_world_registers_each_type_once_then_creates_the_monsters_after_the_player()
     {
         var zombie = new Poe2Monster(Unarmed, 1736, 2, Zombie());
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1150, GridY: 1300, Life: 58),
@@ -128,11 +158,11 @@ public class MonsterPoe2Tests
 
         var sent = session.EnterWorld();
 
-        int afterExit = Poe2Build.Is101 ? 10 : 9;
-        Assert.Equal(["0021", "02F7", "02F7"], sent.Skip(afterExit).Select(m => Convert.ToHexString(m, 0, 2)));
-        Assert.Equal(InstanceProtocolPoe2.MonsterTypes([(1736, 2)]), sent[afterExit]);
+        int after = 7;
+        Assert.Equal(["0021", "02F7", "02F7", "0023", "02F5", "02F7"], sent.Skip(after).Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.Equal(InstanceProtocolPoe2.MonsterTypes([(1736, 2)]), sent[after]);
         Assert.Equal(InstanceProtocolPoe2.CreateObject(session.MonsterId(1),
-            InstanceEntities.ObjectTypeHash(Unarmed + "@2"), zombie.Object.Blob()), sent[afterExit + 2]);
+            InstanceEntities.ObjectTypeHash(Unarmed + "@2"), zombie.Object.Blob()), sent[after + 2]);
         Assert.Equal(session.ExitId(0) + 2, session.MonsterId(1));
     }
 

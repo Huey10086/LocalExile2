@@ -145,6 +145,51 @@ public sealed class MonsterHelpersPoe2Tests : IDisposable
         for (int k = 0; k < 4; k++) Assert.InRange(points[4 + k] - points[k], 0.92, 1.02);
     }
 
+    // Out of her sight (InstanceSessionPoe2.Sight.cs) a rare's helpers go with it and do nothing; back in sight and after her it has them again.
+    [Fact]
+    public void Out_of_sight_a_rares_helpers_go_with_it_and_come_again_with_it()
+    {
+        if (!Ready) return;
+        var s = World(Rare(200, 200, Flame));
+        s.SightRange = true;
+        Run(s, 0.1, 1);
+        uint helper = HelperOf(s, 0);
+        Assert.True(s.Arrange("tp", 1, "560", "560").Result.Ok);
+        Hold(s, 0, 1);
+        var away = Run(s, 1.01, 20);
+        Assert.True(s.OutOfSight(0));
+        Assert.Contains(Of(away, RemoveId), x => x.Who == helper);
+        Assert.Equal(0, s.ModHelperCount);
+        Assert.Empty(Of(away, TriggeredId));
+        Assert.True(s.Arrange("tp", 20, "232", "200").Result.Ok);
+        Hold(s, 0, 20);
+        // It is made again at the end of the first beat and decides at the next; Run would hold it before that.
+        s.Tick(20.01);
+        s.Tick(20.05);
+        var back = Run(s, 20.1, 32);
+        Assert.Equal(1, s.ModHelperCount);
+        Assert.Equal(8, Of(back, TriggeredId).Count(x => x.Who == HelperOf(s, 0)));
+    }
+
+    // Only the rare is in her sight: the ally out of it, though within the wave, keeps the life it had, the near one is healed.
+    [Fact]
+    public void A_healing_nova_leaves_out_an_ally_that_is_out_of_sight()
+    {
+        if (!Ready) return;
+        Poe2Monster Still(int x) => Rare(x, 200, Nova) with { Attack = null, Ranged = null, Rolled = null, Helpers = [] };
+        var s = World(Rare(219, 200, Nova), Still(210), Still(235));
+        s.SightRange = true;
+        for (int k = 1; k <= 2; k++) Hold(s, k, 1000);
+        s.CombatRules = true;
+        for (int k = 1; k <= 2; k++) _ = s.DamageMonsterQuietly(k, 60_000, 0).Count();
+        Run(s, 0.05, 0.1);
+        ((Array)s.GetType().GetField("_onClient", Any)!.GetValue(s)!).SetValue(Enum.ToObject(s.GetType().GetNestedType("OnClient", Any)!, 2), 1);   // Away
+        int[] low = [s.MonsterLife(1), s.MonsterLife(2)];
+        Run(s, 0.1, 15);
+        Assert.Equal(low[0], s.MonsterLife(1));
+        Assert.True(s.MonsterLife(2) > low[1]);
+    }
+
     // Lightning Storms: every 3.25 s five strikes over a second, 3 to 28 cells round where the player was, the first a second after the
     // cast's contact; no beam. Each strike is 10 cells wide, so a player who stands still is hit now and then.
     [Theory]
@@ -392,6 +437,23 @@ public sealed class MonsterHelpersPoe2Tests : IDisposable
         Assert.Equal([0, 0, 0, 0, 0, 2, 0x40, .. stats, 0x41, .. stats, 0, 0, 0, 0, 0, 0], longer[at..(at + 6 + 2 * (1 + stats.Length) + 6)]);
         Assert.Equal(clone.Id, Poe2ModHelper.CloneVariety("Monk", new Dictionary<string, Poe2Monsters.Variety> { [clone.Id] = clone }));
         Assert.Null(Poe2ModHelper.CloneVariety("Monk", new Dictionary<string, Poe2Monsters.Variety> { [clone.Id] = plain }));
+    }
+
+    // The last byte of Life (1.0.1: 0x1421fa3f0) says whether the client may use the body: with 0 it drops Raise Zombie and Profane Ritual.
+    [Fact]
+    public void A_monsters_life_says_whether_its_corpse_can_be_used()
+    {
+        var goblin = new Poe2Monsters.Variety("Metadata/Monsters/Goblin", 1, MonsterObjectPoe2.BaseComponents);
+        MonsterObjectPoe2 Made(Poe2Monsters.Variety v) => Assert.Single(Poe2Monsters.InArea([new(v.Id, null, null, 100, 100, 0)],
+            new Dictionary<string, Poe2Monsters.Variety> { [v.Id] = v }, 30, [.. Enumerable.Repeat(Level, 30)], [])).Object;
+        var usable = Made(goblin);
+        byte[] none = Made(goblin with { CorpseUnusable = true }).Blob(), own = usable.Blob();
+        int at = Enumerable.Range(0, own.Length).Single(k => own[k] != none[k]);
+        Assert.Equal((1, 0), (own[at], none[at]));
+        Assert.Equal(3, Made(goblin with { CorpseStays = true }).Blob()[at]);
+        // No slain ally's, and no unique monster's (its rarity stands in front, so the byte is counted from the end).
+        Assert.Equal(0, (usable with { Team = InstanceSessionPoe2.MinionTeam }).Blob()[at]);
+        Assert.Equal(0, (usable with { Rarity = MonsterRarity.Unique }).Blob()[^(own.Length - at)]);
     }
 
     static Poe2Monster KeptClone(string id, string skill)

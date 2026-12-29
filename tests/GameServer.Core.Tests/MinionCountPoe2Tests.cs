@@ -38,7 +38,7 @@ public class MinionCountPoe2Tests
                 if (id != InstanceProgressionPoe2.ComponentUpdateId || target != player) continue;
                 int at = (m[13] & 0x80) == 0 ? 14 : 15;
                 // (Before 1.0 the same flag was the skills'.)
-                if (m[at] != InstanceGemsPoe2.ActorComponent || m[at + 1] != (InstanceMinionListPoe2.HasMinions | InstanceGemsPoe2.ActorKeepsAim) || !Poe2Build.Is100) continue;
+                if (m[at] != InstanceGemsPoe2.ActorComponent || m[at + 1] != (InstanceMinionListPoe2.HasMinions | InstanceGemsPoe2.ActorKeepsAim)) continue;
                 Assert.Equal(m.Length - at, at == 14 ? m[13] : (m[13] & 0x3f) << 8 | m[14]);
                 Read(m.AsSpan(at + 2));
             }
@@ -156,12 +156,6 @@ public class MinionCountPoe2Tests
         var s = Session([Unearth(ms: 3000)], [Corpse(208), Corpse(210), Corpse(212), Far], out var c);
         c.Take(Cast(s, 0, 10), s.PlayerId);
         Assert.Equal(0, c.Count(Slot(0)));
-        if (!Poe2Build.Is101)        // nothing is sent to the clients before 1.0.1
-        {
-            for (double t = 0.033; t < 5; t += 0.033) c.Take(s.Tick(t), s.PlayerId);
-            Assert.Equal(0, c.Updates);
-            return;
-        }
         Run(s, c, 0.033, 2);
         Assert.Equal(3, c.Count(Slot(0)));
         Assert.All(c.List, e => Assert.Equal(72u, e.Type));
@@ -175,7 +169,6 @@ public class MinionCountPoe2Tests
     [Fact]
     public void The_limit_replaces_the_oldest_and_the_number_stays()
     {
-        if (!Poe2Build.Is101) return;
         var s = Session([Unearth(limit: 2)], [Corpse(212), Corpse(214), Corpse(186), Far], out var c);
         c.Take(Cast(s, 0, 10), s.PlayerId);
         Run(s, c, 0.033, 2);
@@ -191,7 +184,6 @@ public class MinionCountPoe2Tests
     [Fact]
     public void A_killed_minion_is_no_longer_counted()
     {
-        if (!Poe2Build.Is101) return;
         var s = Session([Unearth()], [Corpse(210), Corpse(212), Monster("Metadata/Monsters/Zombies/Live", 1735, 235, 100_000, damage: 25)], out var c);
         c.Take(Cast(s, 0, 10), s.PlayerId);
         Run(s, c, 0.033, 1);
@@ -208,7 +200,6 @@ public class MinionCountPoe2Tests
     [Fact]
     public void The_players_death_ends_the_count()
     {
-        if (!Poe2Build.Is101) return;
         var s = Session([Unearth()], [Corpse(210), Monster("Metadata/Monsters/Zombies/Live", 1735, 203, 100_000, damage: 25)], out var c, life: 1);
         c.Take(Cast(s, 0, 10), s.PlayerId);
         bool listed = false;
@@ -221,7 +212,6 @@ public class MinionCountPoe2Tests
     [Fact]
     public void Each_skill_is_counted_apart_and_persistent_minions_return_to_the_count()
     {
-        if (!Poe2Build.Is101) return;
         var s = Session([Unearth(limit: 1), RaiseZombie, Warriors, SummonHound], [Corpse(210), Corpse(212), Corpse(188), Far], out var c);
         Run(s, c, 0.033, 1);
         Assert.Equal([0, 0, 2, 1], Enumerable.Range(0, 4).Select(i => c.Count(Slot(i))));
@@ -242,7 +232,6 @@ public class MinionCountPoe2Tests
     [Fact]
     public void A_persistent_minion_killed_leaves_the_count_until_it_is_back()
     {
-        if (!Poe2Build.Is101) return;
         var s = Session([Warriors], [Monster("Metadata/Monsters/Zombies/Live", 1735, 208, 100_000, damage: 50)], out var c);
         var seen = new List<int>();
         for (double t = 0.033; t < 14; t += 0.1)

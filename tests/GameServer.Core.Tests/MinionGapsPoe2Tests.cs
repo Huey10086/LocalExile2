@@ -127,8 +127,7 @@ public class MinionGapsPoe2Tests
     public void A_husk_loses_6_percent_a_second_and_its_share_more_each_second()
     {
         if (!Ready) return;
-        bool is100 = !Protocol.Poe2Build.Is101;
-        double more = is100 ? 1.5 : 1.25;       // the gem's decay_rate_increase_+%_final
+        const double more = 1.25;       // the gem's decay_rate_increase_+%_final
         var s = Drains(1, 30);
         Call(s, "SpellDrains", Slot(), 1.0);
         var husk = Minions(s, "PlayerSummonedHusk").Single();
@@ -139,9 +138,9 @@ public class MinionGapsPoe2Tests
         Assert.Equal(940, Get<int>(husk, "Life"));
         Run(s, 2.1, 4.1);
         Assert.InRange(1000 - Get<int>(husk, "Life"), 60 + 60 * more + 60 * more * more - 1, 60 + 60 * more + 60 * more * more + 1);
-        Run(s, 4.1, is100 ? 7.2 : 9.2);   // 6 x (1.5^6 - 1) / 0.5 = 125 %; 6 x (1.25^8 - 1) / 0.25 = 119 %
+        Run(s, 4.1, 9.2);   // 6 x (1.25^8 - 1) / 0.25 = 119 %
         Assert.Empty(Minions(s, "PlayerSummonedHusk"));
-        Assert.Single(s.MinionGasClouds(is100 ? 7.2 : 9.2));
+        Assert.Single(s.MinionGasClouds(9.2));
     }
 
     [Fact]
@@ -475,7 +474,7 @@ public class MinionGapsPoe2Tests
     public void Ice_tipped_arrows_record_says_how_many_attacks_it_empowers()
     {
         if (!Ready) return;
-        Assert.Equal(4, Record("IceTippedArrowsPlayer")[Protocol.Poe2Build.Stat(0x585b)]);
+        Assert.Equal(4, Record("IceTippedArrowsPlayer")[0x585cu]);
     }
 
     // What the client reads in methods many action classes share, from the gem's own data.
@@ -488,7 +487,7 @@ public class MinionGapsPoe2Tests
     public void The_record_has_what_shared_methods_read(string effect, string stat)
     {
         if (!Ready) return;
-        uint key = GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[stat]);
+        uint key = Poe2ActionStatReads100.Keys[stat];
         Assert.Contains(stat, Poe2ActionStatReads100.SharedByEffect[effect]);
         Assert.NotEqual(0, Record(effect)[key]);
         // No method of its own reads it: the record had it from nowhere.
@@ -497,19 +496,19 @@ public class MinionGapsPoe2Tests
 
     // The finals the client does not make from a record, and the time a leap takes longer the farther it goes.
     [Theory]
-    [InlineData("KillingPalmPlayer", 0x4b50, 65)]            // the off hand's dash
-    [InlineData("LightningSpearPlayer", 0x1f3c, 1)]          // its projectiles never chain
-    [InlineData("LightningSpearPlayer", 0x1f38, 1)]          // nor fork
-    [InlineData("DetonatePlayer", 0x6d78, 1)]                // it can ambush
-    [InlineData("BonestormPlayer", 0x3de8, 6)]               // its clip lasts six times a step of the channel
-    [InlineData("ArcPlayer", 0x1f3c, 0)]
-    [InlineData("LeapSlamPlayer", 0x3ea8, 500)]
-    [InlineData("MoltenCrashPlayer", 0x3ea8, 300)]
-    [InlineData("WyvernDevourPlayer", 0x3ea8, 500)]
+    [InlineData("KillingPalmPlayer", 0x4b51, 65)]            // the off hand's dash
+    [InlineData("LightningSpearPlayer", 0x1f3d, 1)]          // its projectiles never chain
+    [InlineData("LightningSpearPlayer", 0x1f39, 1)]          // nor fork
+    [InlineData("DetonatePlayer", 0x6d7c, 1)]                // it can ambush
+    [InlineData("BonestormPlayer", 0x3de9, 6)]               // its clip lasts six times a step of the channel
+    [InlineData("ArcPlayer", 0x1f3d, 0)]
+    [InlineData("LeapSlamPlayer", 0x3ea9, 500)]
+    [InlineData("MoltenCrashPlayer", 0x3ea9, 300)]
+    [InlineData("WyvernDevourPlayer", 0x3ea9, 500)]
     public void The_record_has_the_finals_of_the_gems_own_values(string effect, uint key, int value)
     {
         if (!Ready) return;
-        Assert.Equal(value, Record(effect).GetValueOrDefault(Protocol.Poe2Build.Stat(key)));
+        Assert.Equal(value, Record(effect).GetValueOrDefault(key));
     }
 
     // skill_minimum_use_time_ms 500, however fast the attack.
@@ -539,7 +538,7 @@ public class MinionGapsPoe2Tests
             var set = gem.Effect.Sets![0];
             foreach (string stat in Poe2ActionStatReads100.SharedByEffect[gem.Effect.Id].Where(set.Flags.Contains))
             {
-                Assert.True(record.Any(r => r.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[stat]) && r.Value != 0), $"{gem.Effect.Id} {stat}");
+                Assert.True(record.Any(r => r.Key == Poe2ActionStatReads100.Keys[stat] && r.Value != 0), $"{gem.Effect.Id} {stat}");
                 checkedStats++;
             }
         }

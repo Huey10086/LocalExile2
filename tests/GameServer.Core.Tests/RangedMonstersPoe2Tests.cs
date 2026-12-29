@@ -33,9 +33,13 @@ public class RangedMonstersPoe2Tests : SharedState
         return session;
     }
 
-    // The imp's n-th action, a throw (each action carries its own sequence).
-    static byte[] Throw(int x, int y = 200, int n = 1) => InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
-        InstanceSessionPoe2.MonsterActionFlags, sequence: InstanceSessionPoe2.ActionSequence(n));
+    // The imp's n-th action, a throw (each action carries its own number): the order at the player, and it begins in that frame.
+    static byte[][] Throw(int x, int y = 200, int n = 1) =>
+    [
+        InstanceSessionPoe2.Decided(Imp, InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
+            InstanceSessionPoe2.AttackOrderFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(n), InstanceSessionPoe2.OrderLast)),
+        InstanceSessionPoe2.OrderBegins(Imp, true),
+    ];
 
     static bool IsPlayerLife(byte[] m) => m[0] == 0x01 && m[1] == 0xcf;
 
@@ -225,12 +229,54 @@ public class RangedMonstersPoe2Tests : SharedState
         Assert.Equal([0.5, 0.8, 1.1], releases.Select(r => r.At), (a, b) => Math.Abs(a - b) < 0.011);
     }
 
+    // Recorded on the official server, 28 Dec 2026, 1.0.1: 12 of 12 slings are ordered with 0x80 at their target, and 0x1ca begins them. The order's form changes neither
+    // when the shot leaves nor where it goes: she loses her life at the same tick, and one who walked off its line is still missed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_throw_ordered_as_recorded_flies_as_before(bool walksOff)
+    {
+        bool was = InstanceSessionPoe2.OrdersAsRecorded;
+        try
+        {
+            List<double> Hits(bool on)
+            {
+                InstanceSessionPoe2.OrdersAsRecorded = on;
+                var s = InWorld(220);
+                s.ChaseByOrder = true;
+                var hits = new List<double>();
+                bool thrown = false;
+                for (int k = 0; k < 60; k++)
+                {
+                    double t = k * 0.033;
+                    var sent = s.Tick(t).ToList();
+                    int at = sent.FindIndex(m => m is [0x01, 0xc8, ..] && m.AsSpan(2, 4).SequenceEqual(new byte[] { 0, 0, 0x10, 0x01 }));
+                    if (at >= 0 && !thrown)
+                    {
+                        thrown = true;
+                        Assert.Equal(on ? 0x80 : 0x408, sent[at][13] << 8 | sent[at][14]);
+                        Assert.Equal(on, at + 1 < sent.Count && sent[at + 1] is [0x01, 0xca, ..]);
+                        if (walksOff) s.Handle(Convert.FromHexString("00630000BF4C000000"), t + 0.01);     // walks north
+                    }
+                    if (sent.Any(IsPlayerLife)) hits.Add(t);
+                }
+                Assert.True(thrown, "it never threw");
+                return hits;
+            }
+            var before = Hits(false);
+            Assert.Equal(before, Hits(true));
+            Assert.Equal(walksOff, before.Count == 0);
+        }
+        finally { InstanceSessionPoe2.OrdersAsRecorded = was; }
+    }
+
     [Fact]
     public void In_range_it_throws_from_where_it_stands_and_the_shot_hits_after_its_flight()
     {
         var session = InWorld(220);                                       // 20 cells: out of melee reach (8), in range (30)
+        session.ChaseByOrder = true;
 
-        Assert.Equal(Throw(220), session.Tick(0).Single());              // no walk: it keeps its distance
+        Assert.Equal(Throw(220), session.Tick(0));              // no walk: it keeps its distance
         Assert.Empty(session.Tick(0.89));                                 // the shot leaves at 0.896 s
         Assert.Empty(session.Tick(0.9));
         // 20 cells at 207 cells/s, less the shot's width: about 0.08 s of flight.
@@ -240,12 +286,12 @@ public class RangedMonstersPoe2Tests : SharedState
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
         // The stone's hit names the throw's first detached clone (kind 0x31, the throw's sequence, index 2), the action that
         // owns the client's own stone (InstanceSessionPoe2.MonsterProjectileHit).
-        Assert.Equal([InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
-                InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone),
-            InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, session.PlayerLife)], hit);
+        Assert.Equal(HitPlacesPoe2.WithTheirHits([HitPlacesPoe2.Placed(InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
+                InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone), InstanceSessionPoe2.ActionSequence(1), Imp, 2),
+            InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, session.PlayerLife), InstanceTasksPoe2.AddRequirementIcon(Imp)]), hit);   // its first hit on her: InstanceSessionPoe2.FightTask
         Assert.True(session.PlayerLife < 58);
         Assert.Empty(session.Tick(1.31));                                 // the throw lasts 1.32 s
-        Assert.Equal(Throw(220, n: 2), session.Tick(1.32).Single());
+        Assert.Equal(Throw(220, n: 3), session.Tick(1.32));                // (each order counts two on)
     }
 
     [Fact]
@@ -268,7 +314,8 @@ public class RangedMonstersPoe2Tests : SharedState
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
         var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
             InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone);
-        Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 15)], hit);
+        Assert.Equal(HitPlacesPoe2.WithTheirHits([HitPlacesPoe2.Placed(StunPoe2.WithLightStun(plain, 500), InstanceSessionPoe2.ActionSequence(1), Imp, 2),
+            InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 15), InstanceTasksPoe2.AddRequirementIcon(Imp)]), hit);   // its first hit on her: InstanceSessionPoe2.FightTask
     }
 
     [Fact]
@@ -288,9 +335,10 @@ public class RangedMonstersPoe2Tests : SharedState
     public void In_melee_reach_it_swings_its_melee()
     {
         var session = InWorld(205);
+        session.ChaseByOrder = true;
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+        Assert.Equal(InstanceSessionPoe2.Decided(Imp, InstanceSkillsPoe2.ActionStarted(Imp, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
+            InstanceSessionPoe2.AttackOrderFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1), InstanceSessionPoe2.OrderLast)),
             MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0)));
     }
 
@@ -298,6 +346,7 @@ public class RangedMonstersPoe2Tests : SharedState
     public void Out_of_range_it_walks_only_into_its_range()
     {
         var session = InWorld(260);                                       // 60 cells
+        session.ChaseByOrder = false;
 
         Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(Imp, -180, 0, 260, 200), session.Tick(0).Single());
         Assert.Equal((224, 200), session.MonsterCell(0, 10));             // 0.8 × 30 cells from the player
@@ -310,12 +359,13 @@ public class RangedMonstersPoe2Tests : SharedState
         bool Walkable(int x, int y) => !(x == 210 && y >= 190 && y <= 210);
         var blocked = InWorld(220, walkable: Walkable);
 
-        Assert.DoesNotContain(blocked.Tick(0), m => m.AsSpan().SequenceEqual(Throw(220)));
+        Assert.DoesNotContain(blocked.Tick(0), m => m.AsSpan().SequenceEqual(Throw(220)[0]));
 
         // Thrown in the open, then the wall is the line's: the shot that left is stopped by it (no hit).
         bool wallUp = false;
         var session = InWorld(220, walkable: (x, y) => !wallUp || Walkable(x, y));
-        Assert.Equal(Throw(220), session.Tick(0).Single());
+        session.ChaseByOrder = true;
+        Assert.Equal(Throw(220), session.Tick(0));
         wallUp = true;
         var sent = new List<byte[]>();
         for (double t = 0.9; t <= 1.3; t += 0.05) sent.AddRange(session.Tick(t));
@@ -326,14 +376,14 @@ public class RangedMonstersPoe2Tests : SharedState
     public void The_throw_can_name_the_player_as_its_target()
     {
         var session = InWorld(220);
-        InstanceSessionPoe2.RangedTargetsPlayer = true;
+        (InstanceSessionPoe2.RangedTargetsPlayer, InstanceSessionPoe2.OrdersAsRecorded) = (true, false);      // (the form before ORDERS_AS_RECORDED)
         try
         {
             Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 220, 200, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
                 InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
                 session.Tick(0).Single());
         }
-        finally { InstanceSessionPoe2.RangedTargetsPlayer = false; }
+        finally { (InstanceSessionPoe2.RangedTargetsPlayer, InstanceSessionPoe2.OrdersAsRecorded) = (false, true); }
     }
 
     [Fact]

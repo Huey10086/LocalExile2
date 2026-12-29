@@ -145,20 +145,26 @@ public class MonsterShapesPoe2Tests
     // (220, 186). With a target update from 0 to 0.9 s at once, or 0.6 x 200 degrees, the monster has turned to him: centre (220, 190), 4 from him.
     // At 30 degrees a second it has turned 18: (210, 197), 15 from him. Without an update, or with the switch off, it strikes where he was.
     [Theory]
-    [InlineData(true, "[[0,900,0,0]]", 100)]
-    [InlineData(true, "[[0,900,200,0]]", 100)]
-    [InlineData(true, "[[0,900,30,0]]", 0)]
-    [InlineData(true, "[[1100,1500,0,0]]", 0)]       // after the strike
-    [InlineData(true, null, 0)]
-    [InlineData(false, "[[0,900,0,0]]", 0)]
-    public void A_shape_strikes_where_its_clip_has_turned_it_by_then(bool on, string? aims, int dealt)
+    [InlineData(true, "[[0,900,0,0]]", 100, true)]
+    [InlineData(true, "[[0,900,200,0]]", 100, true)]
+    [InlineData(true, "[[0,900,30,0]]", 0, true)]
+    [InlineData(true, "[[1100,1500,0,0]]", 0, true)]       // after the strike
+    [InlineData(true, null, 0, true)]
+    [InlineData(false, "[[0,900,0,0]]", 0, true)]
+    [InlineData(true, "[[0,900,0,0]]", 100, false)]
+    [InlineData(true, "[[0,900,200,0]]", 100, false)]
+    [InlineData(true, "[[0,900,30,0]]", 0, false)]
+    [InlineData(true, "[[1100,1500,0,0]]", 0, false)]       // after the strike
+    [InlineData(true, null, 0, false)]
+    [InlineData(false, "[[0,900,0,0]]", 0, false)]
+    public void A_shape_strikes_where_its_clip_has_turned_it_by_then(bool on, string? aims, int dealt, bool byOrder)
     {
         var clips = aims is null ? Clips : Poe2AnimationClips.Parse(ClipsJson.Replace("\"slam\":{\"length\":2000,", "\"slam\":{\"length\":2000,\"aims\":" + aims + ","));
         InstanceSessionPoe2.MonsterAimFollows = on;
         try
         {
             var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 206, GridY: 200, Life: 5000), monsters: [Monster("CIRCLE", 220)], random: new Random(1))
-                { AnimationClips = clips, MonsterSkillsEnabled = true };
+                { AnimationClips = clips, MonsterSkillsEnabled = true, ChaseByOrder = byOrder };
             s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
             int life = s.PlayerLife;
             bool? named = null;
@@ -171,9 +177,11 @@ public class MonsterShapesPoe2Tests
                     if (m[0] == 0x01 && m[1] == 0xc8) named ??= (m[14] & 0x80) != 0;
             }
             Assert.Equal(dealt, life - s.PlayerLife);
-            Assert.Equal(on && aims?.StartsWith("[[0,") == true, named);        // only one that follows names him
+            // By orders he is named as recorded (Game_POE2_ORDERS_AS_RECORDED), but not where the client would turn it and this server not; without them
+            // only by an action that follows him. The blow is the same in both.
+            Assert.Equal(on && (byOrder || aims?.StartsWith("[[0,", StringComparison.Ordinal) == true), named);
         }
-        finally { InstanceSessionPoe2.MonsterAimFollows = false; }
+        finally { InstanceSessionPoe2.MonsterAimFollows = true; }
     }
 
     // Before: from the monster's own cell, 68 cells long.
@@ -254,7 +262,7 @@ public class MonsterShapesPoe2Tests
         while (root.Length > 3 && !File.Exists(Path.Combine(root, "data", "poe2", "monster-skills.json"))) root = Path.GetDirectoryName(root)!;
         string At(string file) => Path.Combine(root, "data", "poe2", file);
         if (!File.Exists(At("monster-skills.json")) || !File.Exists(At("animation-clips.json"))) return;
-        var (skills, clips) = (Poe2MonsterSkills.Load(At("monster-skills.json")), Poe2AnimationClips.Load(At("animation-clips.json")));
+        var (skills, clips) = (TablesPoe2.Skills(At("monster-skills.json")), TablesPoe2.Clips(At("animation-clips.json")));
         int measured = 0;
         // Siro's right side step is no exception with StartDistance: its first strike takes nobody ahead, so the shape starts at his own cell
         // (StrikeAt). The shape is 40 cells long from 20 behind the strike point and 10 wide, so with the player's 3 it takes who is up to 8
@@ -263,7 +271,7 @@ public class MonsterShapesPoe2Tests
         var aside = new HashSet<string>(Poe2GeometryAttack.StartDistance ? [] : ["GAGemlingBossSlipAttackRight"], StringComparer.Ordinal);
         var never = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (var (id, v) in File.Exists(At(file)) ? Poe2Monsters.Load(At(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+            foreach (var (id, v) in File.Exists(At(file)) ? TablesPoe2.Varieties(At(file)) : new Dictionary<string, Poe2Monsters.Variety>())
             {
                 if (skills.Find(id) is not { } entry) continue;
                 var m = new Poe2Monster(id, 1, 10, new MonsterObjectPoe2(0, 0, 100, MonsterObjectPoe2.BaseComponents), v,

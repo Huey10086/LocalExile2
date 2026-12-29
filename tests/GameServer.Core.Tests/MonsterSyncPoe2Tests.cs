@@ -28,7 +28,7 @@ public class MonsterSyncPoe2Tests
         return session;
     }
 
-    static bool IsSwing(byte[] m) => m[0] == 0x01 && m[1] == 0xc8;
+    static bool IsSwing(byte[] m) => m[0] == 0x01 && m[1] == 0xca;     // it begins
     static bool IsTeleport(byte[] m) => m[0] == 0x01 && m[1] == 0xdd;
 
     static double Apart((double X, double Y) a, (double X, double Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
@@ -58,13 +58,13 @@ public class MonsterSyncPoe2Tests
     [Fact]
     public void With_body_reach_a_monster_swings_only_once_its_edge_is_in_reach()
     {
-        var cells = InWorld(null, (206, 200));
-        var bodies = InWorld(s => s.MonsterBodyReach = true, (206, 200));
+        var cells = InWorld(s => s.ChaseByOrder = true, (206, 200));
+        var bodies = InWorld(s => (s.MonsterBodyReach, s.ChaseByOrder) = (true, true), (206, 200));
 
         Assert.Contains(cells.Tick(0), IsSwing);                // 6 cells: in reach as 7 + 2 cells
         var walk = bodies.Tick(0);
         Assert.DoesNotContain(walk, IsSwing);                   // 6 cells: out of 4.64
-        Assert.Equal(0x64, walk.Single()[1]);
+        Assert.Equal(0xc8, walk.Single()[1]);
         bool swung = false;
         for (double t = 0.05; t <= 1 && !swung; t += 0.05) swung = bodies.Tick(t).Any(IsSwing);
         Assert.True(swung);
@@ -75,7 +75,7 @@ public class MonsterSyncPoe2Tests
     public void A_monster_that_stops_with_drift_is_teleported_onto_the_estimate_when_resync_is_on()
     {
         var off = InWorld(null, (240, 200));
-        var on = InWorld(s => s.MonsterResyncCells = 1, (240, 200));
+        var on = InWorld(s => (s.MonsterResyncCells, s.ChaseByOrder) = (1, false), (240, 200));      // (by orders the two do not drift apart)
 
         var sentOff = new List<byte[]>();
         var sentOn = new List<byte[]>();
@@ -89,7 +89,7 @@ public class MonsterSyncPoe2Tests
         // 40 cells less its reach walked (about 31 cells, 1.5 cells of drift): the teleport comes right before the swing.
         int teleport = sentOn.FindIndex(IsTeleport);
         Assert.True(teleport >= 0);
-        Assert.True(IsSwing(sentOn[teleport + 1]));
+        Assert.True(sentOn[teleport + 1] is [0x01, 0xc8, ..]);     // (the swing of the old form)
         var cell = on.MonsterCell(0, 6);
         Assert.Equal(InstanceMovementPoe2.Teleport(on.MonsterId(0), cell.X, cell.Y), sentOn[teleport]);
         Assert.True(on.MonsterDrift(0) < 1);

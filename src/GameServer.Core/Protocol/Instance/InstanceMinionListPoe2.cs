@@ -41,7 +41,7 @@ public static class InstanceMinionListPoe2
     // spirits and the Ravenous Swarm name none there: they stay out of the list.
     private static readonly Dictionary<string, uint> ByVariety = Rows(
         (100, "SummonAzmerianWolfPlayer"), (66, "WolfPackPlayer"), (98, "HyenaCacklePlayer"), (116, "WerewolfPackPlayer"), (105, "SummonMistRavenPlayer"),
-        (99, "SummonSpiralingConspiracyPlayer"), (73, "RhoaMountPlayer"), (60, "SummonWaterDjinnPlayer"), (61, "SummonFireDjinnPlayer"),
+        (99, "SummonSpiralingConspiracyPlayer"), (83, Poe2SkillKinds.SupportingFire), (73, "RhoaMountPlayer"), (60, "SummonWaterDjinnPlayer"), (61, "SummonFireDjinnPlayer"),
         (62, "SummonSandDjinnPlayer"), (6, "SummonMetaTotemSpellTotemPlayer"), (6, "AncestralWarriorTotemPlayer"), (6, "IzarosPrototypePlayer"),
         (6, "ShockwaveTotemPlayer"), (6, "DarkEffigyPlayer"), (6, "FlameEffigyPlayer"), (6, "ArtilleryBallistaPlayer"), (6, "SiegeBallistaPlayer"),
         (6, "MetaMortarCannonPlayer"), (85, Poe2SkillKinds.WildProtector), (84, Poe2SkillKinds.ManifestWeapon), (58, Poe2SkillKinds.DemonMagus),

@@ -149,6 +149,38 @@ public partial class MonsterSkillsPoe2Tests
         finally { Poe2MonsterSkills.SwingMultipliers = was; }
     }
 
+    // Recorded on the official server, 28 Dec 2026, 1.0.1: 30 of 30 howls of the two wolves (24 at another, as here).
+    [Theory]
+    [InlineData("WerewolfPackHowlEAS", true, 0x880)]
+    [InlineData("WerewolfProwlerHowlEAS", true, 0x880)]
+    [InlineData("WerewolfProwlerHowlEAS", false, 0x408)]
+    // None of 27,428 orders there says "at once" (0x400); every other move used on the spot is 0x80 at its target, a taunt and an enrage 0x80 at itself.
+    [InlineData("SomeOtherShout", true, 0x80)]
+    [InlineData("SomeOtherShout", false, 0x408)]
+    [InlineData("EASInfectedMercArenaTaunt", true, 0x80, true)]
+    [InlineData("BrambleHulkAllyEnrage", true, 0x80, true)]
+    public void A_move_used_on_the_spot_is_ordered_as_recorded(string effect, bool on, int flags, bool atItself = false)
+    {
+        bool was = InstanceSessionPoe2.HowlsAsRecorded, others = InstanceSessionPoe2.OrdersAsRecorded;
+        InstanceSessionPoe2.HowlsAsRecorded = InstanceSessionPoe2.OrdersAsRecorded = on;
+        try
+        {
+            var move = new MonsterMove(effect, 0x109, MonsterMoveKind.Action, 12, 2, 0.6, 0, 60, 0, (0, 0), true);
+            var s = InWorld(true, Monster(ZombieId, 230) with { Kit = new MonsterKit(ZombieId, false, null, false, false, 0, [move], [], [], null, null) });
+            s.ChaseByOrder = true;
+            var sent = Run(s, 4);
+            int at = sent.FindIndex(m => IsAction(m.Message, s.MonsterId(0), 0x109));
+            Assert.True(at >= 0, "it never howled");
+            byte[] order = sent[at].Message;
+            Assert.Equal(flags, order[13] << 8 | order[14]);
+            uint named = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(order.AsSpan(15));
+            Assert.Equal(on, named == (atItself ? s.MonsterId(0) : s.PlayerId));
+            Assert.Equal(on ? 0xff : 0, order[^1]);
+            Assert.Equal(on, at + 1 < sent.Count && sent[at + 1].Message is [0x01, 0xca, ..] && sent[at + 1].At == sent[at].At);
+        }
+        finally { (InstanceSessionPoe2.HowlsAsRecorded, InstanceSessionPoe2.OrdersAsRecorded) = (was, others); }
+    }
+
     [Fact]
     public void A_long_reach_does_not_leave_a_dashing_monster_outside_its_own_impact()
     {
@@ -252,7 +284,7 @@ public partial class MonsterSkillsPoe2Tests
 
         var sent = Run(session, 2);
 
-        Assert.Contains(sent, s => IsWalk(s.Message, First));
+        Assert.Contains(sent, s => IsAction(s.Message, First, ActorSkillsPoe2.FirstSkillId));
         Assert.DoesNotContain(sent, s => IsAction(s.Message, First, 0x103));
     }
 
@@ -413,7 +445,10 @@ public partial class MonsterSkillsPoe2Tests
         m = m with { Kit = Poe2MonsterSkills.Build(only, m) };
         var session = InWorld(true, m);
 
-        Run(session, 3);
+        // (As before the recording, where no shooter ever did: ChaseShotsPoe2Tests.)
+        InstanceSessionPoe2.StandsItsGround = false;
+        try { Run(session, 3); }
+        finally { InstanceSessionPoe2.StandsItsGround = true; }
 
         Assert.True(Distance(session.MonsterCell(0, 3), (200, 200)) > 12);
     }
@@ -501,6 +536,7 @@ public partial class MonsterSkillsPoe2Tests
     {
         var probe = InstanceSkillsPoe2.ActionHit(attacker, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, 0,
             sequence, index);
+        if (sequence is { } named) probe = HitPlacesPoe2.Placed(probe, named, attacker, index);     // played with its projectile
         int head = probe.Length - 7;    // up to the target (compact), before u16 0, the angle and the four build-up bytes
         return m.Length == probe.Length && m.AsSpan(0, head).SequenceEqual(probe.AsSpan(0, head));
     }

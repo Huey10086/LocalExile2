@@ -60,7 +60,7 @@ public class MonsterRarityPoe2Tests : SharedState
         var blob = Object().Blob();
         Assert.Equal(new byte[] { 0x08, 0, 0, 0 }, MagicProperties(Object()));
         Assert.Equal("08000000", Convert.ToHexString(blob, 29, 4));
-        Assert.Equal(Poe2Build.Is100 ? 205 : 191, blob.Length);
+        Assert.Equal(205, blob.Length);
     }
 
     [Fact]
@@ -103,13 +103,40 @@ public class MonsterRarityPoe2Tests : SharedState
         Assert.Equal(normal[(at + 4)..], magic[(at + 10)..]);
     }
 
+    const int AboveRecorded = Poe2MonsterRarity.RecordedToLevel + 1;
+
+    // Recorded on the official server, 28 Dec, 1.0.1: 105 of 105 magic monsters had one, 25 of 26 rare ones two, whatever the area's weights.
+    [Fact]
+    public void Up_to_the_recorded_level_a_magic_monster_has_one_affix_and_a_rare_one_two()
+    {
+        var weights = Rules(0, 0, 0, 0, [0, 100], [0, 0, 0, 100]);
+        for (int seed = 0; seed < 50; seed++)
+        {
+            Assert.Single(Poe2MonsterRarity.Roll(Table(), Zombie, Poe2MonsterRarity.RecordedToLevel, MonsterRarity.Magic, new Random(seed), rules: weights).Mods);
+            Assert.Equal(2, Poe2MonsterRarity.Roll(Table(), Zombie, Poe2MonsterRarity.RecordedToLevel, MonsterRarity.Rare, new Random(seed), rules: weights).Mods.Count);
+        }
+    }
+
+    // The Red Vale and the Grim Tangle: one rare in the area's first packs, the first whose row has an additional monster, and no other by chance.
+    [Fact]
+    public void The_areas_that_make_a_rare_first_give_it_to_the_first_pack_with_an_additional_monster()
+    {
+        var rules = Rules(0, 0, 0, 0, [], []) with { FirstRare = true };
+        for (int seed = 0; seed < 20; seed++)
+        {
+            Assert.Equal([MonsterRarity.Normal, MonsterRarity.Rare, MonsterRarity.Normal],
+                Poe2MonsterRarity.PackRarities([true, true, true], rules, new Random(seed), withAdditional: [false, true, true]));
+            Assert.DoesNotContain(MonsterRarity.Rare, Poe2MonsterRarity.PackRarities([true, true, true], rules with { FirstRare = false }, new Random(seed), withAdditional: [false, true, true]));
+        }
+    }
+
     [Fact]
     public void A_magic_monster_rolls_one_or_two_affixes_one_prefix_and_one_suffix_at_most()
     {
         var table = Table();
         for (int seed = 0; seed < 200; seed++)
         {
-            var r = Poe2MonsterRarity.Roll(table, Zombie, 10, MonsterRarity.Magic, new Random(seed));
+            var r = Poe2MonsterRarity.Roll(table, Zombie, AboveRecorded, MonsterRarity.Magic, new Random(seed));
             Assert.InRange(r.Mods.Count, 1, 2);
             Assert.True(r.Mods.Count(m => m.Hash == Hardy.Hash) <= 1);
             Assert.True(r.Mods.Count(m => m.Hash != Hardy.Hash) <= 1);
@@ -126,7 +153,7 @@ public class MonsterRarityPoe2Tests : SharedState
         var table = Table();
         for (int seed = 0; seed < 100; seed++)
         {
-            var r = Poe2MonsterRarity.Roll(table, Zombie, 10, MonsterRarity.Rare, new Random(seed));
+            var r = Poe2MonsterRarity.Roll(table, Zombie, AboveRecorded, MonsterRarity.Rare, new Random(seed));
             // Three affixes can roll here (Hardy, Fleeting, Inferno), so a rare gets two or three of them.
             Assert.InRange(r.Mods.Count, 2, 3);
             Assert.Equal(r.Mods.Count, r.Mods.Select(m => m.Hash).Distinct().Count());
@@ -234,6 +261,22 @@ public class MonsterRarityPoe2Tests : SharedState
                 Assert.Equal([(ushort)24422, .. suffixes], m.Object.Mods.Select(x => x.Hash));
             }
         }
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1: five of five members of the one such pack, and none of the 33 of other rare packs.
+    [Fact]
+    public void The_others_of_a_pack_whose_rare_takes_their_damage_give_half_as_much_experience_again()
+    {
+        var takes = Hardy with { Id = Poe2MonsterRarity.TakesPackDamage };
+        var variety = new Poe2Monsters.Variety(Zombie, 1, Components);
+        var monsters = Enumerable.Range(0, 4).Select(i => new Poe2Monster(Zombie, 1, 10, Object(100) with { GridX = i }, variety)).ToList();
+        foreach (var (mod, factor) in new[] { (takes, 1.5), (Hardy, 1.0) })
+        {
+            var result = Poe2MonsterRarity.Apply(Table() with { Affixes = [mod] }, monsters, _ => 0, [MonsterRarity.Rare], new Random(1), full: true);
+            Assert.Contains(mod.Id, Assert.Single(result, m => m.Object.Rarity == MonsterRarity.Rare).Rolled!.ModIds);
+            Assert.All(result, m => Assert.Equal(m.Object.Rarity == MonsterRarity.Rare ? 1 : factor, m.PackExperience));
+        }
+        Assert.Equal(325u, Progression.CutExperience(217, 1.5));
     }
 
     [Fact]
@@ -373,7 +416,7 @@ public class MonsterRarityPoe2Tests : SharedState
         // The test table's only prefix is Hardy; two suffixes (Fleeting, Inferno) can roll on a zombie at level 10.
         var twoMagic = Rules(0, 0, 0, 0, [0, 100], []);
         for (int seed = 0; seed < 50; seed++)
-            Assert.Equal(2, Poe2MonsterRarity.Roll(Table(), Zombie, 10, MonsterRarity.Magic, new Random(seed), rules: twoMagic).Mods.Count);
+            Assert.Equal(2, Poe2MonsterRarity.Roll(Table(), Zombie, AboveRecorded, MonsterRarity.Magic, new Random(seed), rules: twoMagic).Mods.Count);
     }
 
     [Fact]

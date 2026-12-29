@@ -70,6 +70,25 @@ public class ReadyStancePoe2Tests
         Assert.Equal(1, s.Charges(ChargeTypePoe2.Frenzy, 4));
     }
 
+    // "Blood Stance if it Consumed Parried", "Sand Stance instead if an enemy was Heavy Stunned": by its own hit, with no charge spent.
+    [Theory]
+    [InlineData("ChannelledBloodiedBladePlayer", true, false, "blood_stance")]
+    [InlineData("ChannelledBloodiedBladePlayer", false, false, "readied_stance")]
+    [InlineData("ChannelledBloodiedBladePlayer", false, true, "readied_stance")]
+    [InlineData("ChannelledSandScourPlayer", false, true, "sand_stance")]
+    [InlineData("ChannelledSandScourPlayer", true, false, "readied_stance")]
+    public void A_consumed_parry_or_a_heavy_stun_makes_it_the_blood_or_sand_stance(string effect, bool parried, bool primed, string buff)
+    {
+        if (!Ready) return;
+        var s = Duelist(effect, 1, Still(207, 200, 1_000_000_000));
+        if (parried) _ = s.ParryMonster(0, 0.9).Count();
+        if (primed) SkillsMonkWorldPoe2.Prime(s, 0, 0.9);
+        Use(s, 1, 4, 7, hold: 9, target: 0);
+        Assert.True(s.MonsterLife(0) < 1_000_000_000);
+        Assert.Equal(buff, s.StanceBuff(4));
+        Assert.Equal(0, s.Charges(ChargeTypePoe2.Frenzy, 4));
+    }
+
     // "A series of blades along the length of the fissure": 60 cells, from 50 world units on every 115.
     [Theory]
     [InlineData(1)]

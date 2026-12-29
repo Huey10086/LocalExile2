@@ -110,13 +110,14 @@ public class MonsterEmergePoe2Tests : SharedState
     public void It_fights_only_once_its_clip_has_played()
     {
         var session = InWorld(Monster(Larva, 203, WithTransitionable, LarvaEntry));
+        session.ChaseByOrder = true;
         session.Tick(0);                                       // rises: busy for max(1 s, 0.567 + 0.3 s)
 
         Assert.Empty(session.Tick(0.5));
         Assert.Empty(session.Tick(0.99));
         var swing = session.Tick(1.0);
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(First, 203, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+        Assert.Equal(InstanceSessionPoe2.Decided(First, InstanceSkillsPoe2.ActionStarted(First, 203, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
+            InstanceSessionPoe2.AttackOrderFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1), InstanceSessionPoe2.OrderLast)),
             MonsterAiPoe2Tests.SwingAtPlayer(swing));
     }
 
@@ -154,11 +155,12 @@ public class MonsterEmergePoe2Tests : SharedState
     public void An_aggro_variety_steps_its_transitionable_when_it_aggroes()
     {
         var session = InWorld(Monster(Drowned, 230, WithTransitionable, AggroEntry));
+        session.ChaseByOrder = true;
 
         var first = session.Tick(0);
 
         Assert.Contains(InstanceProgressionPoe2.ComponentUpdate(First, 12, [2]), first);
-        Assert.Contains(first, m => m[0] == 0x00 && m[1] == 0x64);   // and chases
+        Assert.Contains(first, m => m[0] == 0x01 && m[1] == 0xc8);   // and chases
         Assert.False(session.IsWaitingToEmerge(0));
         Assert.DoesNotContain(session.Tick(1), m => m[0] == 0x02 && m[1] == 0xf9);   // once
     }

@@ -212,7 +212,7 @@ public sealed partial class TameBeastPoe2Tests : IDisposable
             var (s, m) = Reloaded(mods);
             int before = s.MonsterLife(0);
             var multiplier = (double)WornStats.Call(s, "MinionDamageMoreOn", m, 0, 2.1)!;
-            WornStats.Call(s, "MinionHitDamage", m, 0, 1000, 2.1);
+            WornStats.Call(s, "MinionDamagesMonster", m, 0, 1000, 2.1);
             return (before - s.MonsterLife(0), multiplier);
         }
         var plain = Dealt();

@@ -178,7 +178,8 @@ public class MonsterClientPathPoe2Tests
             played.Walk.Cell(k * 0.05);
             return played.MonsterCell(0, k * 0.05);
         }), ahead);
-        Assert.Equal((25, 5 + (int)(0.1 * session.Walk.Speed + 0.5)), session.Walk.Cell(0.1));
+        // From the middle of cell 5; a cell is hers once its middle is reached (DirectionWalk.CellAtMiddle).
+        Assert.Equal((25, 5 + (int)(0.1 * session.Walk.Speed)), session.Walk.Cell(0.1));
     }
 
     [Fact]

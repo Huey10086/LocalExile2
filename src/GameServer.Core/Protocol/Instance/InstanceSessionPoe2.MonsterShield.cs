@@ -117,6 +117,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (i, s) in _shieldLost.ToList())
         {
             if (_monsterLife[i] <= 0) { _shieldLost.Remove(i); continue; }
+            if (IsAway(i)) { s.Counted = Math.Max(s.Counted, now); continue; }     // out of sight its time stands still
             if (now > s.Counted && _debuffs.ContainsKey(i) && MonsterCursed(i, now)) PauseCursedRecharge(i, now);
             if (now <= s.Counted) continue;
             int had = ShieldOf(i);

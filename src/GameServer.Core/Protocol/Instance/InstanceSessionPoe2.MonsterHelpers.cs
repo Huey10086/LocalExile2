@@ -60,6 +60,7 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceProtocolPoe2.CreateObject(h.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
             sent.Add(InstanceSkillsPoe2.WeaponRecords(h.Id, obj.MainHandType, obj.OffHandType));
             if (kind.Clones is null) Schedule(now + kind.CooldownSeconds, t => HelperFires(h, t));
+            if (kind.Orbs is not null) Schedule(now + HelperStep, t => HelperKeepsUp(h, t));
         }
         _modHelpers[i] = [.. helpers];
         foreach (var h in helpers) if (h.Kind.Ring is not null) sent.AddRange(RingHolds(now));
@@ -89,6 +90,7 @@ public sealed partial class InstanceSessionPoe2
         Schedule(now + h.Kind.CooldownSeconds, t => HelperFires(h, t));
         if (h.Kind.Ring is not null) return RingFollows(h, now);
         if (h.Kind.Pulses is { } pulse) return HelperPulses(h, pulse, now);
+        if (h.Kind.Orbs is { } orbs) return HelperOrbs(h, orbs, now);
         if (h.Kind.Fires is not { } b) return HelperBursts(h, h.Kind.Bursts!, now);
         var at = MonsterCell(h.Rare, now);
         var player = Walk.Cell(now);
@@ -160,7 +162,7 @@ public sealed partial class InstanceSessionPoe2
             var team = _monsters[h.Rare].Object.Team;
             for (int j = 0; j < _monsters.Count; j++)
             {
-                if (!MonsterAlive(j) || _monsters[j].Object.Team != team || _daemons.Contains(j) || MonsterModStat(j, Poe2ModHelper.PulseOwnerStat) != 0
+                if (!MonsterAlive(j) || IsAway(j) || _monsters[j].Object.Team != team || _daemons.Contains(j) || MonsterModStat(j, Poe2ModHelper.PulseOwnerStat) != 0
                     || Distance(MonsterCell(j, t), at) > pulse.RadiusCells) continue;
                 _immuneFrom[j] = h.Rare;
                 given.AddRange(ApplyBuff(MonsterId(j), Poe2ModHelper.ImmuneBuff, pulse.ImmuneSeconds, t, sourceId: owner));
@@ -190,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
                 var team = _monsters[h.Rare].Object.Team;
                 for (int j = 0; j < _monsters.Count; j++)
                 {
-                    if (j == h.Rare || taken.Contains(j) || !MonsterAlive(j) || _monsters[j].Object.Team != team || _daemons.Contains(j)
+                    if (j == h.Rare || taken.Contains(j) || !MonsterAlive(j) || IsAway(j) || _monsters[j].Object.Team != team || _daemons.Contains(j)
                         || Distance(MonsterCell(j, t), at) > reach) continue;
                     taken.Add(j);
                     var (percent, seconds) = pulse.UniqueRegen is { } unique && _monsters[j].Object.Rarity == MonsterRarity.Unique ? unique
@@ -231,8 +233,8 @@ public sealed partial class InstanceSessionPoe2
             Schedule(t + RegainStep, Step);
             // The same restrictions as MonsterRegenTick, including debuffs applied after the pulse.
             int most = SpellMaximumLife(i), was = _monsterLife[i];
-            double gained = most * (double)_regains[i] / 100 / 60 * RegainStep * RegenerationFactor(i, t);
-            _monsterLife[i] = (int)Math.Min(most, was + Math.Round(gained));
+            double gained = most * (double)_regains[i] / 100 / 60 * RegainStep * RegenerationFactor(i, t) * StolenRecoveryRate(i, t);
+            _monsterLife[i] = Math.Max(was, Math.Min(StolenRecoveryLimit(i, most, t), was + (int)Math.Round(gained)));
             return _monsterLife[i] == was ? [] : [InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i])];
         }
         if (!running) Schedule(now + RegainStep / 2, Step);

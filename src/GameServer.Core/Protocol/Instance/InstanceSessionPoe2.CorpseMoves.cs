@@ -10,8 +10,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// the side of the blow or by the pose of a heavy stun when a hit's angle (Actor +0x468, for one frame) is set, else Death; Death too for a row the type has
 /// no clip of. On the official server (2026-12-27, 1.0.1) it always was: every werewolf and urchin fell by the side or running; the "Death" ones are kinds without a
 /// DeathWhileMoving. With ours it never was (over 1000 bodies): the client played the hit (0x1cd) about 0.1 ms after the death though it came first on
-/// the wire; watched in memory, 0 of 11 fell by the side with the hit first, 12 of 12 with the life at 0 (0x1cf) first (<see cref="DeathsBySide"/>). Why it takes them in
-/// that order is not read.</para>
+/// the wire; watched in memory, 0 of 11 fell by the side with the hit first, 12 of 12 with the life at 0 (0x1cf) first (<see cref="DeathsBySide"/>).
+/// The official server sends the hit first always; its hits have a place in the client's frame, and one of a projectile has it here too and stays in front, its death at a later step
+/// (<see cref="HitPlacesPoe2"/>).</para>
 /// <para>A boss dies by the same rule, but its corpse is not followed: no skill of the player's can use a unique's.</para>
 /// <para>A pool of several clips is not followed: the death's request carries no seed (0x142222d30), so the client draws by itself.</para>
 /// </summary>
@@ -24,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
     /// on unless "0").</summary>
     public static bool DeathsBySide { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_DEATHS_BY_SIDE") != "0";
 
-    // The last blow played now on a monster goes behind the life at 0 that follows it in the same batch. Not on the player: only monsters were watched.
+    // The last blow played now on a monster, without a place in the frame, goes behind the life at 0 that follows it in the same batch. Not on the player: only monsters were watched.
     internal static IReadOnlyList<byte[]> BlowsAfterDeaths(IReadOnlyList<byte[]> batch, uint player = 0)
     {
         if (!DeathsBySide) return batch;
@@ -34,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
             if (!InstanceCombatPoe2.IsDeath(batch[i], out uint dead) || dead == player) continue;
             var list = moved ?? [.. batch];
             int at = -1;
-            for (int j = 0; j < i; j++) if (InstanceSkillsPoe2.PlayedNowOn(list[j]) == dead) at = j;
+            for (int j = 0; j < i; j++) if (InstanceSkillsPoe2.PlayedNowOn(list[j]) == dead) at = HitPlacesPoe2.IsPlaced(list[j]) ? -1 : j;
             if (at < 0) continue;
             var blow = list[at];
             list.RemoveAt(at);

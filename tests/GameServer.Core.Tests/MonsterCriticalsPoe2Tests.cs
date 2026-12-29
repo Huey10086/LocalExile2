@@ -130,7 +130,7 @@ public class MonsterCriticalsPoe2Tests
     [Fact]
     public void The_data_has_the_chances()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var hits = Poe2HitTypes.Load(PresetWorldPoe2.Table("monster-hit-types.json"));
         Assert.Equal(500, hits.CriticalChance("Metadata/Monsters/Act2/ForsakenSon", ranged: false));
         Assert.Equal(1000, hits.CriticalChance("Metadata/Monsters/Conquerors/Bosses/ShakariConquerorsBoss", ranged: false));

@@ -65,7 +65,7 @@ public sealed class MonsterClipMovesPoe2Tests : IDisposable
         object state = typeof(InstanceSessionPoe2).GetMethods(Any).First(m => m.Name == "KitStateOf").Invoke(s, [0])!;
         var move = ((MonsterKit)kit).Moves.First(x => x.Effect == effect);
         var sent = (IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethods(Any).First(m => m.Name == "KitUse")
-            .Invoke(s, [0, kit, state, move, s.MonsterCell(0, Began), aim, aim, Began])!;
+            .Invoke(s, [0, kit, state, move, s.MonsterCell(0, Began), aim, aim, Began, false])!;
         _ = sent.Count();
         double ends = (double)Of(State(s, 0), "FreeAt")!;
         Put(State(s, 0), "NextDecision", 1000.0);
@@ -166,10 +166,17 @@ public sealed class MonsterClipMovesPoe2Tests : IDisposable
         To(walled, Began, Began + 3);
         Assert.InRange(walled.MonsterCell(0, Began + 3).X, 210, 220);
 
-        var s = World((225, 200), true, null, Monster(SpearWoman, 200, 200));
-        Uses(s, Leap, (225, 200));
-        To(s, Began, Began + 3);
-        Assert.InRange(s.MonsterCell(0, Began + 3).X, 215, 221);        // the player's body is 4 cells
+        // The player's body (4 cells) stops one whose pushiness is not more than 9 above the player's 30. The Spear Woman's is 40: this leap stays on the ground (its clip has no
+        // leave_ground), so she shoves the player aside and goes her whole way, by the client's rule; seen on the official server (28 Dec 2026) of a Rhoa's charge, with 40 too.
+        var spear = Monster(SpearWoman, 200, 200);
+        Assert.Equal(40, spear.Variety!.Pushiness);
+        foreach (var (pushiness, least, most) in new[] { (39, 215, 221), (40, 236, 246) })
+        {
+            var s = World((225, 200), true, null, spear with { Variety = spear.Variety with { Pushiness = pushiness } });
+            Uses(s, Leap, (225, 200));
+            To(s, Began, Began + 3);
+            Assert.InRange(s.MonsterCell(0, Began + 3).X, least, most);
+        }
 
         var crowd = World((200, 400), true, null, Monster(SpearWoman, 200, 200), Monster(Priest, 215, 200));
         Uses(crowd, Leap, (240, 200));

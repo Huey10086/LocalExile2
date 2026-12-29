@@ -3,10 +3,10 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// The skills that lay hazards of their own (1.0, client build 27491293): Spearfield and Bonespear Field (spears burst out of the ground
+/// The skills that lay hazards of their own (1.0): Spearfield and Bonespear Field (spears burst out of the ground
 /// before the player and "explode when enemies touch them"), Fungal Terrain (mushrooms that also leave a cloud of spores) and Chayula's
 /// Grasp (breach hands). Each hazard is a clone of the skill's action, which the client makes and draws itself; the server keeps the same
-/// places and times by the same rolls. A hazard is armed a moment after it is there, and its duration runs from then on, anew after each time
+/// places and times by the same rolls. How many the client lays it takes from finals of the record (Poe2ActionFinals101). A hazard is armed a moment after it is there, and its duration runs from then on, anew after each time
 /// it rearms. None of the four has a fuse.
 /// Seen in a real client (1.0.1, 2026-12-29): the spears, 18 of 18 on these cells in the open for both skills, once the record counts them
 /// (Poe2SkillRecordStats.SpearStats); its rings come up later than here. The other two are not seen. Inferred: a spore cloud over another one of the same skill deals its damage once; "increased Hazard Duration" lengthens all four.
@@ -138,7 +138,7 @@ public sealed partial class InstanceSessionPoe2
         bool Open((int X, int Y) cell) => _walkable?.Invoke(cell.X, cell.Y) != false;
         if (c.Def.EffectId == FungalEffect && PartOf(c, MushroomPart) is { } mushroom)
         {
-            int count = first.Stat("fungal_terrain_number_of_mushrooms_per_use"), k = 0;
+            int count = HazardsMost(first.Stat("fungal_terrain_number_of_mushrooms_per_use"), m), k = 0;   // a limit too (0x142810310)
             double burst = SpellRadius(mushroom.SecondaryRadius, c), seconds = SpellHazardSeconds(first.DurationMs, c);
             foreach (var at in MushroomPlaces(TriggeredRoll(c.Cast.Sequence, PlayerId), c.Cast.Sequence, aim, count, Open, cell => LineBlockedAt(from, cell) is null))
             {
@@ -165,13 +165,14 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
-    private double SpellHazardSeconds(int ms, SpellCast c) => ms / 1000.0 * ModifiersOf(c.Cast).DurationMultiplier * c.Cast.DurationMore * HazardLonger();
+    // The supports' duration is in the spell's data already (SpellSeconds).
+    private double SpellHazardSeconds(int ms, SpellCast c) => SpellSeconds(c, ms) * HazardLonger();
 
     // "leaves a spore cloud that deals Physical damage over time to enemies that enter the space".
     private IEnumerable<byte[]> BurstMushroom(SpellCast c, SpellPayload part, Hazard h, double now)
     {
         var sent = SpellHitArea(c, part, h.At, h.Radius, now).ToList();
-        double seconds = part.Stat("base_secondary_skill_effect_duration") / 1000.0 * ModifiersOf(c.Cast).DurationMultiplier,
+        double seconds = SpellSeconds(c, part.Stat("base_secondary_skill_effect_duration")),
             perSecond = part.Stat("fungal_terrain_spore_cloud_physical_damage_per_minute") / 60.0;
         sent.AddRange(SpellAddGround(new(h.At, h.At, SpellRadius(part.Stat("active_skill_base_tertiary_area_of_effect_radius"), c),
             [(Poe2DamageType.Physical, perSecond * SpellDotMore(c, Poe2DamageType.Physical, (int)(seconds * 1000)))], now + seconds, $"spores:{c.SkillId}"),

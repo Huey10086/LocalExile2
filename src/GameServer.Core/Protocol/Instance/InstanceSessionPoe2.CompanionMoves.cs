@@ -4,7 +4,7 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// The companions' own skills (<see cref="Poe2CompanionMoves"/>): the Azmerian Wolf's lunge, dash and howl, the wolves' and the bear's leap,
-/// the bear's slam and roar, the hyenas' whoop, the werewolves' explosion on death; and the two Commands, Eternal Hunt and Mirror Breaker.
+/// the bear's slam and roar, the hyenas' whoop, the werewolves' explosion on death, a manifested weapon's additional attack by its type; and the two Commands, Eternal Hunt and Mirror Breaker.
 /// <para>Ours, as the monsters' AI files are not in the client: when each is used. One that is ready and has its target in reach goes before
 /// the everyday attack; of two everyday attacks either one, evenly; a leap goes 10 to 40 cells, as the monsters', to the enemy's own cell.</para>
 /// </summary>
@@ -22,11 +22,16 @@ public sealed partial class InstanceSessionPoe2
         double d = Distance(at, c), reach = SwingReach(m, attack);
         bool Usable(CompanionMove o) => !o.OnAppearing && now >= m.MovesReady.GetValueOrDefault(o.SkillId, double.NegativeInfinity) && o.Kind switch
         {
+            CompanionMoveKind.Clones => d <= reach,
             CompanionMoveKind.Strike or CompanionMoveKind.Slam => d <= reach + o.ReachCells && ShotLineClear(at, c),
+            CompanionMoveKind.Shape => ShotLineClear(at, c) && o.Parts.Any(p => ShapeCast(m, p.Shape, at, c, o.Clip?.At) is { } cast && Poe2GeometryAttack.Contains(cast, c, MonsterBody(best).TargetingSize)),
+            CompanionMoveKind.Sweep => d <= o.RadiusCells + MonsterBody(best).TargetingSize && ShotLineClear(at, c),
             CompanionMoveKind.Leap => d >= Poe2MonsterSkills.DashMinCells && d <= Poe2MonsterSkills.DashMaxCells && ShotLineClear(at, c),
             _ => d <= o.RadiusCells,
         };
-        var usable = own.Where(Usable).ToList();
+        // An instant skill takes no time from its attacks.
+        foreach (var o in own) if (o.Kind == CompanionMoveKind.Clones && Usable(o)) CompanionUses(m, o, attack, best, at, now);
+        var usable = own.Where(o => o.Kind != CompanionMoveKind.Clones && Usable(o)).ToList();
         bool clear = ShotLineClear(at, c);
         var casts = BeastCasts(m).Where(x => now >= m.MovesReady.GetValueOrDefault(x.SkillId, double.NegativeInfinity) && CastReaches(x, d, reach, clear)).ToList();
         var ready = usable.Where(o => o.CooldownSeconds > 0).ToList();
@@ -49,6 +54,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (move.CooldownSeconds > 0)
             m.MovesReady[move.SkillId] = now + move.CooldownSeconds / Math.Max(0.01, 1 + MinionStat(m, "minion_cooldown_recovery_+%") / 100.0);
+        if (move.Kind == CompanionMoveKind.Clones) { SetClones(m, move, target, at, now); return sent; }
         if (m.Walk.Stop(now) is { } stop) sent.Add(SendWalk(m.Id, m.Walk, stop, now));
         var c = target >= 0 ? MonsterCell(target, now) : at;
         ushort sequence = NextActionSequence(m.Id);
@@ -56,12 +62,21 @@ public sealed partial class InstanceSessionPoe2
         int ms = strike || move.Skill.CastMs <= 0 ? attack.AttackMs : move.Skill.CastMs;
         double seconds = ms / 1000.0, contact = seconds * ContactPoint, more = MinionSpeedMore(m, now);
         // A strike whose clip carries it to its enemy is timed from there when it reaches nothing from here.
-        string? key = move.Skill.Animation ?? (strike ? DefaultMeleeKey : null);
-        var clocked = ClockedSwing(m.Monster, key, at, c, ms, melee: strike, sequence)
+        var clip = move.Clip;
+        string? key = clip is not null ? null : move.Skill.Animation ?? (strike ? DefaultMeleeKey : null);
+        var clocked = clip is not null ? null : ClockedSwing(m.Monster, key, at, c, ms, melee: strike, sequence)
             ?? (strike ? ClockedSwing(m.Monster, key, BossToward(c, at, 1), c, ms, melee: true, sequence) : null);
         if (clocked is not null) (contact, seconds) = (clocked.ContactSeconds, clocked.DurationSeconds);
-        (contact, seconds) = (contact / more, seconds / more);
-        if (move.Kind == CompanionMoveKind.Leap) contact = CompanionLeaps(m, move, clocked, target, c, contact, more, sequence, now);
+        double rate = 1;        // seconds of the action per ms of its clip
+        if (clip is not null)
+        {
+            if (move.Skill.Flags?.Contains("action_attack_or_cast_time_uses_animation_length", StringComparer.Ordinal) == true) seconds = clip.LengthMs / 1000.0;
+            rate = seconds / clip.LengthMs;
+            contact = clip.ContactMs * rate;
+        }
+        (contact, seconds, rate) = (contact / more, seconds / more, rate / more);
+        if (clip is not null) { if (clip.MovesToMs > 0) ClipCarries(m, move, clip, target, c, rate, sequence, now); }
+        else if (move.Kind == CompanionMoveKind.Leap) contact = CompanionLeaps(m, move, clocked, target, c, contact, more, sequence, now);
         else if (clocked is not null) MinionClipMoves(m, clocked, at, c, more, sequence, now);
         (m.Hit, m.HitTarget, m.FreeAt) = (null, target, now + Math.Max(seconds, contact));
         m.ActionEnds = m.FreeAt;
@@ -69,6 +84,25 @@ public sealed partial class InstanceSessionPoe2
         sent.Add(InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, move.SkillId, MonsterActionFlags, target >= 0 ? MonsterId(target) : null, sequence));
         Schedule(now + contact, t => m.Life > 0 && !m.Held && _minions.Contains(m) ? CompanionMoveLands(m, move, attack, target, c, at, t) : []);
         return sent;
+    }
+
+    // A manifested sword's Echo Swipe: its trigger's points on a ring round the target, a second later a clone at each, which swings at the target
+    // 1.3 s after that. Each clone is an action of its own, so each hits. The weapon goes on with its attack (base_skill_is_instant). Inferred:
+    // used as soon as it is ready and the target is in the sword's reach (its AI file is not in the client), and the clones turn to where the target is then.
+    private void SetClones(Minion m, CompanionMove move, int target, (int X, int Y) at, double now)
+    {
+        if (move.Skill.Trigger is not { } trigger || target < 0) return;
+        var aim = MonsterCell(target, now);
+        var run = new GeometryTriggerRun(trigger, at, aim, (aim.X - at.X, aim.Y - at.Y), _random);
+        for (int w = 0; w < trigger.Waves; w++)
+            foreach (var p in run.Wave(w, q => (_walkable?.Invoke(q.X, q.Y) ?? true) && ShotLineClear(run.Origin, q)))
+                Schedule(now + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0, t =>
+                {
+                    if (m.Life <= 0 || m.Held || !_minions.Contains(m)) return [];
+                    var to = MonsterAlive(target) ? MonsterCell(target, t) : aim;
+                    foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, p, to, part.Damage, t + Poe2CompanionMoves.CloneSwingSeconds);
+                    return [InstanceSkillsPoe2.TriggeredAction(m.Id, move.PartSkillId, NextActionSequence(m.Id), p.X, p.Y, TriggeredPartFlags)];
+                });
     }
 
     private List<byte[]> CompanionMoveLands(Minion m, CompanionMove move, Poe2Monsters.Attack attack, int target, (int X, int Y) aim, (int X, int Y) began, double now)
@@ -96,10 +130,17 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case CompanionMoveKind.Leap:
                 if (move.Parts.Count == 0) sent.AddRange(MoveHits(m, move.Skill.Id, Within(at, move.RadiusCells * MinionReach(m)), move.Damage, now));
-                // Facing follows the leap, but point 4 is the aimed cell. Using the facing as
-                // a new target puts a Mantis Rat's impact another full leap beyond its victim.
-                var facing = at == began ? (aim.X - at.X, aim.Y - at.Y) : (at.X - began.X, at.Y - began.Y);
-                foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, at, aim, part.Damage, now, facing: facing);
+                // It faces the way it came; the aimed cell stays where it was aimed: taken along the leap it lies another leap beyond the victim.
+                (double X, double Y) facing = at == began ? (aim.X - at.X, aim.Y - at.Y) : (at.X - began.X, at.Y - began.Y);
+                // A dash attack strikes as it leaves the ground, towards its target.
+                bool leaves = move.Clip is not null;
+                foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, at, aim, part.Damage, now, contact: move.Clip?.At, began: leaves ? began : null, facing: leaves ? null : facing);
+                break;
+            case CompanionMoveKind.Shape:
+                foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, at, aim, part.Damage, now, contact: move.Clip?.At, began: began);
+                break;
+            case CompanionMoveKind.Sweep:
+                sent.AddRange(MoveHits(m, move.Skill.Id, Within(at, move.RadiusCells), move.Damage, now));
                 break;
             case CompanionMoveKind.Roar:
                 foreach (int i in Within(at, move.RadiusCells * MinionReach(m)))
@@ -160,8 +201,9 @@ public sealed partial class InstanceSessionPoe2
                     sent.Add(TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, knockback: push), i, now));
                     if (push is short percent) PushMonster(i, angle, percent, now);
                 }
-                sent.AddRange(MinionDamagesMonster(m, i, _random.Next(damage.Min, damage.Max + 1), now));
-                most = Math.Max(most, Poe2CombatRules.LeechDamage(before - Math.Max(0, _monsterLife[i])) * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)));
+                sent.AddRange(MinionDamagesMonster(m, i, MinionRoll(damage.Min, damage.Max), now));
+                if (KitStat(m, "inflict_%_of_damage_as_corrupted_blood_on_hit") is > 0 and var corrupts) InflictCorruptedBlood(i, (before - Math.Max(0, _monsterLife[i])) * (double)corrupts / 100);
+                most = Math.Max(most, Poe2CombatRules.LeechDamage(before - Math.Max(0, _monsterLife[i])) * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * RavenousLeech(i, now));
             }
             if (most > 0 && KitStat(m, "base_life_leech_from_any_attack_damage_permyriad") is > 0 and var leech)
                 _companionRecoveries.Add(new() { For = m.Id, PerSecond = most * leech / 10_000.0 / Poe2CombatRules.LeechSeconds, SecondsLeft = Poe2CombatRules.LeechSeconds });
@@ -170,11 +212,14 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
+    private static Poe2GeometryAttack.Cast? ShapeCast(Minion m, GeometrySkill shape, (int X, int Y) from, (int X, int Y) to, StrikePlace? contact = null, (int X, int Y)? began = null, (double X, double Y)? facing = null) =>
+        shape.Place(from, to, m.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1, contact, began, facing);
+
     // A part's hit in the client's shape: each monster once, at the first step that reaches it.
-    private void ShapeHits(Minion m, string effect, GeometrySkill shape, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double start, bool command = false, (double X, double Y)? facing = null)
+    private void ShapeHits(Minion m, string effect, GeometrySkill shape, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double start, bool command = false,
+        StrikePlace? contact = null, (int X, int Y)? began = null, (double X, double Y)? facing = null)
     {
-        double scale = m.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
-        if (shape.WithMoreArea(AllyAreaModifier(m, start)).Place(from, to, scale, facing: facing) is not { } cast) return;
+        if (ShapeCast(m, shape.WithMoreArea(AllyAreaModifier(m, start)), from, to, contact, began, facing) is not { } cast) return;
         var hit = new HashSet<int>();
         foreach (var (seconds, band) in Poe2GeometryAttack.Steps(cast))
             Schedule(start + seconds, t => m.Held ? [] : MoveHits(m, effect, [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i)

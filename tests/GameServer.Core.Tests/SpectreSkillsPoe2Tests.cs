@@ -262,7 +262,7 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
     [Fact]
     public void Root_cascade_translates_the_wave_origin_by_the_ACT_contact_once()
     {
-        if (!HasSpectres || !GameServer.Core.Protocol.Poe2Build.Is101) return;
+        if (!HasSpectres) return;
         const string id = "Metadata/Monsters/RootedGuys/RootedGuy02/RootedGuy2_";
         var monster = Minion(id, 60)!;
         var trigger = Assert.Single(monster.Kit!.Rows!, a => a.Id == "GTRootedRootCascade").Trigger!;
@@ -290,7 +290,7 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
     [InlineData("RootedGuys/RootedGuy02/RootedGuy2_", "GTRootedRootCascade", 5, 0, true)]
     public void A_trigger_places_only_its_child_waves_with_separate_delays(string variety, string effect, int waves, int waitMs, bool spell)
     {
-        if (!HasSpectres || !GameServer.Core.Protocol.Poe2Build.Is101 || !Poe2GeometryAttack.HitsEnabled) return;
+        if (!HasSpectres || !Poe2GeometryAttack.HitsEnabled) return;
         var (s, m) = Enter(variety, targetX: 205, waveTargets: true);
         var kit = m.Monster.Kit!;
         var move = Assert.Single(kit.Moves, a => a.Effect == effect);

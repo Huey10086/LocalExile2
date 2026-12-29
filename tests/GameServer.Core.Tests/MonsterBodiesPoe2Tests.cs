@@ -241,7 +241,8 @@ public class MonsterBodiesPoe2Tests
     // along `route` at 45 cells a second from `leaves` on. How near two bodies came (cells beyond touching), once each was out of the others, and the
     // walking orders sent about the monsters.
     static (double Closest, int Orders, InstanceSessionPoe2 Session) Watch((int X, int Y, int Size)[] pack, (int X, int Y)[] route,
-        double seconds, Func<int, int, bool>? open = null, double from = 0, double leaves = 0, int reach = 9, bool line = false, List<(int Monster, (int X, int Y) At)>? starts = null)
+        double seconds, Func<int, int, bool>? open = null, double from = 0, double leaves = 0, int reach = 9, bool line = false, List<(int Monster, (int X, int Y) At)>? starts = null,
+        bool? byOrder = null, List<double>? blows = null)
     {
         const int W = 8 * 23;
         bool Open(int x, int y) => x is >= 0 and < W && y is >= 0 and < W && (open?.Invoke(x, y) ?? true);
@@ -258,8 +259,11 @@ public class MonsterBodiesPoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: route[0].X, GridY: route[0].Y, Life: 580000,
             Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch))), walkable: Open, monsters: [.. pack.Select(Of)])
         { MonsterBodiesEnabled = true, MonsterWayOut = true, WalkArea = Poe2Pathfinder.Area.FromGrid(cells, W, W), ShotGrid = (cells, W, W), MonsterStartLine = line };
-        Assert.False(new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 80, GridY: 46, Life: 5800)).MonsterWayOut);     // off until the lab has shown it is no worse
+        if (byOrder is { } chosen) session.ChaseByOrder = chosen;
+        // An order she is chased with begins later (0x1ca); after direction moves the order (0x1c8) is the attack itself.
+        byte begins = (byte)(session.ChaseByOrder ? 0xca : 0xc8);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        double life = session.PlayerLife;
         double closest = double.MaxValue;
         int orders = 0;
         var (x, y, leg) = ((double)route[0].X, (double)route[0].Y, 1);
@@ -274,9 +278,11 @@ public class MonsterBodiesPoe2Tests
             }
             session.Walk.Place((int)Math.Round(x), (int)Math.Round(y), t);
             var sent = session.Tick(t);
-            orders += sent.Count(m => m[0] == 0 && m[1] == InstanceMovementPoe2.DirectionMoveEchoId);
+            orders += sent.Count(m => m[0] == 1 && m[1] == 0xc8);
+            if (session.PlayerLife < life) blows?.Add(t);
+            life = session.PlayerLife;
             for (int i = 0; i < pack.Length; i++)
-                if (sent.Any(m => m.Length > 6 && m[0] == 1 && m[1] == 0xc8 && (uint)(m[2] << 24 | m[3] << 16 | m[4] << 8 | m[5]) == session.MonsterId(i))) starts?.Add((i, session.MonsterCell(i, t)));
+                if (sent.Any(m => m.Length > 6 && m[0] == 1 && m[1] == begins && (uint)(m[2] << 24 | m[3] << 16 | m[4] << 8 | m[5]) == session.MonsterId(i))) starts?.Add((i, session.MonsterCell(i, t)));
             for (int i = 0; t >= from && i < pack.Length; i++)
                 for (int j = 0; j < i; j++)
                     closest = Math.Min(closest, Apart(session.MonsterCell(i, t), session.MonsterCell(j, t)) - pack[i].Size - pack[j].Size);
@@ -309,16 +315,19 @@ public class MonsterBodiesPoe2Tests
     // The client starts an attack on a clear line only and walks the monster first (0x141c1d3a0). A long reach over a wall: without the line test
     // they strike through it from where they come to; with it they all go round to the door. The first strike from in it, the others wait behind them.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_pack_strikes_on_a_clear_line_only_and_comes_round_the_wall(bool line)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void A_pack_strikes_on_a_clear_line_only_and_comes_round_the_wall(bool line, bool byOrder)
     {
         bool Open(int x, int y) => x is < 80 or > 84 || y is >= 100 and <= 120;
         var starts = new List<(int Monster, (int X, int Y) At)>();
-        var (_, _, session) = Watch(Pack(6, 3), [(94, 50)], 14, Open, reach: 60, line: line, starts: starts);
+        List<double> blows = [];
+        var (_, _, session) = Watch(Pack(6, 3), [(94, 50)], 14, Open, reach: 60, line: line, starts: starts, byOrder: byOrder, blows: blows);
         // (A closed cell within the target's own size, 4, is none.)
         var barred = starts.Where(s => Poe2Projectiles.LineCells(s.At, (94, 50)).Any(c => !Open(c.X, c.Y) && Apart(c, (94, 50)) > 4)).ToList();
-        string text = $"{starts.Count} starts, {barred.Count} barred, at {string.Join(" ", Enumerable.Range(0, 6).Select(i => session.MonsterCell(i, 13.98)))}";
+        string text = $"{starts.Count} starts of {starts.Select(s => s.Monster).Distinct().Count()}, {barred.Count} barred, {blows.Count} blows landed, at {string.Join(" ", Enumerable.Range(0, 6).Select(i => session.MonsterCell(i, 13.98)))}";
         if (!line)
         {
             Assert.True(barred.Count > 0, text);
@@ -326,7 +335,7 @@ public class MonsterBodiesPoe2Tests
         }
         Assert.True(barred.Count == 0, text);
         Assert.True(Enumerable.Range(0, 6).All(i => session.MonsterCell(i, 13.98) is var c && (c.X > 84 || Apart(c, (82, 110)) < 25)), text);
-        Assert.True(starts.Count > 0, text);
+        Assert.True(starts.Count > 0 && blows.Count > 0, text);
     }
 
     [Theory]
@@ -356,12 +365,14 @@ public class MonsterBodiesPoe2Tests
         Assert.True(closest > -1, $"{closest}");
     }
 
+    // Recorded on the official server, 28 Dec, 1.0.1: a chasing monster gets 5.0 orders a second with up to 3 together, 6.0 up to 8, 5.7 up to 15 and 6.9 up to 25 (that one
+    // in 2 s only), and 4 to 21 % of them in the very next frame. Ours are blocked more often and get 8.6 here, 11.0 in the lab: red until that is repaired.
     [Fact]
     public void A_pack_of_thirty_sends_no_more_orders_each_than_one_of_six()
     {
         (int, int)[] walk = [(90, 80), (150, 80), (150, 130), (60, 130), (60, 60), (150, 60), (100, 100)];
-        double six = Watch(Pack(6, 3), walk, 14).Orders / 14.0 / 6, thirty = Watch(Pack(30, 3), walk, 14).Orders / 14.0 / 30;
-        Assert.True(six > 0.5 && thirty <= 1 / MonsterWalk.CorrectionSeconds + 0.5, $"{six:0.0} and {thirty:0.0} a second and monster");
+        double six = Watch(Pack(6, 3), walk, 14, byOrder: true).Orders / 14.0 / 6, thirty = Watch(Pack(30, 3), walk, 14, byOrder: true).Orders / 14.0 / 30;
+        Assert.True(six > 0.5 && thirty <= 1000.0 / (6 * InstanceSessionPoe2.FrameMs) + 2, $"{six:0.0} and {thirty:0.0} a second and monster");
     }
 
     [Fact]

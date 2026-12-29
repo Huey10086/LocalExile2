@@ -34,9 +34,13 @@ public class CompanionMovesPoe2Tests : IDisposable
     static Poe2Monster Foe(int x, int y = 200, int life = Big) => SkillsWestWorldPoe2.Still(x, y, life, level: 1);
 
     // Every companion holds still: only what a test asks for happens.
-    static InstanceSessionPoe2 World(string effect, params Poe2Monster[] monsters)
+    static InstanceSessionPoe2 World(string effect, params Poe2Monster[] monsters) => World(effect, null, monsters);
+
+    static InstanceSessionPoe2 World(string effect, int? weapon, params Poe2Monster[] monsters)
     {
         var s = Fight(effect, 20, monsters, CharacterClass.Witch, [], []);
+        s.BonusPlayerStats["global_no_attribute_requirements"] = 1;
+        if (weapon is int wieldable) Assert.True(s.Arrange("wear", 0.01, PlayerStatBenchPoe2.BaseOf(wieldable)).Result.Ok);
         (s.BonusSpirit, s.CombatRules, s.CombatRandom, s.HitTypes) = (2000, true, new ItemWorldPoe2.Always(0.9999), HitTypes.Value);
         s.AilmentRandom = new ItemWorldPoe2.Always(0.9999);     // only what is certain
         Run(s, 0.1, 0.2);
@@ -168,6 +172,85 @@ public class CompanionMovesPoe2Tests : IDisposable
                 if (seen.GetValueOrDefault(id) != at) { Assert.True(t + 0.05 >= seen.GetValueOrDefault(id)); seen[id] = at; }
         }
         Assert.Equal(skills.Order(), Kit(m).CompanionMoves.Where(o => seen.ContainsKey(o.SkillId)).Select(o => o.Skill.Id).Order());
+    }
+
+    // Manifest Weapon (the node Living Weapon): "the Manifested Weapon gains an additional Attack depending on its weapon type". Each has only
+    // its own, with GrantedEffectStatSetsPerLevel's BaseMultiplier, hits what its shape covers and uses it by itself.
+    [Theory]
+    [InlineData(10, "GAAnimateWeaponMaceSlam", null, 1.8)]
+    [InlineData(17, "DTTAnimateWeaponSpearDashStab", "DTTAnimateWeaponSpearDashStabImpact", 1.8)]
+    [InlineData(16, "GAAnimateWeaponQuarterstaffSweep", null, 0.9)]
+    [InlineData(26, "GAManifestWeaponTalismanRake", null, 1.6)]
+    [InlineData(1, "GAManifestWeaponDaggerCorruptionStab", null, 1.2)]
+    [InlineData(5, null, null, 1)]       // the client has the slam in the two-hand mace's stance only
+    [InlineData(4, null, null, 1)]       // an axe has none in the data; a sword's sets clones, below
+    public void A_manifested_weapon_has_the_attack_of_its_type(int wieldable, string? skill, string? part, double times)
+    {
+        if (!Ready) return;
+        bool dash = part is not null;
+        InstanceSessionPoe2 Fresh() => World(Poe2SkillKinds.ManifestWeapon, wieldable, Foe(dash ? 230 : 206), Foe(200, 300));
+        var s = Fresh();
+        var own = Kit(Assert.Single(Minions(s))).CompanionMoves.Select(o => o.Skill.Id).ToList();
+        Assert.Equal(skill is null ? [] : [skill], own);
+        if (skill is null) return;
+        var m = Use(s, skill);
+        var (min, max) = Plain(m);
+        times *= 1 + (int)Call(s, "PerAttribute", m, "minion_1%_damage_+%_per_X_player_strength", (Func<Poe2CharacterStats.Sheet, int>)(x => x.Strength)) / 100.0;      // "1% increased damage per Strength" of the skill
+        Assert.InRange(Lost(s, 0), (int)(min * times) - 1, (int)Math.Ceiling(max * times) + 1);
+        Assert.Equal(0, Lost(s, 1));
+        Assert.Equal(wieldable == 1 ? Lost(s, 0) * 1.5 : 0, s.MonsterCorruptedBlood(0), 1.0);
+
+        var free = Fresh();
+        var by = Minions(free)[0];
+        Put(by, "FreeAt", 0.0);
+        Put(by, "NextDecision", 0.0);
+        Run(free, 4, 14);
+        Assert.NotEmpty((Dictionary<uint, double>)Of(by, "MovesReady"));
+    }
+
+    // A manifested sword's additional attack: three clones round the target a second later, each swinging through it 1.3 s after that with
+    // 20 % more damage (EDAManifestWeaponSwordSwing1H and 2H), while the sword itself goes on with its attack.
+    [Theory]
+    [InlineData(3, "GTManifestWeaponSwordEchoSwipe1H")]
+    [InlineData(8, "GTManifestWeaponSwordEchoSwipe2H")]
+    public void A_manifested_swords_three_clones_swing_at_its_target(int wieldable, string skill)
+    {
+        if (!Ready) return;
+        InstanceSessionPoe2 Fresh() => World(Poe2SkillKinds.ManifestWeapon, wieldable, Foe(206), Foe(206, 290));
+        var s = Fresh();
+        Assert.Equal([skill], Kit(Assert.Single(Minions(s))).CompanionMoves.Select(o => o.Skill.Id));
+        var m = Use(s, skill, 4, 6.28);
+        Assert.Equal(0, Lost(s, 0));                    // 1 s until the clones, 1.3 s until they swing
+        Run(s, 6.28, 7);
+        var (min, max) = Plain(m);
+        double times = 3 * 1.2 * (1 + (int)Call(s, "PerAttribute", m, "minion_1%_damage_+%_per_X_player_strength", (Func<Poe2CharacterStats.Sheet, int>)(x => x.Strength)) / 100.0);
+        Assert.InRange(Lost(s, 0), (int)(min * times) - 3, (int)Math.Ceiling(max * times) + 3);
+        Assert.Equal(0, Lost(s, 1));                    // 90 cells away: past every rectangle of 54 from the ring
+
+        var free = Fresh();
+        var by = Minions(free)[0];
+        Put(by, "FreeAt", 0.0);
+        Put(by, "NextDecision", 0.0);
+        Run(free, 4, 5);
+        Assert.InRange(((Dictionary<uint, double>)Of(by, "MovesReady")).Values.Single(), 10, 11);      // every 6 s
+        Assert.True((double)Of(by, "FreeAt") > 4);      // and its own attack beside it
+    }
+
+    // The clones' apply_ruptured_bleeding_as_%_of_physical_damage_dealt (140): a bleeding pays that much of the hit out at once.
+    // Beside it the bleeding itself has dealt up to 100 a second for the four seconds.
+    [Fact]
+    public void A_manifested_swords_clones_rupture_a_bleeding()
+    {
+        if (!Ready) return;
+        int Of(bool bleeds)
+        {
+            var s = World(Poe2SkillKinds.ManifestWeapon, 3, Foe(206));
+            if (bleeds) Assert.NotNull(((IEnumerable<byte[]>)Call(s, "SpellAddDot", 0, "bleeding", 100.0, 1000.0, 4.0, "bleeding", null, null, false, false)).ToList());
+            Use(s, "GTManifestWeaponSwordEchoSwipe1H", 4, 8);
+            return Lost(s, 0);
+        }
+        int plain = Of(false);
+        Assert.InRange(Of(true), plain * 2.4 + 350, plain * 2.4 + 400);
     }
 
     // "Leeches Life with its slam": half the damage of the largest hit, within 25 units.

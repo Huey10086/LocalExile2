@@ -42,7 +42,7 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
 
         public void Order(int dx, int dy, int x, int y, double speed, double now)
         {
-            Speed = speed;
+            (Speed, _fixed) = (speed, false);
             Acts = false;
             Walks = (dx, dy) != (0, 0);
             if (!Walks) return;
@@ -51,6 +51,15 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
             if (_dir == (0, 0)) _dir = (Floor(dx), Floor(dy));
             Search(now);
         }
+
+        // A Move order to a cell, or the way to whom an attack order names while she is out of its range.
+        public void To((int X, int Y) aim, double speed, double now)
+        {
+            (Speed, Walks, _aim, _dir, _fixed) = (speed, aim != ((int)Math.Round(X), (int)Math.Round(Y)), aim, (0, 0), true);
+            Search(now);
+        }
+
+        bool _fixed;
 
         static int Floor(int d) => (int)MathF.Floor(d * MonsterWalk.UnitsToCells);
 
@@ -75,7 +84,7 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
             if (Walks && !_walked) Starts++;
             _walked = Walks;
             if (!Walks) return;
-            if (now - _searched >= MonsterWalk.RepathSeconds) { _aim = ((int)Math.Round(X) + _dir.X, (int)Math.Round(Y) + _dir.Y); Search(now); }
+            if (now - _searched >= MonsterWalk.RepathSeconds) { if (!_fixed) _aim = ((int)Math.Round(X) + _dir.X, (int)Math.Round(Y) + _dir.Y); Search(now); }
             for (double left = Speed * Tick; left > 1e-6;)
             {
                 if (_corner >= _path.Count)
@@ -96,9 +105,10 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
         }
     }
 
-    // Held: the longest time one of them stood out of reach of her; Behind: the mean distance to her; Hits: how often she lost life.
-    internal sealed record Told(double Stops, double Starts, double Messages, double Far, int Actions, double Nearest, double FirstAction,
-        double Held = 0, double Behind = 0, int Hits = 0);
+    // Held: the longest time one of them stood out of reach of her; Behind: the mean distance to her; Hits: how often she lost life;
+    // StoodFar: the share of the time in which one stood out of reach of her; Walked: the cells one went in a second.
+    internal sealed record Told(double Stops, double Starts, double Messages, double Far, double Actions, double Nearest, double FirstAction,
+        double Held = 0, double Behind = 0, double Hits = 0, double StoodFar = 0, double Walked = 0);
 
     // An action as it starts: whose, from which cell, at which, her cell, where the client has him, the skill.
     sealed record Strike(double Now, int I, (int X, int Y) At, (int X, int Y) Aim, (int X, int Y) Her, (double X, double Y) Shown, uint Skill);
@@ -125,7 +135,9 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
         var ids = Enumerable.Range(0, monsters).ToDictionary(i => who[i].Id, i => i);
         if (monster) s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         var stands = new ((double X, double Y) At, double Since)[monsters];
-        double held = 0, behind = 0;
+        double held = 0, behind = 0, walked = 0;
+        int stood = 0;
+        var was = new (double X, double Y)?[monsters];
         int hits = 0, life = s.PlayerLife;
         int stops = 0, sent = 0, far = 0, looks = 0, actions = 0, before = 0;
         double nearest = double.MaxValue, first = double.PositiveInfinity;
@@ -167,6 +179,10 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
                 var p = who[i].Walk.Position(now);
                 double off = Math.Sqrt(Math.Pow(p.X - at.X, 2) + Math.Pow(p.Y - at.Y, 2));
                 behind += off;
+                double step = was[i] is { } old ? Math.Sqrt(Math.Pow(p.X - old.X, 2) + Math.Pow(p.Y - old.Y, 2)) : 0;
+                walked += step;
+                if (was[i] is not null && step < 0.15 && off >= HeldCells) stood++;     // (4.5 cells a second)
+                was[i] = p;
                 if (stands[i].Since == 0 || off < HeldCells || Math.Abs(p.X - stands[i].At.X) + Math.Abs(p.Y - stands[i].At.Y) > 2) stands[i] = (p, now);
                 held = Math.Max(held, now - stands[i].Since);
                 looks++;
@@ -176,7 +192,7 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
             }
         }
         double span = (begin + seconds - from) * monsters;
-        return new(stops / span, (shown.Sum(c => c.Starts) - before) / span, sent / span, looks == 0 ? 0 : (double)far / looks, actions, nearest, first, held, looks == 0 ? 0 : behind / looks, hits);
+        return new(stops / span, (shown.Sum(c => c.Starts) - before) / span, sent / span, looks == 0 ? 0 : (double)far / looks, actions, nearest, first, held, looks == 0 ? 0 : behind / looks, hits, looks == 0 ? 0 : (double)stood / looks, walked / span);
     }
 
     // Farther from her than this one who stands does not wait for a strike.
@@ -191,12 +207,12 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
         return new(now, i, from, aim, her, shown, BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at)));
     }
 
-    static InstanceSessionPoe2 World(bool join, IReadOnlyList<Poe2Monster> monsters, Poe2Bosses? table = null, Poe2AnimationClips? clips = null, Room? room = null)
+    static InstanceSessionPoe2 World(bool join, IReadOnlyList<Poe2Monster> monsters, Poe2Bosses? table = null, Poe2AnimationClips? clips = null, Room? room = null, int seed = 1)
     {
         var (x, y) = room?.Way[0] ?? (317, 300);
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: x, GridY: y, Life: 1_000_000_000,
-            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkable: room is null ? (_, _) => true : room.Open, monsters: monsters, random: new Random(1))
-            { MonsterSkillsEnabled = true, ChaseLegsJoin = join, WideWay = join, BossTable = table ?? Poe2Bosses.Empty, AnimationClips = clips ?? Poe2AnimationClips.Empty,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkable: room is null ? (_, _) => true : room.Open, monsters: monsters, random: new Random(seed))
+            { MonsterSkillsEnabled = true, ChaseByOrder = false, ChaseLegsJoin = join, WideWay = join, BossTable = table ?? Poe2Bosses.Empty, AnimationClips = clips ?? Poe2AnimationClips.Empty,
                 MonsterStartLine = room is not null, ShotGrid = room is null ? null : (room.Cells, room.Width, room.Height) };
         s.WalkArea = room is null ? new Poe2Pathfinder.Area(700, 700, (_, _) => 255) : Poe2Pathfinder.Area.FromGrid(room.Cells, room.Width, room.Height);
         return s;
@@ -279,12 +295,37 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
     static readonly Lazy<Dictionary<string, Poe2Monsters.Variety>> Varieties = new(() => new[] { "", "-later", "-endgame" }
         .SelectMany(f => Poe2Monsters.Load(PresetWorldPoe2.Table($"monster-varieties{f}.json"))).GroupBy(v => v.Key).ToDictionary(g => g.Key, g => g.First().Value));
 
+    // The mean of each kind of monster over the rows of all parts (InPartsAttribute.Together), for the part that ends last; for the others none.
+    static List<(string Kind, Told Old, Told New)> Means(string test, int part, int parts, bool whole, IEnumerable<(string Kind, Told Old, Told New)> rows)
+    {
+        string[] kinds = ["boss", "ordinary", "rare", "pack"];
+        double[] Of(Told t) => [t.Stops, t.Starts, t.Messages, t.Far, t.Actions, t.Nearest, t.FirstAction, t.Held, t.Behind, t.Hits, t.StoodFar, t.Walked];
+        int each = 1 + 2 * Of(new(0, 0, 0, 0, 0, 0, 0)).Length;
+        var mine = new double[kinds.Length * each];
+        foreach (var (kind, old, now) in rows)
+        {
+            int at = Array.IndexOf(kinds, kind) * each;
+            Assert.True(at >= 0, kind);
+            foreach (double v in (double[])[1, .. Of(old), .. Of(now)]) mine[at++] += v;
+        }
+        if ((whole ? mine : InPartsAttribute.Together(test, part, parts, mine)) is not { } sums) return [];
+        Told Mean(double[] of, int from, double n) => new(of[from] / n, of[from + 1] / n, of[from + 2] / n, of[from + 3] / n, of[from + 4] / n, of[from + 5] / n, of[from + 6] / n,
+            of[from + 7] / n, of[from + 8] / n, of[from + 9] / n, of[from + 10] / n, of[from + 11] / n);
+        var means = kinds.Select((kind, k) => (Kind: kind, At: k * each)).Where(k => sums[k.At] > 0)
+            .Select(k => (k.Kind, Mean(sums, k.At + 1, sums[k.At]), Mean(sums, k.At + 1 + each / 2, sums[k.At]))).ToList();
+        Assert.NotEmpty(means);
+        return means;
+    }
+
     /// <summary>The rule for all: every boss that walks, and a sample of the other monsters, ordinary, rare and in a pack of six, with the
     /// real data, behind a circling player. LE2_CHASE_OUT names a file for the table.</summary>
-    [Fact]
-    public void No_monster_stops_and_starts_again_and_again_behind_a_circling_player()
+    [Theory]
+    [InParts(6)]
+    public void No_monster_stops_and_starts_again_and_again_behind_a_circling_player(int part, int parts)
     {
         if (!SkillsWestWorldPoe2.Ready) return;
+        string? path = Environment.GetEnvironmentVariable("LE2_CHASE_OUT") is { Length: > 0 } named ? named : null;
+        if (path is not null && part > 0) return;        // the first part writes the whole
         var (clips, table) = (Clips.Value, Table.Value);
         var cases = new List<(string Kind, Poe2Monsters.Variety V)>();
         int n = 0;
@@ -296,7 +337,7 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
         }
         var rows = new ConcurrentBag<(string Kind, string Id, double Speed, Told Old, Told New)>();
         var failed = new ConcurrentBag<string>();
-        Parallel.ForEach(cases, new ParallelOptions { MaxDegreeOfParallelism = 6 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(cases, part, parts, whole: path is not null), new ParallelOptions { MaxDegreeOfParallelism = 6 }, c =>
         {
             Told Run(bool join)
             {
@@ -306,18 +347,18 @@ public sealed partial class ChaseCadencePoe2Tests : SharedState
                 return Follow(s, Circle, 20, many, 3);
             }
             try { rows.Add((c.Kind, c.V.Id, c.V.MovementSpeed, Run(false), Run(true))); }
-            catch (Exception e) { failed.Add($"{c.Kind} {c.V.Id}: {e.GetType().Name} {e.Message}"); }
+            catch (Exception e) { failed.Add($"{c.Kind} {c.V.Id}: {e}"); }
         });
         string Row(string kind, string id, double speed, Told a, Told b) => FormattableString.Invariant(
             $"{kind}\t{id}\t{speed:0.#}\t{a.Stops:0.00}\t{b.Stops:0.00}\t{a.Starts:0.00}\t{b.Starts:0.00}\t{a.Messages:0.00}\t{b.Messages:0.00}\t{a.Far:0.000}\t{b.Far:0.000}\t{a.Actions}\t{b.Actions}\t{a.Nearest:0.0}\t{b.Nearest:0.0}");
-        if (Environment.GetEnvironmentVariable("LE2_CHASE_OUT") is { Length: > 0 } path)
+        if (path is not null)
             File.WriteAllLines(path, ["kind\tid\tspeed\tstops\tnow\tstarts\tnow\tmessages\tnow\tfar\tnow\tactions\tnow\tnearest\tnow",
                 .. rows.OrderBy(r => r.Kind).ThenByDescending(r => r.New.Starts).Select(r => Row(r.Kind, r.Id, r.Speed, r.Old, r.New)), .. failed]);
-        Assert.Empty(failed);
-        foreach (var kind in rows.GroupBy(r => r.Kind))
+        Assert.True(failed.IsEmpty, string.Join("\n", failed));
+        foreach (var kind in Means(nameof(No_monster_stops_and_starts_again_and_again_behind_a_circling_player), part, parts, path is not null, rows.Select(r => (r.Kind, r.Old, r.New))))
         {
-            double Mean(Func<Told, double> of, bool now) => kind.Average(r => of(now ? r.New : r.Old));
-            string told = FormattableString.Invariant($"{kind.Key}: starts {Mean(t => t.Starts, false):0.00} to {Mean(t => t.Starts, true):0.00}, messages {Mean(t => t.Messages, false):0.00} to {Mean(t => t.Messages, true):0.00}, far {Mean(t => t.Far, false):0.000} to {Mean(t => t.Far, true):0.000}, actions {Mean(t => t.Actions, false):0.0} to {Mean(t => t.Actions, true):0.0}");
+            double Mean(Func<Told, double> of, bool now) => of(now ? kind.New : kind.Old);
+            string told = FormattableString.Invariant($"{kind.Kind}: starts {Mean(t => t.Starts, false):0.00} to {Mean(t => t.Starts, true):0.00}, messages {Mean(t => t.Messages, false):0.00} to {Mean(t => t.Messages, true):0.00}, far {Mean(t => t.Far, false):0.000} to {Mean(t => t.Far, true):0.000}, actions {Mean(t => t.Actions, false):0.0} to {Mean(t => t.Actions, true):0.0}");
             Assert.True(Mean(t => t.Starts, true) <= Mean(t => t.Starts, false), told);
             Assert.True(Mean(t => t.Messages, true) <= Mean(t => t.Messages, false) * 1.2 + 0.1, told);
             Assert.True(Mean(t => t.Far, true) <= Mean(t => t.Far, false) + 0.01, told);

@@ -88,8 +88,8 @@ public class MonsterSkillModifiersPoe2Tests
     public void Of_Congealment_leaves_less_to_leech()
     {
         var s = World(("life_leeched_from_-permyriad", 6000), ("mana_leeched_from_-permyriad", 4000));
-        Assert.Equal(0.32, (double)WornStats.Call(s, "LeechedFrom", 0, "life")!, 9);
-        Assert.Equal(0.48, (double)WornStats.Call(s, "LeechedFrom", 0, "mana")!, 9);
-        Assert.Equal(0.8, (double)WornStats.Call(World(), "LeechedFrom", 0, "life")!, 9);
+        Assert.Equal(0.32, (double)WornStats.Call(s, "LeechedFrom", 0, "life", 1.0)!, 9);
+        Assert.Equal(0.48, (double)WornStats.Call(s, "LeechedFrom", 0, "mana", 1.0)!, 9);
+        Assert.Equal(0.8, (double)WornStats.Call(World(), "LeechedFrom", 0, "life", 1.0)!, 9);
     }
 }

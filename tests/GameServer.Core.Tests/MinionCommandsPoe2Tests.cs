@@ -12,7 +12,7 @@ public class MinionCommandsPoe2Tests
 {
     const int Big = 100_000_000;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
-    const double Cells = 10 / 10.869565217391305;
+    const double Cells = 1;     // to a unit of radius
     static readonly uint Command = InstanceGemsPoe2.FurtherSkillId(0);
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -248,6 +248,27 @@ public class MinionCommandsPoe2Tests
         }
     }
 
+    // sacrificial_lamb_minion_always_detonatable: the supported skeletons are taken at any life, the others are not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Explosive_demise_detonates_a_healthy_minion_of_Sacrificial_Lamb(bool supported)
+    {
+        if (!Ready) return;
+        var s = World("SummonSkeletalArsonistsPlayer", 20, ["SummonSkeletalWarriorsPlayer"], SkillsWestWorldPoe2.Still(204, 204, Big, level: 1));
+        Still(s);
+        Run(s, 4, 6.2);
+        var victims = Minions(s, "Warrior");
+        foreach (var v in victims)
+        {
+            Life(v, 100_000, 100_000);
+            if (supported) v.GetType().GetField("Supports")!.SetValue(v, SupportsPoe2.Modifiers(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "SummonSkeletalWarriorsPlayer"),
+                [(PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Sacrificial Lamb II" && g.Kind == Poe2Gems.SupportKind), 1)]));
+        }
+        Order(s, 6.2, 7.8, Id(victims[0]), At(s, victims[0], 6.2));
+        Assert.Equal(victims.Count - (supported ? 1 : 0), Minions(s, "Warrior").Count);
+    }
+
     // Gas Arrow: 80 % of its attack within 14 units; a cloud of 20 units for 8 s, 20 % wider each second up to 80 %, with the poison of
     // a hit of 220 %; a Detonator ends it with 630 % as Fire damage over the whole cloud.
     [Theory]
@@ -344,7 +365,7 @@ public class MinionCommandsPoe2Tests
         var warrior = Minions(s, "Warrior")[0];
         _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("Unsummon", Any)!.Invoke(s, [((IList)Of(s, "_minions")).IndexOf(warrior), 4.0, false])!).Count();
         int fallen = Minions(s, "Warrior").Count;
-        _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("ApplyBuff", Any)!.Invoke(s, [InstanceSessionPoe2.DefaultPlayerId, "bleeding", 60.0, 4.0, 0u, 1, null, 0u, null, (ushort)0, false, false])!).Count();
+        _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("ApplyBuff", Any)!.Invoke(s, [InstanceSessionPoe2.DefaultPlayerId, "bleeding", 60.0, 4.0, 0u, 1, null, 0u, null, (ushort)0, false, false, false])!).Count();
         var by = Minions(s, "Reaver")[0];
         s.Handle(PresetWorldPoe2.UseOn(Command, Id(by), 203, 200), 4);
         Assert.Equal(1000 - (with ? 66 : 83), s.PlayerMana);              // 83 / 1.25
@@ -653,12 +674,12 @@ public class MinionCommandsPoe2Tests
     }
 
     // Frost Bolt and Arc are spells: their own damage and cast time, not the hit and the attack time of the monster's row. Worked out
-    // from the stat sets: 1.05 x (3.885 + 0.3885 x (level - 1)) x 1.0345^(level - 1) x 0.8 to 1.2; 1.2, 1.038, 0.1 to 1.9 for Arc.
+    // from the stat sets: 3.885209 x 1.05 x (1 + 0.25 x (level - 1)) x 1.0345^(level - 1) x 0.8 to 1.2 (its monster is of level 2 at gem level 1 and of 40 at 20); 1.2, 1.038, 0.1 to 1.9 for Arc.
     [Theory]
     [InlineData("SummonSkeletalFrostMagesPlayer", 1, 4, 6)]
-    [InlineData("SummonSkeletalFrostMagesPlayer", 20, 60, 90)]
-    [InlineData("SummonSkeletalStormMagesPlayer", 1, 1, 10)]
-    [InlineData("SummonSkeletalStormMagesPlayer", 20, 10, 186)]
+    [InlineData("SummonSkeletalFrostMagesPlayer", 20, 132, 198)]
+    [InlineData("SummonSkeletalStormMagesPlayer", 1, 1, 11)]
+    [InlineData("SummonSkeletalStormMagesPlayer", 20, 21, 408)]
     public void A_mages_own_spell_has_its_damage_and_its_cast_time(string effect, int level, int least, int most)
     {
         if (!Ready) return;

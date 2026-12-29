@@ -24,8 +24,8 @@ public sealed class BindSpectrePoe2Tests : IDisposable
     static Poe2Monsters.Variety First(Func<Poe2Monsters.Variety, bool> which) =>
         Varieties.Value.Values.Where(which).OrderBy(v => v.Id, StringComparer.Ordinal).First();
 
-    // Some monster that is no beast, with an attack; the same every time.
-    static Poe2Monsters.Variety Monster => First(v => v.Spectre != 0 && v.Beast == 0 && v.TamedAs is null && v.ExperienceMultiplier == 100
+    // Some monster that is no beast and leaves a usable corpse, with an attack; the same every time.
+    static Poe2Monsters.Variety Monster => First(v => v.Spectre != 0 && !v.CorpseUnusable && v.Beast == 0 && v.TamedAs is null && v.ExperienceMultiplier == 100
         && PresetWorldPoe2.Minion(v.Id, 60)?.Attack is not null);
 
     static Poe2Monster Wild(string variety, MonsterRarity rarity = MonsterRarity.Normal)
@@ -184,5 +184,92 @@ public sealed class BindSpectrePoe2Tests : IDisposable
         WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(20, 20, 1000, 7, 21391, 26777), 2.0, 0, false);
         int spectre = life - (int)Minion(s).GetType().GetField("Life")!.GetValue(Minion(s))!;
         Assert.Equal((20 * percent / 100, 20 - 20 * percent / 100), (spectre, had - s.PlayerLife));
+    }
+
+    static readonly Lazy<Poe2AnimationClips> Clips = new(() => Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json")));
+
+    static bool Spells(Poe2Monsters.Variety v, Func<MonsterMove[], bool> which) => v.Spectre != 0 && v.Beast == 0 && v.TamedAs is null
+        && PresetWorldPoe2.Minion(v.Id, 40) is { Kit: { } kit } && which([.. kit.Moves.Where(m => m.SkillId != kit.RangedSkillId && Poe2MonsterSkills.SpectreSpell(m))]);
+
+    // When each of its spells started, and what became of the enemy, over so many seconds.
+    static (InstanceSessionPoe2 S, List<(double At, uint Skill)> Starts) Fights(string variety, double seconds, int away = 20)
+    {
+        var s = World([Spectre(variety)], SkillsWestWorldPoe2.Still(200 + away, 200, 100_000_000));
+        s.AnimationClips = Clips.Value;
+        var starts = new List<(double, uint)>();
+        for (double t = 1; t < 1 + seconds; t += 1 / 30.0)
+            foreach (var m in s.Tick(t))
+                if (m is [0x01, 0xc8, ..] && s.MinionIds.Contains(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2))))
+                    starts.Add((t, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7))));
+        return (s, starts);
+    }
+
+    [Fact]
+    public void It_casts_its_projectile_spell_at_its_cooldown()
+    {
+        if (!Ready) return;
+        var caster = Caster;
+        var move = PresetWorldPoe2.Minion(caster.Id, 40)!.Kit!.Moves.Single(Poe2MonsterSkills.SpectreSpell);
+        var (s, starts) = Fights(caster.Id, 3 * move.CooldownSeconds + 2);
+        var casts = starts.Where(x => x.Skill == move.SkillId).Select(x => x.At).ToList();
+        Assert.InRange(casts.Count, 3, 4);
+        Assert.All(casts.Zip(casts.Skip(1)), p => Assert.InRange(p.Second - p.First, move.CooldownSeconds - 0.01, move.CooldownSeconds + 3));
+        Assert.True(s.MonsterLife(0) < 100_000_000);
+        Assert.Equal(World([Spectre(caster.Id)]).PlayerLife, s.PlayerLife);
+    }
+
+    static Poe2Monsters.Variety Caster => First(v => Spells(v, moves => moves is [{ CooldownSeconds: >= 3, MinCells: <= 10, MaxCells: >= 25 }]));
+
+    [Fact]
+    public void Taking_the_gem_out_ends_a_cast_in_progress()
+    {
+        if (!Ready) return;
+        var move = PresetWorldPoe2.Minion(Caster.Id, 40)!.Kit!.Moves.Single(Poe2MonsterSkills.SpectreSpell);
+        int Lost(bool out_)
+        {
+            var s = World([Spectre(Caster.Id)], SkillsWestWorldPoe2.Still(220, 200, 100_000_000));
+            s.AnimationClips = Clips.Value;
+            double t = 1;
+            bool Began() => s.Tick(t).Any(m => m is [0x01, 0xc8, ..] && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7)) == move.SkillId);
+            while (!Began()) Assert.True((t += 1 / 30.0) < 10);
+            Assert.Equal(100_000_000, s.MonsterLife(0));
+            if (out_)
+            {
+                var slots = (Poe2Inventory)SkillsEastWorldPoe2.Field(s, "_skillSlots")!;
+                foreach (var _ in (IEnumerable)SkillsEastWorldPoe2.Call(s, "TakeGem", slots.Items.Single().Id)!) { }
+                Assert.Empty(s.MinionIds);
+            }
+            for (double end = t + 3; t < end; t += 1 / 30.0) s.Tick(t);
+            return 100_000_000 - s.MonsterLife(0);
+        }
+        Assert.True(Lost(false) > 0);
+        Assert.Equal(0, Lost(true));
+    }
+
+    // One without such a spell carries its variety's skills too, and starts nothing but those, and none that belongs to its death.
+    [Fact]
+    public void A_monster_without_such_a_spell_fights_with_its_own_skills()
+    {
+        if (!Ready) return;
+        var fighter = First(v => !v.CorpseUnusable && Spells(v, moves => moves is []) && PresetWorldPoe2.Minion(v.Id, 40)!.Attack is not null);
+        var kit = PresetWorldPoe2.Minion(fighter.Id, 40)!.Kit!;
+        var (s, starts) = Fights(fighter.Id, 11, away: 8);
+        Assert.NotEmpty(starts);
+        Assert.All(starts, x => Assert.Contains(x.Skill, kit.Moves.Select(m => m.SkillId)));
+        Assert.All(starts, x => Assert.DoesNotContain(x.Skill, kit.EndsUser));
+        Assert.True(s.MonsterLife(0) < 100_000_000);
+    }
+
+    // One whose skills give it nothing to fight with (InstanceSessionPoe2.SpectreFights): its attack alone, and none of the skills it has beside it.
+    [Fact]
+    public void A_monster_whose_skills_cannot_fight_has_its_attack_alone()
+    {
+        if (!Ready) return;
+        var plain = First(v => v.Spectre != 0 && !v.CorpseUnusable && v.Beast == 0 && v.TamedAs is null
+            && PresetWorldPoe2.Minion(v.Id, 40) is { Kit: null, Attack: not null });
+        var (s, starts) = Fights(plain.Id, 11, away: 8);
+        Assert.NotEmpty(starts);
+        Assert.All(starts, x => Assert.Equal(ActorSkillsPoe2.FirstSkillId, x.Skill));
+        Assert.True(s.MonsterLife(0) < 100_000_000);
     }
 }

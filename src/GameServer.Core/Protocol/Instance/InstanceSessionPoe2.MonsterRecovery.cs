@@ -48,6 +48,7 @@ public sealed partial class InstanceSessionPoe2
         var holy = _grounds.Where(g => g.Spec is { Hostile: true, LifeRegenerationPerMinute: > 0 }).ToList();
         for (int i = 0; i < _monsters.Count; i++)
         {
+            if (IsAway(i)) continue;
             // Percent of its maximum life.
             double percent = Math.Max(0, MonsterModStat(i, "life_regeneration_rate_per_minute_%")) * (now - from) / 60;
             if (_monsterHealing.Count > 0)
@@ -58,9 +59,9 @@ public sealed partial class InstanceSessionPoe2
                 var at = MonsterPosition(i, now);
                 percent += holy.Where(g => Covers(g, at, now)).Select(g => g.Spec.LifeRegenerationPerMinute).DefaultIfEmpty(0).Max() * (now - from) / 60.0;
             }
-            percent *= RegenerationFactor(i, now);   // Abyssal Wasting and the nodes (InstanceSessionPoe2.LateNodes.cs)
+            percent *= RegenerationFactor(i, now) * StolenRecoveryRate(i, now);   // Abyssal Wasting and the nodes (InstanceSessionPoe2.LateNodes.cs)
             if (percent <= 0) continue;
-            int most = SpellMaximumLife(i);
+            int most = StolenRecoveryLimit(i, SpellMaximumLife(i), now);
             if (!MonsterAlive(i) || _monsterLife[i] >= most || _neverRecovers.Contains(i)) { _monsterRegenFraction.Remove(i); continue; }
             double gained = _monsterRegenFraction.GetValueOrDefault(i) + most * percent / 100;
             int whole = (int)gained;

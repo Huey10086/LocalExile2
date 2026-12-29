@@ -7,6 +7,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// as the wild monster's: the clip's contacts, the client's volley (<see cref="Poe2MonsterVolley"/>), its geometry shapes, its released
 /// effects. They strike monsters in place of the player, with the types and stats of their own skill. A spell takes the monster spell
 /// damage of the beast's level and rarity, without the monsters' share of it (DamageScalePercent), as its attacks do.
+/// <para>A spectre (InstanceSessionPoe2.BindSpectre.cs) uses its projectile spells with a cooldown so, and nothing else of these.</para>
 /// <para>Ours: when each is used (CompanionActs); that one volley strikes an enemy once.</para>
 /// <para>For spectres only, also handles curse auras, cold, blood and tar grounds, and Soulrend. Not here: other grounds, summons, enrages and the dashes that are no
 /// <see cref="CompanionMoveKind.Leap"/>.</para>
@@ -18,7 +19,24 @@ public sealed partial class InstanceSessionPoe2
         ? [.. kit.Moves.Where(x => x.Kind is MonsterMoveKind.Projectile or MonsterMoveKind.Mortar or MonsterMoveKind.Area && x.Damage.Max > 0
             && x.SkillId != kit.MeleeSkillId && !(m.Ranged && x.SkillId == kit.RangedSkillId) && x.SkillId != kit.Command?.SkillId && kit.CompanionMoves.All(o => o.SkillId != x.SkillId)
             && (x.Kind == MonsterMoveKind.Area || x.Shot is { DealsNothing: false, Volley: not null }))]
+        : IsSpectre(m) && m.Monster.Kit is { } spells ? [.. spells.Moves.Where(x => IsCasterSpectre(m) && x.SkillId == spells.RangedSkillId && x is { Kind: MonsterMoveKind.Projectile, Shot: { DealsNothing: false, Volley: not null } } || Poe2MonsterSkills.SpectreSpell(x)
+            && x.SkillId != spells.MeleeSkillId && !(m.Ranged && x.SkillId == spells.RangedSkillId) && x.SkillId != spells.Command?.SkillId)]
         : [];
+
+    // What a spectre does in place of its everyday attack, or null: of its spells that are ready and reach the enemy any one, evenly (ours,
+    // as the companions': the monsters' AI files are not in the client).
+    private List<byte[]>? SpectreActs(Minion m, int best, (int X, int Y) at, double now)
+    {
+        if (best < 0 || BeastCasts(m) is not { Count: > 0 } casts) return null;
+        var c = MonsterCell(best, now);
+        double d = Distance(at, c);
+        bool clear = ShotLineClear(at, c);
+        var ready = casts.Where(x => now >= m.MovesReady.GetValueOrDefault(x.SkillId, double.NegativeInfinity) && CastReaches(x, d, 0, clear)).ToList();
+        if (ready.Any(x => x.CooldownSeconds > 0)) ready.RemoveAll(x => x.CooldownSeconds <= 0);
+        if (ready.Count > 0) return BeastUses(m, ready[_random.Next(ready.Count)], best, at, now);
+        // One without an attack waits where it stands while its spells would reach.
+        return IsCasterSpectre(m) && casts.Any(x => CastReaches(x, d, 0, clear)) ? [] : null;
+    }
 
     // In range, as the wild monsters use them.
     private static bool CastReaches(MonsterMove x, double d, double reach, bool clear) =>

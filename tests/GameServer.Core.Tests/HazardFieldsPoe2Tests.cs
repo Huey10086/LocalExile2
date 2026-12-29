@@ -134,23 +134,22 @@ public class HazardFieldsPoe2Tests : SkillSurveyKitPoe2
     [InlineData("Bonespear Field", 20, "Magnified Area I")]
     public void The_record_tells_the_client_of_the_spears(string skill, int level, string? support)
     {
-        if (!HitSupports || !Protocol.Poe2Build.Is100) return;
+        if (!HitSupports) return;
         Poe2Gems.Gem Of(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
         var record = InstanceGemsPoe2.Skill(Of(skill), level, 0, null, support is null ? null : [(Of(support), 1)])!;
-        int Read(int set, uint key100)
+        int Read(int set, uint key)
         {
-            uint key = Protocol.Poe2Build.Stat(key100);
             if (set > 0) foreach (var x in record.FurtherSetStats![set - 1]) if (x.Key == key) return x.Value;
             return record.RecordStats!.FirstOrDefault(x => x.Key == key).Value;
         }
         bool bone = skill != "Spearfield";
-        int count = Read(0, 0x44ea);
-        Assert.Equal(Read(0, 0x42b6) * 10 / (bone ? 19 : 20), count);
-        Assert.Equal(0, Read(1, 0x44ea));
-        Assert.Equal(bone ? 60 : 70, Read(0, bone ? 0x3389u : 0x3388u));
-        for (int set = 0; set < 2; set++) Assert.Equal((10000, 6), (Read(set, 0x160), Read(set, 0x42b8)));
+        int count = Read(0, 0x44eb);
+        Assert.Equal(Read(0, 0x42b7) * 10 / (bone ? 19 : 20), count);
+        Assert.Equal(0, Read(1, 0x44eb));
+        Assert.Equal(bone ? 60 : 70, Read(0, bone ? 0x338au : 0x3389u));
+        for (int set = 0; set < 2; set++) Assert.Equal((10000, 6), (Read(set, 0x160), Read(set, 0x42b9)));
         double wider = support is null ? 1 : SupportsPoe2.Modifiers(Of(skill), [(Of(support), 1)]).RadiusMultiplier;
-        Assert.Equal((SkillModifiers.Radius(6, wider), support is not null), (Read(0, 0x42b9), Read(0, 0x42b6) > Read(0, 0x42b5)));
+        Assert.Equal((SkillModifiers.Radius(6, wider), support is not null), (Read(0, 0x42ba), Read(0, 0x42b7) > Read(0, 0x42b6)));
         // As many as the server lays on open ground.
         var s = Equipped($"{skill}:{level}", support, [], Still(330, 330, Many));
         UseAhead(s, 0.5);

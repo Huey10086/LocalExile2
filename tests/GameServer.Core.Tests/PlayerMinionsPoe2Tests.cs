@@ -271,7 +271,7 @@ public class PlayerMinionsPoe2Tests
         """;
 
     // The first step of Run at which the totem is up, at the plain placing speed and at twice that.
-    static readonly double Up = Poe2Build.Is100 ? 0.5 : 0.4, UpTwiceAsFast = Poe2Build.Is100 ? 0.25 : 0.2;
+    static readonly double Up = 0.5, UpTwiceAsFast = 0.25;
 
     // A corpse beside the aim: no Bone Construct from it. The weapon: 20 damage every second.
     static InstanceSessionPoe2 WithTotem(params Poe2Monster[] monsters) => WithSupportedTotem([], monsters);
@@ -333,7 +333,6 @@ public class PlayerMinionsPoe2Tests
     [Fact]
     public void The_client_is_told_whose_totem_it_is()
     {
-        if (!Protocol.Poe2Build.Is100) return;
         var session = WithTotem(Far);
         session.Handle(Use(Slot0, 10, 0), 0);
         var sent = Run(session, 0, Up);
@@ -390,7 +389,7 @@ public class PlayerMinionsPoe2Tests
     {
         var stats = InstanceGemsPoe2.Skill(ShockwaveTotem, 1, 0, supports: [(UrgentTotems, 1), (HeavySwing, 1)])!.Stats ?? [];
 
-        Assert.Equal(Poe2Build.Is100, stats.Contains((InstanceGemsPoe2.TotemPlacementSpeedStat, 100)));
+        Assert.Contains((InstanceGemsPoe2.TotemPlacementSpeedStat, 100), stats);
     }
 
     // base_totem_range 80 with totem_targets_ignoring_action_distance: it slams at an enemy the slam does not reach.

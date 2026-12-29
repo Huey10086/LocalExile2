@@ -347,6 +347,70 @@ public class CompanionStatsPoe2Tests : IDisposable
         Assert.Equal((1 + share * (quick.Sheet.Dexterity / 3) / 100.0) / (1 + share * (plain.Sheet.Dexterity / 3) / 100.0), Speed(quick, 3) / Speed(plain, 3), 6);
     }
 
+    static readonly Lazy<Poe2AnimationClips> Clips = new(() => Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json")));
+
+    // The clips as from the start: what it can do was asked before them.
+    static void Clocked(InstanceSessionPoe2 s)
+    {
+        s.AnimationClips = Clips.Value;
+        Minion(s).GetType().GetField("BeastCasts")!.SetValue(Minion(s), null);
+    }
+
+    // Its actions by skill, and what each took from the monster.
+    static List<(double At, uint Skill, int Took, double Struck)> Swings(InstanceSessionPoe2 s, double from, double until)
+    {
+        var swings = new List<(double At, uint Skill, int Took, double Struck)>();
+        for (double t = from; t < until; t += 1 / 30.0)
+        {
+            int had = s.MonsterLife(0);
+            var sent = s.Tick(t);
+            if (s.MonsterLife(0) < had && swings.Count > 0) swings[^1] = swings[^1] with { Took = swings[^1].Took + had - s.MonsterLife(0), Struck = t };
+            foreach (var m in sent)
+                if (m is [0x01, 0xc8, ..] && s.MinionIds.Contains(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2))))
+                    swings.Add((t, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7)), 0, 0));
+        }
+        return swings;
+    }
+
+    // The slam a two-handed mace gives it: every 6 seconds, 80 % more damage than its Strikes; none with a mace in one hand or a sword.
+    [Theory]
+    [InlineData(Poe2Items.TwoHandMaceWieldable, true)]
+    [InlineData(5, false)]
+    [InlineData(Poe2Items.TwoHandSwordWieldable, false)]
+    public void Manifest_Weapon_slams_with_a_two_handed_mace(int wieldable, bool slams)
+    {
+        if (!Ready) return;
+        var s = Armed(Bench.BaseOf(wieldable), Poe2SkillKinds.ManifestWeapon);
+        Clocked(s);
+        var swings = Swings(s, 3, 22);
+        var strikes = swings.Where(x => x.Skill == ActorSkillsPoe2.FirstSkillId && x.Took > 0).ToList();
+        Assert.True(strikes.Count > 3);
+        var others = swings.Where(x => x.Skill != ActorSkillsPoe2.FirstSkillId).ToList();
+        if (!slams) { Assert.Empty(others); return; }
+        Assert.InRange(others.Count, 3, 4);
+        Assert.All(others, x => Assert.Equal(ActorSkillsPoe2.FirstSkillId + 1, x.Skill));
+        Assert.All(others.Zip(others.Skip(1)), p => Assert.InRange(p.Second.At - p.First.At, 5.99, 8));
+        Assert.InRange(others[0].Took / strikes.Average(x => x.Took), 1.7, 1.9);
+        // The contact of the clip's timeline (Mace_2h.atl), 1430.6 of its 2000 ms, in an action of its attack's one second at the attack speed its Dexterity gives.
+        double speed = Speed(s, 3);
+        Assert.InRange(others[0].Struck - others[0].At, 0.7153 / speed - 0.001, 0.7153 / speed + 0.035);
+    }
+
+    [Fact]
+    public void Another_weapon_changes_the_attack_it_has()
+    {
+        if (!Ready) return;
+        var s = Armed(Bench.BaseOf(Poe2Items.TwoHandMaceWieldable), Poe2SkillKinds.ManifestWeapon);
+        Clocked(s);
+        Assert.Contains(Swings(s, 3, 10), x => x.Skill == ActorSkillsPoe2.FirstSkillId + 1);      // it may have slammed just before
+        s.Arrange("wear", 10, Bench.BaseOf(Poe2Items.TwoHandSwordWieldable));
+        var after = Swings(s, 10, 24);
+        Assert.Contains(after, x => x.Took > 0);
+        Assert.DoesNotContain(after, x => x.Skill == ActorSkillsPoe2.FirstSkillId + 1);
+        s.Arrange("wear", 24, Bench.BaseOf(Poe2Items.TwoHandMaceWieldable));
+        Assert.Contains(Swings(s, 24, 38), x => x.Skill == ActorSkillsPoe2.FirstSkillId + 1);
+    }
+
     // Onslaught: 20 % increased Skill Speed and 10 % increased movement speed.
     [Theory]
     [InlineData(100, true)]

@@ -166,6 +166,29 @@ public sealed partial class InstanceSessionPoe2
         return (x, y) => area.Walk(x, y) >= need;
     }
 
+    // What a manifested weapon's clip moves it by: its dash, or a step ahead.
+    private void ClipCarries(Minion m, CompanionMove move, CompanionClip clip, int target, (int X, int Y) aim, double rate, ushort sequence, double now)
+    {
+        m.MovesIn = sequence;
+        Schedule(now + clip.MovesFromMs * rate, t =>
+        {
+            if (m.MovesIn != sequence || m.Life <= 0 || !_minions.Contains(m)) return [];
+            var from = m.Walk.Cell(t);
+            (int X, int Y) to;
+            if (clip.Cells > 0)
+            {
+                double dx = aim.X - from.X, dy = aim.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+                if (length == 0) return [];
+                to = (from.X + (int)Math.Round(dx / length * clip.Cells), from.Y + (int)Math.Round(dy / length * clip.Cells));
+            }
+            else to = BossBodyMovesPoe2.DashDestination(from, target >= 0 && MonsterAlive(target) ? MonsterCell(target, t) : aim, move.Skill.Stat("leap_slam_minimum_distance"),
+                move.Skill.Stat("skill_maximum_travel_distance"), move.Skill.Stat("walk_emerge_extra_distance"));
+            if (MinionLands(m) is { } lands) to = Poe2MoveEnd.Of(from, to, lands, lands);
+            m.Walk.Glide(to, t, t + (clip.MovesToMs - clip.MovesFromMs) * rate);
+            return [];
+        });
+    }
+
     // A companion's leap; when it lands. It is in the air from the clip's leave_ground to its hit_ground (a clip the data does not have,
     // the bear's: from the start to the contact). Leap Slam (the wolves') lands on the cell the action aims at (0x141ed4550), dash_to_target
     // (the bear's) on the one the target has as it leaves the ground (0x141b0e240): the last one on the way it can stand on.

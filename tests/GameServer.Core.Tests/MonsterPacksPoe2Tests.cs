@@ -29,6 +29,26 @@ public class MonsterPacksPoe2Tests : SharedState
         Assert.Equal(placed.Count, placed.Select(o => (o.X, o.Y)).Distinct().Count());
     }
 
+    // Recorded on the official server, 28 Dec, 1.0.1: the farthest member lay 17.6 cells from the middle, no two closer than 6, the middles 16 apart.
+    [Fact]
+    public void A_packs_members_lie_as_far_apart_as_recorded()
+    {
+        IReadOnlyList<Poe2MonsterPacks.Pack> five = [new("five", 5, 5, [("a", 1)])];
+        static double Far((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        List<double> pairs = [];
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var placed = Poe2MonsterPacks.Place(five, Open, 400, 400, 159_600, [(50, 50)], new Random(seed));
+            foreach (var pack in placed.Chunk(5))
+                for (int i = 0; i < pack.Length; i++)
+                    for (int j = 0; j < i; j++) pairs.Add(Far((pack[i].X, pack[i].Y), (pack[j].X, pack[j].Y)));
+        }
+        pairs.Sort();
+        Assert.True(pairs[0] >= Poe2MonsterPacks.MembersApart, $"two members {pairs[0]} apart");
+        Assert.InRange(pairs[^1], 35, 2 * Poe2MonsterPacks.SpreadRadius + 1);
+        Assert.InRange(pairs[pairs.Count / 2], 17, 23);
+    }
+
     // The wall splits the area; the arrival is left of it.
     [Fact]
     public void Packs_on_the_reached_ground_stay_on_the_arrivals_side_unless_a_way_leads_over()
@@ -262,12 +282,11 @@ public class MonsterPacksPoe2Tests : SharedState
         var monsters = Poe2Monsters.InArea(members, all.ToDictionary(v => v.Id), 2, [], notes);
 
         int packs = members.Count / all.Length;
-        int made = 1 + (Poe2Build.Is100 || bosses ? 3 : 0) + (bosses ? 1 : 0);          // the tower only with the switch, the chest never
+        int made = 1 + 3 + (bosses ? 1 : 0);          // the tower only with the switch, the chest never
         Assert.Equal(all.Take(made).Select(v => (v.Id, packs)).Order(), monsters.GroupBy(m => m.VarietyId).Select(g => (g.Key, g.Count())).Order());
         Assert.Equal(members.Count - monsters.Count, notes.Count);
-        if (Poe2Build.Is100)
-            Assert.Equal((12, 13), (monsters.First(m => m.VarietyId == all[1].Id).Object.ComponentIndex("Preload"),
-                monsters.First(m => m.VarietyId == all[3].Id).Object.ComponentIndex("Preload")));
+        Assert.Equal((12, 13), (monsters.First(m => m.VarietyId == all[1].Id).Object.ComponentIndex("Preload"),
+            monsters.First(m => m.VarietyId == all[3].Id).Object.ComponentIndex("Preload")));
     }
 
     [Fact]

@@ -148,7 +148,7 @@ public class MonsterWalkTests
         Poe2Monster At((int X, int Y) c) => new(variety.Id, 1736, 2, new MonsterObjectPoe2(c.X, c.Y, 20, MonsterObjectPoe2.BaseComponents),
             variety, null, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
-            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [At(a), At(b)], random: new Random(1));
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [At(a), At(b)], random: new Random(1)) { ChaseByOrder = false };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
