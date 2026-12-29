@@ -366,9 +366,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in _minions)
         {
             if (m.Life <= 0 || m.Spike is not null || m.TotemRadius > 0 || m.Bolts is not null || FightingAttack(m) is null) continue;
-            m.Blocked = null;
-            (m.Hit, m.HitTarget, m.Target, m.Focus, m.Following) = (null, -1, -1, -1, false);
-            foreach (var msg in PutWalkerAt(m.Id, m.Walk, BesidePlayer(now, m.Monster.Variety), now)) yield return msg;
+            foreach (var msg in PutBesidePlayer(m, now)) yield return msg;
         }
         if (_reflection is not { } copy) yield break;
         if (FinishReflectionSpin(copy) is { } spun)
@@ -378,6 +376,21 @@ public sealed partial class InstanceSessionPoe2
         }
         foreach (var msg in PutWalkerAt(copy.Id, copy.Walk, BesidePlayer(now), now)) yield return msg;
     }
+
+    // It decides anew from there, at once.
+    private IEnumerable<byte[]> PutBesidePlayer(Minion m, double now)
+    {
+        (m.Blocked, m.NarrowSteps, m.LegAsked) = (null, 0, double.NaN);
+        (m.Hit, m.HitTarget, m.Target, m.Focus, m.Following, m.NextDecision) = (null, -1, -1, -1, false, now);
+        return PutWalkerAt(m.Id, m.Walk, BesidePlayer(now, m.Monster.Variety), now);
+    }
+
+    // The player outran it: a minion walks at its variety's speed (the Squire 37 cells a second), and behind a faster player it came
+    // after each fight, up to 170 cells late (live 2026-12-29). As a pet left behind (PetTeleport, the same distance), when it does
+    // nothing and has no enemy nearer to it than to the player; one that was sent at an enemy (Focus) stays at it.
+    private bool OutrunByPlayer(Minion m, (int X, int Y) at, (int X, int Y) player, double now) =>
+        now >= m.FreeAt && m.Hit is null && m.Focus < 0 && m.TotemRadius <= 0 && m.Bolts is null && Distance(at, player) >= PetTeleport
+        && !(m.Target >= 0 && MonsterTargetable(m.Target, now) && MonsterCell(m.Target, now) is var enemy && Distance(at, enemy) < Distance(player, enemy));
 
     private IEnumerable<byte[]> MinionTick(double now)
     {
@@ -440,6 +453,11 @@ public sealed partial class InstanceSessionPoe2
             }
             if (m.Spike is not null || FightingAttack(m) is not { } attack) continue;
             var at = MinionCell(m, now);
+            if (OutrunByPlayer(m, at, player, now))
+            {
+                foreach (var msg in PutBesidePlayer(m, now)) yield return msg;
+                continue;
+            }
             if (now >= m.SplintersAt)
             {
                 foreach (var msg in Splinter(k--, at, now)) yield return msg;
