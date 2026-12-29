@@ -7,7 +7,7 @@ distance, from which the boss now walks in. 271 attacks at the ground and 10 mel
 | Boss (variety) | Starts from | Actions |
 |---|---|---|
 | CrowBellBoss_ | 15 | CrowbellSlamWaveEAA 35, CrowbellBellSlamEAA 30, CrowbellBellWhirlEAA 40 m |
-| GuillotineExecutioner | 28 | EAAExecutionerLeapSlam 40, MAASExecutionerBossTriggerSlam 60 m |
+| GuillotineExecutioner | 28 | none left: recorded on the official server (28 Dec 2026, 1.0.1, one fight) he leaps from 61 cells (once) and stands still for the trigger slam 22, 35, 43 and 52 cells from her (its record adds 60 to the hand's distance). GAExecutionerMegaSlam keeps the 28. The script from the guides (`Game_POE2_EXECUTIONER_RECORDED=0`): EAAExecutionerLeapSlam 40, MAASExecutionerBossTriggerSlam 60 m |
 | MudBurrowerTailBoss_ | 45 | MudBurrowerTailSweepGA 46, MudBurrowerTailSlamGA 60, MudBurrowerTailSlamFarGA 99 |
 | SwollenMillerBoss | 13 | SwollenMillerSlam 45, SwollenMillerMeleeTrampleCombo 40 m |
 | TheRustKingBoss | 15 | RustKingClawCascadeEAA 40, RustKingSwordRainEAA 40, RustKingMeleeCombo 22 m |
@@ -88,6 +88,8 @@ stands still: 31 moves of the bosses (of 2478) and 246 of the other monsters' (o
 
 - READ (build 27491293): the client takes the action it is told, walks on until that action's range test holds (0x1421fec50, at the ground 0x1421feeb0) and then plays
   the clip. A spell of the common class (slot +0x278, 0x141d812f0) has a maximum of 120, an attack the hand's distance and its bonus.
+  A `monster_projectile_weapon` (1.0.1: table 0x143820e68, 0x141fa5430) has 100 + `spell_maximum_action_distance_+%` (of the bosses' 181: 146 have 0, 27 have -30, 6 have -22, 2 have +80)
+  where the fourth column of its `MonsterProjectileAttack` row is false, as it is for all of them, else the hand's distance. `Game_POE2_SHOT_START=0`: from anywhere.
 - OURS, as the monsters' AI is not in the client: that they pick a move they are too far for, and how often (an everyday move takes an even turn with the plain swing).
 - Bosses: no move's range ends before the boss's reach (`MostCells`); `effect_driven_attack` starts from the hand's distance like the other attacks at the ground.
 - Others: a ready move brings the monster into its range first (`KitStepBounds`), and so does an everyday one whose turn it is; one without a plain swing uses its melee moves;

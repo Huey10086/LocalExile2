@@ -7,13 +7,16 @@ handles it. Wave 87 made the list (PORTING-POE2.md, "Wave 87"). The code side is
 
 ## Ids
 
-The code numbers messages the way PoE2 0.5.5e did. On builds 0.5.5f and 26744644, the ids from `0x2f1` up are 3
-higher on the wire (`Poe2WireIds.Client055f`), so the table gives both. The Gateway's log prints wire ids: "C→S 0x0354
-not framed" is code `0x351`. The table's wire column is not 1.0's: `Poe2WireIds.Client100` has those shifts.
+The code numbers messages the way PoE2 0.5.5e did; the supported client, 1.0.1 (Steam build 27643583), has other ids on the wire
+(`Poe2WireIds.Client`). The tables give both: their wire columns are 1.0.1's. The Gateway's log prints wire ids: "C→S 0x0381
+not framed" is code `0x351`. Function and class addresses in the two catalogues, and the names `Cs349` and the like, are of build
+26744644, where the ids from `0x2f1` up were 3 higher than the code's.
 
 ### The 1.0 boundaries
 
-The table was checked statically on Steam build 27491293: the client's builders (send helper `0x142506d30`), its instance
+The shifts here are 1.0.1's. It inserted one message in 27491293's numbering, S→C wire `0x331` (two u8, constructor `0x1425699a0`,
+reader `0x141821c20`), so every id from there on is one higher than on that build; wires `0x327`, `0x329`, `0x32c` and `0x330` changed
+their layouts. Wire ids and addresses in the text below the shifts are 27491293's. The table was checked statically on Steam build 27491293: the client's builders (send helper `0x142506d30`), its instance
 factory (`0x14255a816`, wire `0x12`–`0x3a0`) and its world factory (`0x142571c85`, wire `0x1c0`–`0x351`), each message's
 fields paired in order with this page's. Ids were only inserted, none was removed. Seen live on 1.0: `0xa3` → `0xb0`, `0xa9` →
 `0xb6`, and `0xbc`, `0x13d`, `0x14c`, `0x17a`, `0x23d`, `0x357` on entering.
@@ -23,12 +26,12 @@ fields paired in order with this page's. Ids were only inserted, none was remove
 | `0x0d`–`0x54` | 5 | `0x1c9`–`0x1d7` | 19 | `0x24f`–`0x2ba` | 32 |
 | `0x55`–`0x91` | 11 | `0x1d8`–`0x1fb` | 21 | `0x2bb`–`0x2f0` | 33 |
 | `0x92`–`0xa1` | 12 | `0x1fc`–`0x1fe` | 24 | `0x2f1`–`0x30a` | 36 |
-| `0xa3`–`0xe8` | 13 | `0x1ff` | 25 | `0x30b`–`0x30e` | 38 |
-| `0xe9`–`0x112` | 14 | `0x200`–`0x237` | 27 | `0x30f`–`0x316` | 39 (`0x313`–`0x315` inferred) |
-| `0x113`–`0x1c8` | 18 | `0x238`–`0x23d` | 28 | `0x317`–`0x34a` | 45 |
-| | | `0x23e`–`0x247` | 29 | `0x351`–`0x357` | 47 |
-| | | `0x248`–`0x24e` | 30 | `0x358`–`0x36b` | 48 |
-| | | | | `0x36c` and up | 49 |
+| `0xa3`–`0xe8` | 13 | `0x1ff` | 25 | `0x30b`–`0x30e` | 39 |
+| `0xe9`–`0x112` | 14 | `0x200`–`0x237` | 27 | `0x30f`–`0x316` | 40 (`0x313`–`0x315` inferred) |
+| `0x113`–`0x1c8` | 18 | `0x238`–`0x23d` | 28 | `0x317`–`0x34a` | 46 |
+| | | `0x23e`–`0x247` | 29 | `0x351`–`0x357` | 48 |
+| | | `0x248`–`0x24e` | 30 | `0x358`–`0x36b` | 49 |
+| | | | | `0x36c` and up | 50 |
 
 - `0x2bb` is wire `0x2dc` (case `0x1424ef325` stores its second u32 at player `+0x8f24`, `0x2dd` clears it, as `0x2bb` and `0x2bc`
   do in 0.5.5 with `+0x8c2c`; its body gained a u8). `0x2db` (`0x1424ef2be`) is a message 1.0 added.
@@ -160,333 +163,332 @@ code ID because its wire ID already means something else on the older client.
 
 | Code id | Wire id | Name | Layout after the id | Builder (first) | Live | Status |
 |---|---|---|---|---|---|---|
-| `0xe` | `0xe` | InstanceHello | u64 digest, u32 time, u32 (connection +0x2108 → +0x50), u32 0, u8 (no route); sent by the instance connection `0x14212f1b0`, after 0x0f | `0x14212f1b0` |  | Handled by the Gateway's plaintext opening; answer: S→C 0x11 (the opening) |
-| `0xf` | `0xf` | InstanceTicket | u32 ticket (connection +0x2108 → +0x54; no route); sent by the instance connection `0x14212f1b0`, first message | `0x14212f1b0` |  | Handled by the Gateway's plaintext opening; answer: S→C 0x11 |
-| `0x12` | `0x12` | ChatLinkItem | u8 route, u32 a, u32 b, u8 index, u8; sent by `0x1401cac50`: an item linked in a chat line (variant 0, through `0x14211c790`), before its 0x16 | `0x14211c790` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x13` | `0x13` | SetMtxPreference | u8 route, u32 record (0 none); sent by the MTX panel `0x1406e9c80` (MTXTypeGameSpecific), `0x140942ca0`, `0x140942d10` | `0x1406e9c80` (+2) |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x14` | `0x14` | ChatLinkObject | u8 route, u32 id, u8 index, u8; sent by `0x1401cac50`, a chat line link of variant 1 | `0x1401cac50` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x15` | `0x15` | ChatLinkOther | u8 route, u32 id, u8 index; sent by `0x1401cac50`, a chat line link of another variant | `0x1401cac50` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x16` | `0x16` | Chat | u8 route, wstr line | `0x14211e460` | 369 | Handled (/points, guild commands; other lines ignored) |
-| `0x17` | `0x17` | ChatCommand | u8 route, u8 command (Commands row + 1), wstr argument (at most 300 characters, 1000 for `0x36`); sent by the chat box's matcher `0x14211cc30` for a Commands row with SendsGenericCommandPacket, and by `0x14211e270` | `0x14022baf0` (+2) |  | Handled (wave 108): command 9 DestroyCursorItem (the town popup's Destroy, or `/destroy`) removes the cursor item; the other commands (/played, /age, /remaining, /deaths, /whois, /itemlevel …) are read and get no answer |
-| `0x1b` | `0x1b` | Disconnecting | u8 route, u8 (0 quit); sent by `0x14212edb0` / `0x14100c9b0` before closing the socket; `0x140f7f250` sends 1 without closing | `0x140f7f250` (+2) |  | Ignored (framed from the catalogue; no handler); the socket closes; answer: none |
-| `0x1c` | `0x1c` | LatencyTick | u8 frames behind, u32 (the HNC side channel, changes every send) | - | 173833 | Handled: the Gateway answers each with S→C `0x1d`, or the client's F1 network graph climbs (`Game_POE2_HEARTBEAT_ANSWER`, on; see "The heartbeat's answer") (every 100–500 ms; not catalogued: built outside the send helper) |
-| `0x26` | `0x26` | SkillOnObjectAlt | u8 route, u32 object, u32 skill, u16 action sequence, u16 flags; sent by slot 2 of vtable `0x1433ba318` (`0x1416fd930`), sets player +0x7662 like 0x1a6 | `0x1416fd930` |  | Ignored (framed from the catalogue; no handler); answer: the action (as 0x1a5), not traced |
-| `0x27` | `0x27` | SkillAtCellAlt | u8 route, u32 x, u32 y, u32 skill, u16, u16; sent by as 0x26 without a target object | `0x1416fd930` |  | Ignored (framed from the catalogue; no handler); answer: as 0x1a6, not traced |
-| `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
-| `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
-| `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
-| `0x2d` | `0x2d` | PassiveTreeAction | u8 route, u8 tree, u16 node, u64, u32, u32; sent by `0x14211ebe0` from the tree UIs `0x140ce1680`, `0x140cfcfd0` (PassivesHighlight); meaning not settled | `0x14211ebe0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x35` | `0x35` | QuickEquip | u8 route, u8 kind, kind 0: 3 × u32 (grid inventory, item, u32), kind 1: 2 × u32; sent by the gamepad inventory `0x140449810` / `0x14044ead0`; live on 1.0.1 (wire `0x3a`) 16 bytes: u8 route, u8, u32 inventory, u32 item, u32 target inventory | `0x140449810` (+1) | 14 (1.0.1) | Handled on 1.0: the gamepad's inventory equips the item, the worn one takes its place |
-| `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 item, u32 socket, u8 flags, u8 inherent skill, u16 | `0x1421231c0` (+1) |  | 19 bytes. On 1.0 (wire `0x3d`), take a jewel or support onto the empty cursor. Legacy socket clicks and the grid fallback use place. |
-| `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket, or a held rune, soul core or idol into a socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
-| `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
-| `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
-| `0x3f` | `0x3f` | RefundAllPassives | u8 route; sent by `0x142122130` (1.0: wire `0x44`, `0x1424f7f10`; class `0x143a866b0`, as `0x48`), the character tab's reset (BUILD-07, read from the client's code, not seen live) | `0x142122130` |  | Handled (wave 28, as `0x48`) |
-| `0x40` | `0x40` | FirstAscendancyChoice | u8 route, u8 Ascendancy row (pointer / 0x1a0), `0x41`'s fields and class; sent by `0x1421221a0` ("AscendancyChoiceResponse"). On 1.0 (wire `0x45`, `0x1424f7f80`, from `0x140ea8286`) the choice of a character without an ascendancy, and of any row with a BaseAscendancy | `0x1421221a0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` once a trial has earned it (not seen live) |
-| `0x41` | `0x41` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); on 1.0 (wire `0x46`, `0x140ea8200`) only to change an ascendancy, the first choice and a row with a BaseAscendancy being `0x40` | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` when a change is allowed and paid for (wave 101, not seen live) |
-| `0x46` | `0x46` | AllocateAtlasPassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, the Atlas tree, sent to the `[+0x1b0]` connection (route `+0x3a54`) (BUILD-07) | `0x1409a5390` |  | Read and logged (wave 101) |
-| `0x47` | `0x47` | RefundAtlasPassive | u8 route, u16 BE node; mode 1 as `0x46`, a refund (BUILD-07) | `0x1409a5390` |  | Read and logged (wave 101) |
-| `0x48` | `0x48` | ResetAtlasPassives | u8 route; on 1.0 (wire `0x4d`, `0x140b58400`) sent to the `[+0x1b0]` connection from the Atlas tab. Until BUILD-07 taken for the character's, `0x3f` | `0x1409d3ac0` |  | Read and logged (BUILD-07) |
-| `0x4b` | `0x4b` | AtlasNodeSelect | u8 route, u16 node; sent by `0x140c4a350` / `0x140c4a410`, on the second connection | `0x140c4a350` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x4c` | `0x4c` | AtlasKeystone | u8 route, u8; sent by the Atlas keystones menu `0x140c36640` ("AtlasKeystonesMenuTitle"), `0x140c16150`, `0x140c38b20` | `0x140c16150` (+2) |  | Ignored (framed from the catalogue; no handler) |
-| `0x55` | `0x55` | GridItemAction | u8 route, u32 inventory, u32 item (3 flag bits merged by the bit writer), u8, u8, u8; sent by `0x14211ec70` from the grids `0x14047c650`, `0x140485950`, `0x1417aec60`; meaning not settled | `0x14211ec70` |  | Ignored (framed from the catalogue; no handler) |
-| `0x58` | `0x58` | SkillUi58 | u8 route, u16; sent by slot 2 of vtable `0x142fc03a8` (`0x140332320`) | `0x140332320` |  | Ignored (framed from the catalogue; no handler) |
-| `0x59` | `0x59` | Cs059 | u8 route, u32, u32; sent by `0x14026c870`; meaning not settled | `0x14026c870` |  | Ignored (framed from the catalogue; no handler) |
-| `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x1404206d0` (+8) | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
-| `0x5c` | `0x5c` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x142122360` | 13 | Handled (wave 21) |
-| `0x5d` | `0x5d` | BindInteract | u8 route, u8 gamepad button (0-23) to interact with; sent by `0x1402e1be0` ("ConsoleSkillBind1") | `0x1402e1be0` |  | Handled: answered with S→C `0x6a`, which sets it (`InstanceSessionPoe2.Gamepad.cs`; decoded on 1.0.1) |
-| `0x5e` | `0x5e` | GamepadTargetingSetting | u8 route, u16 options: bit 0 targeting on; bits 1-3 the page in use (the client's own, sent as 0); melee bits 4-7 and ranged 8-11: large selection area, distance weighting, aim overrides the soft lock, combat direction first; melee bits 12-13 and ranged 14-15 the threat bias (off, low, medium, high). Sent after each change by `0x142122b80` (build 27643583: `0x14250cfd0`); kept at player +0x7b34 (`+0x7e14`), 0 at the start of a session | `0x142122b80` |  | Handled on 1.0.1: saved with the skill bar and sent back on entering, the same message S→C (`0x1425014c6`); no answer. Only the client's input and interface code reads the options: it picks the target and names it in the use, so the server's hits do not depend on them. Not seen live |
-| `0x5f` | `0x5f` | CutGem | u8 route, u32 gem key, u32 the uncut gem's inventory (`1` main, `0x800`+ a stash tab), u32 item | `0x140a50190` (+1) | 1 | Handled (wave 30; from a stash tab too: live `005F 00 900D0738 00000800 00000005`) |
-| `0x60` | `0x60` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
-| `0x61` | `0x61` | CutGemAlt | u8 route, u32 gem key, u32 the uncut gem's inventory, u32 item, u32 inventory and u32 item of the skill gem to put it in (0, 0: none), u8, u8 (`0xff` absent); sent by `0x142122dd0` from the gem cutting `0x140a50190`, `0x140dd6570` | `0x142122dd0` |  | Handled: into the main inventory, or into the socket it names (see 1.0 below) |
-| `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Handled (`InstanceSessionPoe2.WasdAim.cs`: mode 1 is WASD, 0 click-to-move, 2 the cursor's cell, 3 the object under it; answered with the stance and S→C `0x1dc`) |
-| `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122ea0` | 4941 | Handled (wave 12) |
-| `0x67` | `0x67` | SkillConfig | u8 route, u32, u8, 5 bytes, u8 a, [u8 if a], u8 b, [u8 if b], 4 × u8, 24 bytes, 24 bytes; sent by `0x1421225c0`–`0x1421229d0`, the skill menu ("SkillMenuReservationActivate" / "Deactivate"); the last three of the 4 × u8 switch a persistent skill per weapon set; the u8 after the id holds the player's choices for the skill: bit 5 from the gamepad targeting page, 7 from the skill panel, 1, 4 and 6 with the last 24 bytes | `0x1421225c0` (+3) |  | The switch is handled (`SwitchPersistent`; [Spirit](poe2-gem-mechanics.md)); bits 5 and 7 are saved with the skill bar and go back in every `0x66` on 1.0.1; the rest ignored |
-| `0x68` | `0x68` | RebindHud | u8 route; sent by `0x1402dfcd0` (the rebind HUD `0x1402f3e10`) | `0x1402dfcd0` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x6c` | `0x6c` | Resurrect | u8 = the game object's `+0x181` (set before the click, not by the button), u8 0; the death panel `0x1403b42f0`'s button `+0x348` (wave 107) | `0x142122300` | 16 | Handled (wave 23) |
-| `0x70` | `0x70` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
-| `0x71` | `0x71` | HideoutDecorPlace | u8 route, u32 decoration key, u16 x, u16 y, u32 rotation (float bits), u8 variant, u8 flip; sent by `0x140239ce0` ("FourHideoutDecorPlace") | `0x1421251d0` |  | Ignored (framed from the catalogue; no handler); no hideout is served; answer: none (the doodad object) |
-| `0x72` | `0x72` | HideoutDecorPlaceFrom | as 0x71, then u32 the object moved; sent by `0x140239ce0`, `0x140237baa`, `0x140238a58` | `0x142125250` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x74` | `0x74` | HideoutDecorUpdate | u8 route, u32 object, u16 x, u16 y, u8 variant << 1 / flip, u32 rotation; sent by rotate / alternate / move (`0x14023afb1`, `0x14023b159`) | `0x142106b30` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x75` | `0x75` | HideoutDecorSelect | u8 route, u32 object, u8 (0 select, 1 release); sent by `0x140237c10` ("FourHideoutDecorSelect" / "Deselect") | `0x140237c10` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x76` | `0x76` | HideoutDecorRemove | u8 route, u32 object; sent by `0x14023a750`, `0x1402396e0` ("FourHideoutDecorDelete") | `0x140238570` (+3) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x77` | `0x77` | MtxPanelSelect | u8 route, u32 entry; sent by the MTX panel `0x140920680` / `0x140920a10` | `0x140920680` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0x78` | `0x78` | Cs078 | u8 route, u8; sent by `0x1402261b0` (caller `0x140259770`), second connection | `0x1402261b0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x79` | `0x79` | Cs079 | u8 route, u8; sent by `0x14017abd0`, slot 34 of the game UI vtable `0x142f90fb0` | `0x14017abd0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x7a` | `0x7a` | Salvage | u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item; sent by a grid click while the Salvage Bench's cursor mode `0xd` is on (class `0x1434fb8a0`, writer `0x141f473a0`) | `0x14043cc80` (+1) |  | Framed at 11 bytes; handled (`Game_POE2_BENCHES`, on by default on 1.0; wave 106) |
-| `0x7b` | `0x7b` | KeyedCosmeticPick | u8 route, u32 key, u8 MicrotransactionSlot, u32 record, u8 option; sent by the keyed cosmetics panel (vtable `0x14316a5f0`, `0x140ea1a10`, `0x140ea2290`; PoE1's 0x1f9 with a key) | `0x140ea1a10` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none (S→C 0x86–0x8b fill its state) |
-| `0x7c` | `0x7c` | KeyedCosmeticSkillPick | u8 route, u32, u32, u8; sent by `0x140ea2200` (the MTX panel at `0x14092162b`) | `0x140ea2200` |  | Offline notice when enabled. No change to skill binding or character stats. |
-| `0x7d` | `0x7d` | KeyedCosmetic7d | u8 route, u32 key, u32; sent by `0x140ea2320` | `0x140ea2320` |  | Ignored (framed from the catalogue; no handler) |
-| `0x7e` | `0x7e` | KeyedCosmetic7e | u8 route, u32 key, u8, u8; sent by `0x140ea1aa0` | `0x140ea1aa0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x7f` | `0x7f` | KeyedCosmetic7f | u8 route, u32 key, u32, u8; sent by `0x140ea1b30` | `0x140ea1b30` |  | Ignored (framed from the catalogue; no handler) |
-| `0x80` | `0x80` | KeyedCosmetic80 | u8 route, u32 key, u32, u8; sent by `0x140ea2520`, when the value changes | `0x140ea2520` |  | Ignored (framed from the catalogue; no handler) |
-| `0x81` | `0x81` | KeyedCosmeticFlag | u8 route, u32 key, u8; sent by `0x140ea2050` (kept at the entry +0x5d9) | `0x140ea2050` |  | Ignored (framed from the catalogue; no handler) |
-| `0x82` | `0x82` | KeyedCosmeticReset | u8 route, u32 key; sent by `0x140ea24a0` | `0x140ea24a0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x83` | `0x83` | DisplayCasePlace | u8 route, u32 display case, u32 cursor inventory, u32 item; sent by the ItemDisplayCase panel `0x1405bb3c0` → `0x1405d8500`; Ctrl + click `0x142126230` | `0x1405d8500` (+1) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x84` | `0x84` | DisplayCaseToggle | u8 route, u32 case, u8; sent by `0x1405d83e0` / `0x1405d8470` | `0x1405d83e0` (+1) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x85` | `0x85` | DisplayCaseDestroyItem | u8 route, u32 case; sent by the confirmation `0x1405bb7f0` ("Destroy") | `0x1405d5670` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
-| `0x8c` | `0x8c` | UseFlaskSlot | u8 route, u32 flask bar slot | `0x14211f900` | 15 | Handled (build 26744644 flask keys) |
-| `0x8d` | `0x8d` | UseFlaskSlotOnObject | u8 route, u32 flask bar slot, u32 target; sent by `0x14211f9c0` from the input `0x140184cc0` | `0x14211f9c0` |  | Ignored (framed from the catalogue; no handler); answer: as 0x8c |
-| `0x8e` | `0x8e` | UseFlaskSlotAt | u8 route, u32 slot, i32 x, i32 y; sent by `0x140184cc0` mode 4 | `0x140184cc0` |  | Ignored (framed from the catalogue; no handler); answer: as 0x8c |
-| `0x8f` | `0x8f` | UseItemOn | u8 route, 4 × u32 | `0x14211faa0` | 27 | Handled (currency, waves 39, 72) |
-| `0x90` | `0x90` | UseTypeOn | u8 route, u32 used item type (HASH32), u32 target inventory, u32 target, u8, u32 inventory, u16 x, u16 y (live on 1.0.1, wire `0x9b`: 0, 1, 1, 0); 1.0: `0x1424f4ef0` from `0x140513b00` and `0x140bff270`, a use that names the currency by its type and cell | `0x14211f870`, 1.0 `0x1424f4ef0` | 2 (1.0.1) | Handled: as `0x8f` with the first item of that type in the main inventory |
-| `0x91` | `0x91` | UseItemOnItem6 | u8 route, 6 × u32; sent by `0x14047e7e0` (quality `0x14047cb30`) | `0x14047e7e0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x92` | `0x92` | UseItemOnObject | u8 route, u32 inventory, u32 item (the cursor orb), u32 object; sent by a world click with an orb on the cursor `0x14017b060` (chest, monolith, monster, ground item), gamepad `0x140449810` | `0x14211fc60` |  | Handled for a strongbox (off with Game_POE2_STRONGBOXES=0), not seen live; other objects are refused; answer: the box removed and created again (`0x2fa`, `0x2f7`), the item spent (`0xde`) |
-| `0x93` | `0x93` | UseItemOnAtlasNode | u8 route, u32 inventory, u32 item, u32, u32 (the node key); sent by the endgame map `0x140bb68e0`, gamepad `0x140450360` | `0x14211fcd0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x95` | `0x95` | UseItemOnObjectCell | u8 route, u32, u32 object, u32 inventory, u16 x, u16 y; sent by `0x14017b060` with cursor flags +0x4b8 and +0x4e0 | `0x14017b060` |  | Ignored (framed from the catalogue; no handler) |
-| `0x99` | `0x99` | GridStackPickUp | u8 route, u32 inventory, u32 item, u32 count, 3 × u8 (the grid's left click `0x140456dd0` sends it for any item with a Stack component, the count min(stack, the type's Stack maximum); the split window the count chosen) | `0x142122030` |  | Handled: takes the count, at most one stack of the item's size ("Special stash tabs", `Game_POE2_TAB_STACKS`) |
-| `0x9a` | `0x9a` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
-| `0x9d` | `0x9d` | FriendRequestAnswer | u8 route, wstr name, u8 list, u8 op: (0,0) request `0x142104630`, (0,1) remove `0x140a6d7e0`, (0,2) accept `0x140a6d6f0` ("FourSocialFriendAccept"), (1,0) ignore `0x140c15ef0`, (1,1) unignore `0x140c15fe0`; chat commands 23–25, 16–19 | `0x140a6d6f0` (+5) |  | Ignored (wave 87 had it as 0x200: the accept pair 00 02 read as an id); answer: none |
-| `0x9f` | `0x9f` | FriendNote | u8 route, wstr friend, wstr note; sent by FriendNoteEditor `0x140d4a5c0` on Enter | `0x140d4a5c0` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xa0` | `0xa0` | MapDeviceTalk | u8 route, u8, u32 device object (WorldScreen::RequestMapDeviceTalk lambda `0x140bf7310`; also `0x140bb1190`) | `0x1421233f0` |  | Ignored (framed from the catalogue; no handler) (wave 105: decoded statically; no map device is served) |
-| `0xa1` | `0xa1` | ChooseTalk | u8 route, u8 option | `0x1405f74a0` (+1) | 20 | Handled (wave 27) |
-| `0xa4` | `0xa4` | CloseTalk | u8 route | `0x142123460` | 21 | Handled (wave 27) |
-| `0xa9` | `0xa9` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | `0x14047c3c0` | 2 | Handled (waves 41, 71); with the reward window open, assumed to be the pick of a choice (wave 102, PoE1's; not seen live) |
-| `0xaa` | `0xaa` | ShopOther | u8 route, 4 × u32, u8, u8 | `0x14047c5b0` |  | Handled (framed) |
-| `0xab` | `0xab` | BuyQuantity | u8 route, u32 item, u32 inventory, u8 tab, u8 flags, compact u32 count, u16 sequence; sent by the vendor `0x14064f540` / `0x142123610` | `0x1421234d0` |  | Handled; answer: as 0xa9 |
-| `0xac` | `0xac` | Cs0AC | u8 route; sent by `0x140df9390` | `0x140df9390` |  | Ignored (framed from the catalogue; no handler) |
-| `0xad` | `0xad` | CtrlClickSell | u8 route, u32 item, u8 | `0x140476f80` | 3 | Handled (wave 52); on a reward window choice, its pick (wave 102, assumed) |
-| `0xae` | `0xae` | SellHeld | u8 route | `0x1404881f0` | 16 | Handled (wave 44) |
-| `0xb5` | `0xb5` | PartyTeleport | u8 route, wstr name; sent by `0x14211ffa0` ("FourSocialPartyTeleportStart") | `0x14211ffa0` |  | Ignored (framed from the catalogue; no handler); no party; answer: an area change ("FourSocialPartyTeleportEnd" in `0x1421317e0`) |
-| `0xb6` | `0xb6` | PartyInvite | u8 route, wstr name; sent by `0x14211fe30` ("FourSocialPartySend"), command 22 | `0x14211fe30` |  | Ignored (framed from the catalogue; no handler); no party; answer: none |
-| `0xb7` | `0xb7` | PartyKick | u8 route, wstr name; sent by command 26 KickPartyMember, `0x140b26410`, `0x140c43330` | `0x140b26410` (+2) |  | Ignored (framed from the catalogue; no handler); no party |
-| `0xb8` | `0xb8` | PartyInviteAccept | u8 route, u32 party; sent by `0x140b23810`, `0x140c7aad0`, `0x1403320f0`, `0x140aed190`, `0x140b25530` | `0x1403320f0` (+4) |  | Ignored (framed from the catalogue; no handler); no party |
-| `0xb9` | `0xb9` | PartyLeave | u8 route, u32 party; sent by `0x1421200d0` ("FourSocialPartyDecline") | `0x1421200d0` |  | Ignored (framed from the catalogue; no handler); no party |
-| `0xba` | `0xba` | ServerSlashCommand | u8 route, wstr the text after "/"; sent by `0x14211e460`: a "/" line the local matcher does not take | `0x140c43260` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xbb` | `0xbb` | SetPartyDescription | u8 route, wstr, u8 chat language; sent by `0x142124350`, command 27 | `0x142124350` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xbc` | `0xbc` | EnterUiState | u8 route, u8, u8 (three builders: panels 0x140ae4264, 0x140b2660a, local player 0x142120490) | `0x140ae4210` (+2) | 143 | Ignored (sent on entering) |
-| `0xc1` | `0xc1` | SocialSelect | u8 route, u32 entry; sent by the social panel `0x140afe4e0` / `0x140afe5a0` | `0x140afe4e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0xcc` | `0xcc` | SetChatLanguage | u8 route, u8 language; sent by `0x142124430` ("chat_language") | `0x142124430` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xcf` | `0xcf` | InstanceChooserAnswer | u8 route, u8 choice; sent by InstanceChooserWindow `0x140d76570` / `0x140d7ae80` | `0x140d76570` (+1) |  | Ignored (framed from the catalogue; no handler); the server sends no instance list; answer: the transfer to the instance chosen |
-| `0xd0` | `0xd0` | CreateTownPortal | u8 route (the HUD's "Create a Portal to Town"; not sent while the player's `+0x8c08` is set or its stat `disable_player_portals` is not 0; input action 0x42 in `0x14016ff10`, the controller menu `0x140176950`) | `0x1421236f0` | 5 | Handled ("Town portal": the BasicTownPortal cast `0x1c8` skill `0x20009759`, the portal, S→C `0xb2`; `+0x8c08` is an input lock set by S→C `0x96`, not by the cast, so presses during the cast arrive and the server ignores them until its `lock_cancelling` ends, 2.21 s) |
-| `0xd1` | `0xd1` | Cs0D1 | u8 route, u32; sent by `0x140c85760` (sets a pending flag +0x390 first), `0x140de34a0`, `0x140de9e70` (trade window) | `0x140c85760` (+2) |  | Ignored (framed from the catalogue; no handler); answer: not settled |
-| `0xd2` | `0xd2` | TradeAnswer | u8 route, u32, u8 | `0x1406520e0` (+18) | 4 | Handled (wave 44) |
-| `0xd3` | `0xd3` | TradeOffer | u8 route, u32, u32, u16, 4 × u8 | `0x142123800` (+1) |  | Handled (wave 44) |
-| `0xd4` | `0xd4` | TradeMove | u8 route, u32, u32, u8, u8 | `0x140481210` (+1) |  | Handled (wave 44) |
-| `0xd5` | `0xd5` | TradeMoveAlt | u8 route, u32 item, u32 grid inventory, u8, u8; sent by the trade grid `0x140479a60`, the other branch of 0xd6 | `0x140479a60` |  | Ignored (framed from the catalogue; no handler); answer: as 0xd6 |
-| `0xd6` | `0xd6` | TradeMoveAll | u8 route, u32, u32, u8, u8 | `0x140479a60` (+1) |  | Handled (wave 44) |
-| `0xd7` | `0xd7` | TradeAccept | u8 route, ... | `0x140de7c20` |  | Handled (wave 44) |
-| `0xd8` | `0xd8` | TradeUnaccept | u8 route, u16 | `0x140de7c20` |  | Handled (wave 44) |
-| `0xdb` | `0xdb` | TradeRequest | u8 route, u32 player object; sent by command 28 InitiateTrade | `0x142124ce0` |  | Ignored (framed from the catalogue; no handler); no other player; answer: none |
-| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
-| `0xea` | `0xea` | SetStatus | u8 route, wstr; sent by command 21 SetStatus, the status box `0x140b0c340` | `0x140ae0a10` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Handled (saved with the account) |
-| `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), wstr | `0x142103490` | 8 | Handled (wave 57) |
-| `0xee` | `0xee` | ColourStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), u32 colour | `0x1402ab8e0` |  | Handled (wave 57) |
-| `0xef` | `0xef` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Handled (saved with the account) |
-| `0xf1` | `0xf1` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
-| `0xf2` | `0xf2` | StashFolderDelete | u8 route, u8 kind, u16 folder; sent by `0x1402ac600` | `0x1402ac600` |  | Handled (saved with the account) |
-| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Handled (saved with the account) |
-| `0xf4` | `0xf4` | StashTabAffinities | u8 route, u8 kind, u16 tab, u8 n, n × (u8 affinity, u8 on) | `0x1402a0750` (+1) |  | Handled (saved with the account) |
-| `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y (a node's Location; the Traverse button of its popup on the Atlas panel, 1.0 `0x140dc9dc0`) | `0x140c07300` (+1) |  | Handled with `Game_POE2_ENDGAME=1`: refused with a chat line, nothing opened or spent (WORLD-10, not seen live) |
-| `0xf9` | `0xf9` | Cs0F9 | u8 route, u8 | `0x1404ef5b0` |  | Ignored (framed from the catalogue; no handler) |
-| `0xfa` | `0xfa` | Cs0FA | u8 route, u32, u32 | `0x140642760` |  | Ignored (framed from the catalogue; no handler) |
-| `0xfb` | `0xfb` | Cs0FB | u8 route, u8 | `0x140628170` (+2) |  | Ignored (framed from the catalogue; no handler) |
-| `0xfe` | `0xfe` | SwapWeaponSet | u8 route, u8 set | `0x142124600` | 1 | Handled |
-| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2; its raw u64 is the Map page shown (sub-stash key) | `0x142123fe0` | 7 | Handled (wave 52; sub-stashes) |
-| `0x102` | `0x102` | QuickDepositAffinity | see InstanceStashPoe2 | `0x142124100` |  | Handled (wave 52) |
-| `0x103` | `0x103` | Cs103 | u8 route, u8, u16, u32 | `0x140498310` (+8) |  | Ignored (framed from the catalogue; no handler) |
-| `0x106` | `0x106` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
-| `0x107` | `0x107` | CtrlClickMapDevice | u8 route, u32, 4 × u8, u32 | `0x142123b30` |  | Ignored (framed from the catalogue; no handler) (no map device is served) |
-| `0x108` | `0x108` | Cs108 | u8 route, u32, u8, u8 | `0x142123c30` |  | Ignored (framed from the catalogue; no handler) |
-| `0x109` | `0x109` | Cs109 | u8 route, u32 item, u8 (0x80 from the main inventory) | `0x140476f80` | Ctrl + click with the Verisium Anvil open | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x10a` | `0x10a` | CtrlClickThreeToOne | u8 route, u8 from-output, u8 from-main, u32 BE item (0,1 from the main inventory, 0,0 from the input, 1,0 from the output; class `0x1434fbb30`), with the Reforging Bench open | `0x140476f80` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x10b` | `0x10b` | CtrlClickDivinationTrade | u8 route, u32, u8, u8 | `0x140476f80` |  | Ignored (framed from the catalogue; no handler) |
-| `0x112` | `0x112` | Cs112 | u8 route, u32, u8, u8 | `0x142123c90` |  | Ignored (framed from the catalogue; no handler) |
-| `0x114` | `0x114` | CtrlClickInstilling | u8 route, u32 item, u8 from the player's inventory, u8 the item's slot (0: the emotions'), u8 and u32 the other side's inventory and tab (1.0 wire `0x126`) | `0x1404aa8c0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x115` | `0x115` | Cs115 | u8 route, u32, u32, u8 | `0x140456ff0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x11f` | `0x11f` | Cs11F | u8 route, u32, u8 | `0x142123e10` |  | Ignored (framed from the catalogue; no handler) |
-| `0x121` | `0x121` | Cs121 | u8 route, u32, u8 | `0x142123cf0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x122` | `0x122` | Cs122 | u8 route, u32, u8 | `0x142123d50` |  | Ignored (framed from the catalogue; no handler) |
-| `0x123` | `0x123` | Cs123 | u8 route, u32, u8, u8 | `0x142123db0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x125` | `0x125` | Cs125 | u8 route, u32, u8, u8 | `0x14047a0b0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x126` | `0x126` | Cs126 | u8 route, u32, u8, u8, u8 | `0x142123f70` |  | Ignored (framed from the catalogue; no handler) |
-| `0x127` | `0x127` | Cs127 | u8 route, u32, u32, u8, u8 | `0x14054f4f0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x128` | `0x128` | Cs128 | u8 route, u32, u8, u32, u8, u8 | `0x142123e70` |  | Ignored (framed from the catalogue; no handler) |
-| `0x129` | `0x129` | Cs129 | u8 route, u32, u8, u32, u8, u8 | `0x142123ef0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x12e` | `0x12e` | Cs12E | u8 route | `0x1408d3850` |  | Ignored (framed from the catalogue; no handler) |
-| `0x131` | `0x131` | Cs131 | u8 route, u16 | `0x1408d37c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x135` | `0x135` | Cs135 | u8 route, b32, u8, u8, wstr, wstr | `0x140db1660` |  | Ignored (framed from the catalogue; no handler) |
-| `0x136` | `0x136` | Cs136 | u8 route, u32, u32 | `0x14041c560` |  | Ignored (framed from the catalogue; no handler) |
-| `0x137` | `0x137` | ChallengesPanel | u8 route, u8 | `0x1404b47b0` (+1) | 4 | Ignored ("challenges_panel") |
-| `0x13d` | `0x13d` | ChatReady | u8 route | `0x141016430` | 78 | Ignored (chat setup 0x141016430, on entering) |
-| `0x140` | `0x140` | ShopPurchase | u8 route, wstr, wstr, u32, u8 | `0x1406bd290` | 3 | Handled (wave 56) |
-| `0x143` | `0x143` | CaravanStop | u8 route, u8 CaravanStops row (StopCaravanTown, from the World panel in the Act 2 caravan) | `0x1415ed500` |  | Handled when Game_POE2_LATER_ACTS=1 (wave 90; not seen live) |
-| `0x144` | `0x144` | ShopBalanceRequest | u8 route | `0x1405a57a0` (+4) | 7 | Handled (wave 56) |
-| `0x145` | `0x145` | ShopPackagePrices | u8 route, wstr, wstr | `0x140763e60` |  | Ignored (framed from the catalogue; no handler) (Steam checkout) |
-| `0x146` | `0x146` | Cs146 | u8 route, str, str, str, str | `0x142107b10` |  | Ignored (framed from the catalogue; no handler) |
-| `0x148` | `0x148` | Cs148 | u8 route | `0x1408441c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x149` | `0x149` | Cs149 | u8 route, wstr, u8 | `0x140834800` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x14c` | `0x14c` | JoinChatChannel | u8 route, u16 channel (0xffff any), u8 kind (0 global, 1 trade), u8, u8 | `0x142138850` | 156 | Ignored (wave 87) |
-| `0x150` | `0x150` | Cs150 | u8 route, str, str, str, str | `0x142107370` |  | Ignored (framed from the catalogue; no handler) |
-| `0x152` | `0x152` | Cs152 | u8 route, u64 | `0x141019fc0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x154` | `0x154` | Cs154 | u8 route, str, str, str, str, str | `0x142107370` |  | Ignored (framed from the catalogue; no handler) |
-| `0x156` | `0x156` | Cs156 | u8 route | `0x142107a90` |  | Ignored (framed from the catalogue; no handler) |
-| `0x15a` | `0x15a` | Cs15A | u8 route, str, str, str | `0x142107d20` |  | Ignored (framed from the catalogue; no handler) |
-| `0x15b` | `0x15b` | ShopPointPackages | u8 route | `0x140763d30` | 20 | Ignored (wave 87; Steam checkout) |
-| `0x160` | `0x160` | GuildCreate | u8 route, wstr | `0x140ab64b0` (+1) | 3 | Handled when Game_POE2_GUILDS=1 (wave 60) |
-| `0x161` | `0x161` | GuildInvite | u8 route, wstr | `0x140a6d5c0` |  | Handled when Game_POE2_GUILDS=1 |
-| `0x162` | `0x162` | GuildAcceptInvite | u8 route, u16 | `0x140ac7370` (+1) |  | Handled when Game_POE2_GUILDS=1 |
-| `0x163` | `0x163` | GuildDeclineInvite | u8 route, u16 | `0x140ac73e0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
-| `0x164` | `0x164` | Cs164 | u8 route, wstr, u8 | `0x140c15df0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x165` | `0x165` | GuildRemoveMember | u8 route, wstr | `0x142104720` |  | Handled when Game_POE2_GUILDS=1 |
-| `0x16d` | `0x16d` | GuildSetStatus | u8 route, wstr | `0x140ab91f0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
-| `0x16e` | `0x16e` | GuildRename | u8 route, wstr | `0x140ab64b0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
-| `0x16f` | `0x16f` | Guild0x16f | u8 route, wstr | `0x140d8b210` |  | Handled when Game_POE2_GUILDS=1 |
-| `0x172` | `0x172` | Cs172 | u8 route, u16, u8, u8, u8 | `0x142103650` |  | Ignored (framed from the catalogue; no handler) |
-| `0x173` | `0x173` | ExitToCharacterSelect | u8 route ("FourLogOut") | `0x14212edb0` | 1 | Handled (wave 87: S→C `0x28` without a reason, then the connection is closed; Game_POE2_EXIT_TO_SELECT=0 turns it off) |
-| `0x178` | `0x178` | TargetLock | u8 route, u8 flags, [u32 object unless flags bit 0] | `0x1401355a0` (+6) | 16 | Ignored (wave 87) |
-| `0x179` | `0x179` | Cs179 | u8 route | `0x142124c00` |  | Ignored (framed from the catalogue; no handler) |
-| `0x17a` | `0x17a` | AreaAudioReady | u8 route (act environment / vocal sounds loader) | `0x140f90670` (+1) | 143 | Ignored (on entering) |
-| `0x17c` | `0x17c` | Cs17C | u8 route, u16 | `0x140645d80` (+2) |  | Ignored (framed from the catalogue; no handler) |
-| `0x17e` | `0x17e` | Cs17E | u8 route | `0x1404fc3d0` (+1) | the Verisium Anvil's Forge | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x188` | `0x188` | Cs188 | u8 route | `0x14051d590` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x18a` | `0x18a` | Cs18A | u8 route | `0x14051dcd0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`: the maps of a Ritual) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
-| `0x190` | `0x190` | Cs190 | u8 route | `0x140e6a520` |  | Ignored (framed from the catalogue; no handler) |
-| `0x194` | `0x194` | Cs194 | u8 route | `0x14062dce0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x198` | `0x198` | Cs198 | u8 route, wstr, u32, u8 | `0x142125070` |  | Ignored (framed from the catalogue; no handler) |
-| `0x19c` | `0x19c` | Cs19C | u8 route, u32, u8 | `0x140c2dec0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x19e` | `0x19e` | Cs19E | u8 route, u8 | `0x142104cb0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x1a1` | `0x1a1` | Cs1A1 | u8 route | `0x140fd0ca0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on; the dodge roll `0x103` answered with its `0x1c8`, PORTING-POE2.md "Dodge roll"; the interact action `0x2000c266` on the healing well since "The healing well"). Options bit 4 (`0x10`): the key is still down, not a new press (1.0: set at `0x1401de159` for every use the held keys' timers repeat, at most every 67 ms, and for no press). It works no switch, order or `InstantNoRepeatWhenHeld` skill, and one that waits goes with the key up |
-| `0x1a6` | `0x1a6` | UseSkillAt | u8 route, i32 x, i32 y (absolute cell), u32 skill; the input action `0x1401863a0` sends it instead of `0x1a5` when its byte `+0x211` has bit 0 (vtable `0x1434fb6c8`) | `0x140184cc0` (+1) |  | Handled (wave 84: framed at 15 bytes, taken as a re-aim of the held skill; not seen live) |
-| `0x1a7` | `0x1a7` | UseSkillOnObject | u8 route, u32 object, u32 skill (vtable `0x1434fb8a0`); the object branch of the same input action | `0x14211f130` |  | Handled (wave 84: framed at 11 bytes, taken as a re-aim onto the object; not seen live) |
-| `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1b0` | 3193 | Handled (re-aim of a held use; the dodge roll's are ignored: its action's `+0x128` is a no-op) |
-| `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | `0x14211f1b0` |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
-| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | `0x14211f1b0` | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster, also through a heavy stun; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
-| `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
-| `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
-| `0x1b3` | `0x1b3` | Cs1B3 | u8 route | `0x14211f490` |  | Ignored (framed from the catalogue; no handler) |
-| `0x1b4` | `0x1b4` | Cs1B4 | u8 route | `0x1406363f0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x1bb` | `0x1bb` | AsyncTradeSetPrice | u8 route, u32 BE inventory, u32 BE item (bit 31: a note follows), wstr note (written always; writer `0x141f51ef0` jumps to `0x141d08330`) | `0x140251bf0` (+2) |  | Handled (wave 109: the price on a Merchant's tab item or the held item) |
-| `0x1bc` | `0x1bc` | AsyncTradePriceAndMove | u8 route, u8 (source inventory +0x144 = 0x61), u32 BE item, wstr note, u32 BE tab inventory, u8 x, u8 y (writer `0x141f521e0`) | `0x140c8eb00` |  | Handled (wave 109: a main inventory item priced into a Merchant's tab) |
-| `0x1ff` | `0x1ff` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
-| `0x200` | `0x200` | InputDevice (AppStateByte in the generated layouts) | u8 route, u8 the input device used from now on: 0 none, 1 mouse and keyboard, 2 gamepad, 3 touch, 4 WASD (names at `0x1439920b0`); sent when it changes (build 27643583: `0x141894c80`, wire `0x21b`). The opening's last byte names the first one in its low four bits | `0x14164a8e0` | 3 | Handled on 1.0.1: S→C `0x2f9` to the Player component, u16 LE flags `0x1000`, u8 the device for 2 and 3, else 0 (`+0x44f`; reader `0x1420f6360`, creation `0x1420f4f19`). With 2 or 3 the client stands still for an action without an enemy as the target (`0x1422211f7`; `PlayerInputPoe2.cs`). Not seen live |
-| `0x205` | `0x205` | Cs205 | u8 route, u32, u32 | `0x14046d3c0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x206` | `0x206` | Cs206 | u8 route, u32, u32 | `0x140456f10` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x208` | `0x208` | Cs208 | u8 route, u32, u32 | `0x14048bde0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x20b` | `0x20b` | Shop0x20b | u8 route, u32 (shop window 0x1408b2be0) | `0x1408b2be0` | 2 | Ignored (wave 87) |
-| `0x20d` | `0x20d` | Shop0x20d | u8 route, u32 | `0x1408b2c60` | 2 | Ignored (wave 87) |
-| `0x211` | `0x211` | Shop0x211 | u8 route, u32 | `0x1408b2ce0` | 2 | Ignored (wave 87) |
-| `0x213` | `0x213` | Cs213 | route:u8 u32 nc(u8) | `0x1408b2d60` |  | Ignored (framed from the catalogue; no handler) |
-| `0x215` | `0x215` | Cs215 | route:u8 u32 nc(u8) str | `0x1408b2e10` |  | Ignored (framed from the catalogue; no handler) |
-| `0x217` | `0x217` | Cs217 | u8 route, u32, str | `0x1408b33a0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x219` | `0x219` | Cs219 | u8 route, u32, str, u8 | `0x1408b3470` |  | Ignored (framed from the catalogue; no handler) |
-| `0x21b` | `0x21b` | Cs21B | u8 route, u32, str, u8 | `0x1408b3220` |  | Ignored (framed from the catalogue; no handler) |
-| `0x21d` | `0x21d` | Cs21D | u8 route, u32, u64 | `0x1408b3310` |  | Ignored (framed from the catalogue; no handler) |
-| `0x221` | `0x221` | InstanceDetailsReady | u8 route (after "Got Instance Details from login server") | `0x14101be30` | 142 | Ignored (on entering) |
-| `0x224` | `0x224` | Cs224 | u8 route, u32 | `0x14080ea60` |  | Ignored (framed from the catalogue; no handler) |
-| `0x225` | `0x225` | ShopListsRequest | u8 route, u8 | `0x1406a1c60` (+7) | 7 | Handled (wave 56) |
-| `0x22a` | `0x22a` | Cs22A | u8 route, u8 | `0x140ea7d70` |  | Ignored (framed from the catalogue; no handler) |
-| `0x22b` | `0x22b` | Cs22B | u8 route, u8 | `0x140ea7e20` |  | Ignored (framed from the catalogue; no handler) |
-| `0x22c` | `0x22c` | PickCosmetic | u8 route, u8, u32, u8 | `0x140ea4bd0` (+3) | 1 | Handled (wave 56) |
-| `0x22d` | `0x22d` | Cs22D | u8 route, u32, u32 | `0x140ea70e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x22e` | `0x22e` | Cs22E | u8 route, u32, u8 | `0x140ea7150` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x22f` | `0x22f` | Cs22F | u8 route, u32 | `0x140ea7520` |  | Ignored (framed from the catalogue; no handler) |
-| `0x230` | `0x230` | Cs230 | u8 route, u8, u8 | `0x140ea7740` |  | Ignored (framed from the catalogue; no handler) |
-| `0x231` | `0x231` | Cs231 | u8 route, u32, u8 | `0x140ea77b0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x23a` | `0x23a` | MysteryBoxOpen | u8 route, u32 | `0x140920a10` (+2) | 1 | Handled (wave 58) |
-| `0x23b` | `0x23b` | Cs23B | u8 route, u32, u32, u32, u32, u32 | `0x140465580` |  | Ignored (framed from the catalogue; no handler) |
-| `0x23c` | `0x23c` | Cs23C | u8 route, u32, u32, u32, wstr8 | `0x142126730` |  | Ignored (framed from the catalogue; no handler) |
-| `0x23d` | `0x23d` | TutorialDone | u8 route, u8 code | `0x14016ff10` (+35) | 109 | Handled |
-| `0x23e` | `0x23e` | Cs23E | u8 route, u32 | `0x140da9690` |  | Ignored (framed from the catalogue; no handler) |
-| `0x240` | `0x240` | Cs240 | u8 route, u32, u8 | `0x142126810` |  | Ignored (framed from the catalogue; no handler) |
-| `0x241` | `0x241` | Cs241 | u8 route, u32 | `0x14093d9a0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x244` | `0x244` | Cs244 | route:u8 u16 u16 u8 n16(u32 u16 u16 u16 u8) | `0x142105460` |  | Ignored (framed from the catalogue; no handler) |
-| `0x247` | `0x247` | Cs247 | u8 route, u8, u32 | `0x140ea2120` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x248` | `0x248` | Cs248 | u8 route, u32 | `0x140ea7f50` |  | Ignored (framed from the catalogue; no handler) |
-| `0x249` | `0x249` | Cs249 | u8 route, u32 | `0x140d85580` |  | Ignored (framed from the catalogue; no handler) |
-| `0x24b` | `0x24b` | Cs24B | u8 route, u32 | `0x140d56f80` |  | Ignored (framed from the catalogue; no handler) |
-| `0x24c` | `0x24c` | Cs24C | u8 route, u32, u32, u32 | `0x140d56be0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x24d` | `0x24d` | Cs24D | u8 route, u32, u32 | `0x140e1c2c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x24e` | `0x24e` | Cs24E | u8 route, u32 | `0x140e1c2c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x258` | `0x258` | Cs258 | u8 route | `0x14050b4b0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x259` | `0x259` | Cs259 | u8 route | `0x1404b8b10` |  | Ignored (framed from the catalogue; no handler) |
-| `0x25a` | `0x25a` | Cs25A | u8 route | `0x1404f7560` |  | Ignored (framed from the catalogue; no handler) |
-| `0x25b` | `0x25b` | Cs25B | u8 route, u8, u8, u8 | `0x140d6d1c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x25c` | `0x25c` | Cs25C | u8 route, u8, u8, u8 | `0x140d6d1c0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x25d` | `0x25d` | Cs25D | u8 route, u8 | `0x140d6d5f0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x25e` | `0x25e` | Cs25E | u8 route | `0x140fabac0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x25f` | `0x25f` | Cs25F | u8 route, u8 | `0x140d72390` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x269` | `0x269` | Cs269 | u8 route, u16 | `0x1404dffa0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x26a` | `0x26a` | Cs26A | u8 route, u8, u8 | `0x1404dffa0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x273` | `0x273` | Cs273 | u8 route | `0x1404dfcb0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x278` | `0x278` | WellReveal | u8 route (1.0 wire `0x298`) | `0x140db7f60` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x279` | `0x279` | WellReroll | u8 route (1.0 wire `0x299`) | `0x140db82b0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x27b` | `0x27b` | WellChoose | u8 route, u8 option (1.0 wire `0x29b`) | `0x140db80e0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x280` | `0x280` | Cs280 | u8 route | `0x142126a60` |  | Ignored (framed from the catalogue; no handler) |
-| `0x288` | `0x288` | Cs288 | u8 route, u16 | `0x140d53550` |  | Ignored (framed from the catalogue; no handler) |
-| `0x289` | `0x289` | Cs289 | u8 route, u16 | `0x140d4f1e0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x294` | `0x294` | Cs294 | u8 route | `0x14018faf0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x299` | `0x299` | Cs299 | u8 route, u32, u32 | `0x140e35430` |  | Ignored (framed from the catalogue; no handler) |
-| `0x29f` | `0x29f` | Instil | u8 route, u32 0 (1.0 wire `0x2bf`) | `0x1404aa390` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x2a2` | `0x2a2` | Cs2A2 | route:u8 u32 n16(u32) | `0x140d9e380` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2a7` | `0x2a7` | Cs2A7 | u8 route, u32 | `0x140e3d050` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2aa` | `0x2aa` | Cs2AA | u8 route, u32 | `0x140e3cfe0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2af` | `0x2af` | Cs2AF | u8 route, u32 | `0x140e44f40` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2b5` | `0x2b5` | Cs2B5 | u8 route, wstr, wstr | `0x140704220` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x2b6` | `0x2b6` | Cs2B6 | u8 route, str, str | `0x142107d20` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2b8` | `0x2b8` | Cs2B8 | u8 route, u32, u32, u32 | `0x140480420` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x2b9` | `0x2b9` | Cs2B9 | u8 route, u32 | `0x14051dcd0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2c3` | `0x2c3` | Cs2C3 | u8 route, u32, u8 | `0x140e2e880` (+2) |  | Ignored (framed from the catalogue; no handler) |
-| `0x2c4` | `0x2c4` | Cs2C4 | route:u8 n8(u8) n8(u8) u8 u8 | `0x142125b50` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2c9` | `0x2c9` | Cs2C9 | u8 route, u32, u16 | `0x142126dd0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2cd` | `0x2cd` | ThreeToOneConfirm | u8 route: the Forgemaster's Bench's button (1.0 wire `0x2ee`) | `0x140df9320` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
-| `0x2d0` | `0x2d0` | ForeseeByType | u8 route, u16 number, u32 currency type, u32 inventory, u16 x, u16 y, u32 target inventory, u32 target, u8 (1.0 wire `0x2f1`) | `0x14042e9d0` |  | Handled ([Hinekora's Lock](poe2-crafting-systems.md#hinekoras-lock)) |
-| `0x2d5` | `0x2d5` | Cs2D5: the relic altar's choice | u8 route, u8 (1 = the Serpent Clan's relic, 0 = the Hyena Clan's) | `0x140e20790` |  | `ChooseRelic` (build 27491293: wire `0x2f6`, writer `0x141815010`; not seen live) |
-| `0x2d6` | `0x2d6` | Cs2D6: the Goddess of Justice's choice | u8 route, u8 (1 = left, mana; 0 = right, life) | `0x140e10e70` (+2) |  | `ChooseJustice` (build 27491293: wire `0x2f7`, built at `0x140fac5d0`; not seen live) |
-| `0x2d7` | `0x2d7` | Cs2D7 | u8 route | `0x140fcd750` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2d9` | `0x2d9` | Cs2D9 | u8 route, u8 | `0x1421248d0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2da` | `0x2da` | Cs2DA | u8 route, u8 | `0x1408f4c70` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2df` | `0x2df` | Cs2DF | u8 route, u8, u32, u32, u32 | `0x140449810` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2e0` | `0x2e0` | SalesHistoryRequest | u8 route; sent by the Sales History panel's update `0x140c88eb0` once per session (stash manager +0x3eb0) | `0x140c88eb0` (1.0 wire `0x301`) | 1 | Handled (wave 110): the Sales History; answer: S→C 0x2e1 with new = 0 (sets +0x3eb1, fills the list) |
-| `0x2e4` | `0x2e4` | WithdrawEarnings | u8 route, u32 currency HASH32, u32 amount, u8, u8 (the grid point, likely the cell) (1.0 wire `0x305`, `0x140e506f0`); sent by the Earnings page's lambda `0x140ce7570` | `0x140ce7570` |  | Handled (wave 110, `Game_POE2_EARNINGS`): into the main inventory, 0x2e2; answer: none (the server sends 0x2e2 again) |
-| `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172a80` | 16 | Handled (the dodge roll's key: sent before the roll's `0x1a5` and after its `0x1ac`; its release ends the sprint's hold, `InstanceSessionPoe2.Sprint.cs`) |
-| `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
-| `0x2e9` | `0x2e9` | Cs2E9 | u8 route, u32, u16 | `0x140c3cbb0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x2ea` | `0x2ea` | Cs2EA | u8 route, u8, u16 | `0x140c3c9b0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2ef` | `0x2ef` | Cs2EF | u8 route, u32, wstr, u16, u16 | `0x140d02e90` |  | Ignored (framed from the catalogue; no handler) |
-| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`: the Archon of Corruption's map, sent on the account session's connection) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
-| - | `0x2f1` | Cs2F1 | u8 route, u32 | `0x140d02b20` |  | Ignored (framed from the catalogue; no handler) |
-| `0x301` | `0x304` | Cs304 | u8 route, u32, u16, str | `0x142137f80` |  | Ignored (framed from the catalogue; no handler) |
-| `0x303` | `0x306` | AtlasBlocksRequest | route:u8 n8(u32): on 1.0 (wire `0x327`, writer `0x14216df70`) u8 route, u8 n, n × (i16 x, i16 y, raw): the Atlas blocks to send, on the account session's connection | `0x142108110` |  | Ignored (framed from the catalogue; no handler; WORLD-10: decoded statically) |
-| `0x310` | `0x313` | Cs313 | u8 route, u16, str | `0x14215c790` |  | Ignored (framed from the catalogue; no handler) |
-| `0x31a` | `0x31d` | Cs31D | u8 route, u32, u8 | `0x140a6f0c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x31c` | `0x31f` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
-| `0x31e` | `0x321` | ClientErrorReport | u8 route, u16 n, n ASCII ("Buffer Underflow") | `0x1401102b0` | 5 | Handled (wave 87: logged) |
-| `0x323` | `0x326` | Cs326 | u8 route, u8, u8 | `0x1421247b0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x338` | `0x33b` | Cs33B | u8 route | `0x1406574e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x33a` | `0x33d` | Cs33D | u8 route, u32, u32, u32, u32 | `0x14211c800` |  | Ignored (framed from the catalogue; no handler) |
-| `0x33b` | `0x33e` | Cs33E | u8 route, u32 | `0x1403314b0` (+2) |  | Ignored (framed from the catalogue; no handler) |
-| `0x33d` | `0x340` | Cs340 | u8 route, u32, u8, u8, u8, u8, u8 | `0x1402fbbe0` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x340` | `0x343` | Cs343 | u8 route, u32, u32 | `0x14030ef90` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x341` | `0x344` | Cs344 | u8 route, u32 | `0x14030ef90` (+3) |  | Ignored (framed from the catalogue; no handler) |
-| `0x346` | `0x349` | Cs349 | u8 route, u32 | `0x140310e00` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x351` | `0x354` | CheckpointListRequest | u8 route | `0x140f28e30` | 286 | Handled: answered with the checkpoint list, S→C wire `0x355` (wave 86 follow-up) |
-| `0x353` | `0x356` | CheckpointTravel | u8 route, u8 the area map node's number (0 the waypoint, checkpoints 1 and up) | `0x140d05970` |  | Handled: travel beside it (wave 86 follow-up, not seen live) |
-| `0x355` | `0x358` | Leaving | u8 route, u16 BE n, n bytes: u16 6 and the 0x360-byte client report (struct `0x1411ece60`; writer slot 1 `0x141f56400`); 871 bytes live | `0x14212f340` | 96 | Handled (framed whole by wave 108; the report is not read) |
-| `0x356` | `0x359` | Cs359 | u8 route | `0x140110480` |  | Ignored (framed from the catalogue; no handler) |
-| `0x357` | `0x35a` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |
-| `0x359` | `0x35c` | Cs35C | u8 route, u32, u32, u8, str8 | `0x1421082c0` |  | Ignored (framed from the catalogue; no handler) |
-| `0x35a` | `0x35d` | Cs35D | u8 route, u32, u32 | `0x14025d830` |  | Ignored (framed from the catalogue; no handler) |
-| `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9340` (+3) |  | Ignored (framed from the catalogue; no handler) (wave 105) |
-| `0x35f` | `0x362` | ShopEventLog | u8 route, u16 BE n, n event bytes (the shop's buttons append one byte each; event `0x28` sends; writer slot 1 `0x141f56bd0`) | `0x1406f57b0` | 3 | Ignored (wave 108: framed; the builder waits for nothing) |
-| `0x361` | `0x364` | AllocateGenesisPassive | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, the Genesis Tree, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
-| `0x362` | `0x365` | RefundGenesisPassive | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2, a refund) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
-| `0x364` | `0x367` | Cs367 | u8 route, u32, u32 | `0x14043cc80` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`: Delirium's map) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
-| `0x36a` | `0x36d` | Cs36D | u8 route, u32, u8 | `0x140fce010` (+1) |  | Ignored (framed from the catalogue; no handler) |
-| `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench, `1` the stash, `2` the guild stash: on 1.0 the panel `0x140a54950` takes them from its table `0x143590238`, static; writer `0x1415ecae0`) | `0x140de1090` (+1) |  | Framed at 4 bytes; handled (`Game_POE2_BENCHES`, on by default on 1.0; wave 106; `CloseUiId` is code `0x36e`) |
+| `0xe` | `0x13` | InstanceHello | u64 digest, u32 time, u32 (connection +0x2108 → +0x50), u32 0, u8 (no route); sent by the instance connection `0x14212f1b0`, after 0x0f | `0x14212f1b0` |  | Handled by the Gateway's plaintext opening; answer: S→C 0x11 (the opening) |
+| `0xf` | `0x14` | InstanceTicket | u32 ticket (connection +0x2108 → +0x54; no route); sent by the instance connection `0x14212f1b0`, first message | `0x14212f1b0` |  | Handled by the Gateway's plaintext opening; answer: S→C 0x11 |
+| `0x12` | `0x17` | ChatLinkItem | u8 route, u32 a, u32 b, u8 index, u8; sent by `0x1401cac50`: an item linked in a chat line (variant 0, through `0x14211c790`), before its 0x16 | `0x14211c790` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x13` | `0x18` | SetMtxPreference | u8 route, u32 record (0 none); sent by the MTX panel `0x1406e9c80` (MTXTypeGameSpecific), `0x140942ca0`, `0x140942d10` | `0x1406e9c80` (+2) |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x14` | `0x19` | ChatLinkObject | u8 route, u32 id, u8 index, u8; sent by `0x1401cac50`, a chat line link of variant 1 | `0x1401cac50` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x15` | `0x1a` | ChatLinkOther | u8 route, u32 id, u8 index; sent by `0x1401cac50`, a chat line link of another variant | `0x1401cac50` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x16` | `0x1b` | Chat | u8 route, wstr line | `0x14211e460` | 369 | Handled (/points, guild commands; other lines ignored) |
+| `0x17` | `0x1c` | ChatCommand | u8 route, u8 command (Commands row + 1), wstr argument (at most 300 characters, 1000 for `0x36`); sent by the chat box's matcher `0x14211cc30` for a Commands row with SendsGenericCommandPacket, and by `0x14211e270` | `0x14022baf0` (+2) |  | Handled (wave 108): command 9 DestroyCursorItem (the town popup's Destroy, or `/destroy`) removes the cursor item; the other commands (/played, /age, /remaining, /deaths, /whois, /itemlevel …) are read and get no answer |
+| `0x1b` | `0x20` | Disconnecting | u8 route, u8 (0 quit); sent by `0x14212edb0` / `0x14100c9b0` before closing the socket; `0x140f7f250` sends 1 without closing | `0x140f7f250` (+2) |  | Ignored (framed from the catalogue; no handler); the socket closes; answer: none |
+| `0x1c` | `0x21` | LatencyTick | u8 frames behind, u32 (the HNC side channel, changes every send) | - | 173833 | Handled: the Gateway answers each with S→C `0x1d`, or the client's F1 network graph climbs (`Game_POE2_HEARTBEAT_ANSWER`, on; see "The heartbeat's answer") (every 100–500 ms; not catalogued: built outside the send helper) |
+| `0x26` | `0x2b` | SkillOnObjectAlt | u8 route, u32 object, u32 skill, u16 action sequence, u16 flags; sent by slot 2 of vtable `0x1433ba318` (`0x1416fd930`), sets player +0x7662 like 0x1a6 | `0x1416fd930` |  | Ignored (framed from the catalogue; no handler); answer: the action (as 0x1a5), not traced |
+| `0x27` | `0x2c` | SkillAtCellAlt | u8 route, u32 x, u32 y, u32 skill, u16, u16; sent by as 0x26 without a target object | `0x1416fd930` |  | Ignored (framed from the catalogue; no handler); answer: as 0x1a6, not traced |
+| `0x2a` | `0x2f` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
+| `0x2b` | `0x30` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
+| `0x2c` | `0x31` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
+| `0x2d` | `0x32` | PassiveTreeAction | u8 route, u8 tree, u16 node, u64, u32, u32; sent by `0x14211ebe0` from the tree UIs `0x140ce1680`, `0x140cfcfd0` (PassivesHighlight); meaning not settled | `0x14211ebe0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x35` | `0x3a` | QuickEquip | u8 route, u8 kind, kind 0: 3 × u32 (grid inventory, item, u32), kind 1: 2 × u32; sent by the gamepad inventory `0x140449810` / `0x14044ead0`; live on 1.0.1 (wire `0x3a`) 16 bytes: u8 route, u8, u32 inventory, u32 item, u32 target inventory | `0x140449810` (+1) | 14 (1.0.1) | Handled on 1.0: the gamepad's inventory equips the item, the worn one takes its place |
+| `0x38` | `0x3d` | Place | u8 route, u32 inventory, u32 item, u32 socket, u8 flags, u8 inherent skill, u16 | `0x1421231c0` (+1) |  | 19 bytes. On 1.0 (wire `0x3d`), take a jewel or support onto the empty cursor. Legacy socket clicks and the grid fallback use place. |
+| `0x39` | `0x3e` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket, or a held rune, soul core or idol into a socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
+| `0x3c` | `0x41` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
+| `0x3e` | `0x43` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
+| `0x3f` | `0x44` | RefundAllPassives | u8 route; sent by `0x142122130` (1.0: wire `0x44`, `0x1424f7f10`; class `0x143a866b0`, as `0x48`), the character tab's reset (BUILD-07, read from the client's code, not seen live) | `0x142122130` |  | Handled (wave 28, as `0x48`) |
+| `0x40` | `0x45` | FirstAscendancyChoice | u8 route, u8 Ascendancy row (pointer / 0x1a0), `0x41`'s fields and class; sent by `0x1421221a0` ("AscendancyChoiceResponse"). On 1.0 (wire `0x45`, `0x1424f7f80`, from `0x140ea8286`) the choice of a character without an ascendancy, and of any row with a BaseAscendancy | `0x1421221a0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` once a trial has earned it (not seen live) |
+| `0x41` | `0x46` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); on 1.0 (wire `0x46`, `0x140ea8200`) only to change an ascendancy, the first choice and a row with a BaseAscendancy being `0x40` | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` when a change is allowed and paid for (wave 101, not seen live) |
+| `0x46` | `0x4b` | AllocateAtlasPassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, the Atlas tree, sent to the `[+0x1b0]` connection (route `+0x3a54`) (BUILD-07) | `0x1409a5390` |  | Read and logged (wave 101) |
+| `0x47` | `0x4c` | RefundAtlasPassive | u8 route, u16 BE node; mode 1 as `0x46`, a refund (BUILD-07) | `0x1409a5390` |  | Read and logged (wave 101) |
+| `0x48` | `0x4d` | ResetAtlasPassives | u8 route; on 1.0 (wire `0x4d`, `0x140b58400`) sent to the `[+0x1b0]` connection from the Atlas tab. Until BUILD-07 taken for the character's, `0x3f` | `0x1409d3ac0` |  | Read and logged (BUILD-07) |
+| `0x4b` | `0x50` | AtlasNodeSelect | u8 route, u16 node; sent by `0x140c4a350` / `0x140c4a410`, on the second connection | `0x140c4a350` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x4c` | `0x51` | AtlasKeystone | u8 route, u8; sent by the Atlas keystones menu `0x140c36640` ("AtlasKeystonesMenuTitle"), `0x140c16150`, `0x140c38b20` | `0x140c16150` (+2) |  | Ignored (framed from the catalogue; no handler) |
+| `0x55` | `0x60` | GridItemAction | u8 route, u32 inventory, u32 item (3 flag bits merged by the bit writer), u8, u8, u8; sent by `0x14211ec70` from the grids `0x14047c650`, `0x140485950`, `0x1417aec60`; meaning not settled | `0x14211ec70` |  | Ignored (framed from the catalogue; no handler) |
+| `0x58` | `0x63` | SkillUi58 | u8 route, u16; sent by slot 2 of vtable `0x142fc03a8` (`0x140332320`) | `0x140332320` |  | Ignored (framed from the catalogue; no handler) |
+| `0x59` | `0x64` | Cs059 | u8 route, u32, u32; sent by `0x14026c870`; meaning not settled | `0x14026c870` |  | Ignored (framed from the catalogue; no handler) |
+| `0x5b` | `0x66` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x1404206d0` (+8) | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
+| `0x5c` | `0x67` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x142122360` | 13 | Handled (wave 21) |
+| `0x5d` | `0x68` | BindInteract | u8 route, u8 gamepad button (0-23) to interact with; sent by `0x1402e1be0` ("ConsoleSkillBind1") | `0x1402e1be0` |  | Handled: answered with S→C `0x6a`, which sets it (`InstanceSessionPoe2.Gamepad.cs`; decoded on 1.0.1) |
+| `0x5e` | `0x69` | GamepadTargetingSetting | u8 route, u16 options: bit 0 targeting on; bits 1-3 the page in use (the client's own, sent as 0); melee bits 4-7 and ranged 8-11: large selection area, distance weighting, aim overrides the soft lock, combat direction first; melee bits 12-13 and ranged 14-15 the threat bias (off, low, medium, high). Sent after each change by `0x142122b80` (build 27643583: `0x14250cfd0`); kept at player +0x7b34 (`+0x7e14`), 0 at the start of a session | `0x142122b80` |  | Handled on 1.0.1: saved with the skill bar and sent back on entering, the same message S→C (`0x1425014c6`); no answer. Only the client's input and interface code reads the options: it picks the target and names it in the use, so the server's hits do not depend on them. Not seen live |
+| `0x5f` | `0x6a` | CutGem | u8 route, u32 gem key, u32 the uncut gem's inventory (`1` main, `0x800`+ a stash tab), u32 item | `0x140a50190` (+1) | 1 | Handled (wave 30; from a stash tab too: live `005F 00 900D0738 00000800 00000005`) |
+| `0x60` | `0x6b` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
+| `0x61` | `0x6c` | CutGemAlt | u8 route, u32 gem key, u32 the uncut gem's inventory, u32 item, u32 inventory and u32 item of the skill gem to put it in (0, 0: none), u8, u8 (`0xff` absent); sent by `0x142122dd0` from the gem cutting `0x140a50190`, `0x140dd6570` | `0x142122dd0` |  | Handled: into the main inventory, or into the socket it names (see 1.0 below) |
+| `0x62` | `0x6d` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Handled (`InstanceSessionPoe2.WasdAim.cs`: mode 1 is WASD, 0 click-to-move, 2 the cursor's cell, 3 the object under it; answered with the stance and S→C `0x1dc`) |
+| `0x63` | `0x6e` | DirectionMove | u8 route, compact ints, u8 | `0x142122ea0` | 4941 | Handled (wave 12) |
+| `0x67` | `0x72` | SkillConfig | u8 route, u32, u8, 5 bytes, u8 a, [u8 if a], u8 b, [u8 if b], 4 × u8, 24 bytes, 24 bytes; sent by `0x1421225c0`–`0x1421229d0`, the skill menu ("SkillMenuReservationActivate" / "Deactivate"); the last three of the 4 × u8 switch a persistent skill per weapon set; the u8 after the id holds the player's choices for the skill: bit 5 from the gamepad targeting page, 7 from the skill panel, 1, 4 and 6 with the last 24 bytes | `0x1421225c0` (+3) |  | The switch is handled (`SwitchPersistent`; [Spirit](poe2-gem-mechanics.md)); bits 5 and 7 are saved with the skill bar and go back in every `0x66` on 1.0.1; the rest ignored |
+| `0x68` | `0x73` | RebindHud | u8 route; sent by `0x1402dfcd0` (the rebind HUD `0x1402f3e10`) | `0x1402dfcd0` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x6c` | `0x77` | Resurrect | u8 = the game object's `+0x181` (set before the click, not by the button), u8 0; the death panel `0x1403b42f0`'s button `+0x348` (wave 107) | `0x142122300` | 16 | Handled (wave 23) |
+| `0x70` | `0x7b` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
+| `0x71` | `0x7c` | HideoutDecorPlace | u8 route, u32 decoration key, u16 x, u16 y, u32 rotation (float bits), u8 variant, u8 flip; sent by `0x140239ce0` ("FourHideoutDecorPlace") | `0x1421251d0` |  | Ignored (framed from the catalogue; no handler); no hideout is served; answer: none (the doodad object) |
+| `0x72` | `0x7d` | HideoutDecorPlaceFrom | as 0x71, then u32 the object moved; sent by `0x140239ce0`, `0x140237baa`, `0x140238a58` | `0x142125250` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x74` | `0x7f` | HideoutDecorUpdate | u8 route, u32 object, u16 x, u16 y, u8 variant << 1 / flip, u32 rotation; sent by rotate / alternate / move (`0x14023afb1`, `0x14023b159`) | `0x142106b30` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x75` | `0x80` | HideoutDecorSelect | u8 route, u32 object, u8 (0 select, 1 release); sent by `0x140237c10` ("FourHideoutDecorSelect" / "Deselect") | `0x140237c10` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x76` | `0x81` | HideoutDecorRemove | u8 route, u32 object; sent by `0x14023a750`, `0x1402396e0` ("FourHideoutDecorDelete") | `0x140238570` (+3) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x77` | `0x82` | MtxPanelSelect | u8 route, u32 entry; sent by the MTX panel `0x140920680` / `0x140920a10` | `0x140920680` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0x78` | `0x83` | Cs078 | u8 route, u8; sent by `0x1402261b0` (caller `0x140259770`), second connection | `0x1402261b0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x79` | `0x84` | Cs079 | u8 route, u8; sent by `0x14017abd0`, slot 34 of the game UI vtable `0x142f90fb0` | `0x14017abd0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x7a` | `0x85` | Salvage | u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item; sent by a grid click while the Salvage Bench's cursor mode `0xd` is on (class `0x1434fb8a0`, writer `0x141f473a0`) | `0x14043cc80` (+1) |  | Framed at 11 bytes; handled (`Game_POE2_BENCHES`, on by default on 1.0; wave 106) |
+| `0x7b` | `0x86` | KeyedCosmeticPick | u8 route, u32 key, u8 MicrotransactionSlot, u32 record, u8 option; sent by the keyed cosmetics panel (vtable `0x14316a5f0`, `0x140ea1a10`, `0x140ea2290`; PoE1's 0x1f9 with a key) | `0x140ea1a10` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none (S→C 0x86–0x8b fill its state) |
+| `0x7c` | `0x87` | KeyedCosmeticSkillPick | u8 route, u32, u32, u8; sent by `0x140ea2200` (the MTX panel at `0x14092162b`) | `0x140ea2200` |  | Offline notice when enabled. No change to skill binding or character stats. |
+| `0x7d` | `0x88` | KeyedCosmetic7d | u8 route, u32 key, u32; sent by `0x140ea2320` | `0x140ea2320` |  | Ignored (framed from the catalogue; no handler) |
+| `0x7e` | `0x89` | KeyedCosmetic7e | u8 route, u32 key, u8, u8; sent by `0x140ea1aa0` | `0x140ea1aa0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x7f` | `0x8a` | KeyedCosmetic7f | u8 route, u32 key, u32, u8; sent by `0x140ea1b30` | `0x140ea1b30` |  | Ignored (framed from the catalogue; no handler) |
+| `0x80` | `0x8b` | KeyedCosmetic80 | u8 route, u32 key, u32, u8; sent by `0x140ea2520`, when the value changes | `0x140ea2520` |  | Ignored (framed from the catalogue; no handler) |
+| `0x81` | `0x8c` | KeyedCosmeticFlag | u8 route, u32 key, u8; sent by `0x140ea2050` (kept at the entry +0x5d9) | `0x140ea2050` |  | Ignored (framed from the catalogue; no handler) |
+| `0x82` | `0x8d` | KeyedCosmeticReset | u8 route, u32 key; sent by `0x140ea24a0` | `0x140ea24a0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x83` | `0x8e` | DisplayCasePlace | u8 route, u32 display case, u32 cursor inventory, u32 item; sent by the ItemDisplayCase panel `0x1405bb3c0` → `0x1405d8500`; Ctrl + click `0x142126230` | `0x1405d8500` (+1) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x84` | `0x8f` | DisplayCaseToggle | u8 route, u32 case, u8; sent by `0x1405d83e0` / `0x1405d8470` | `0x1405d83e0` (+1) |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x85` | `0x90` | DisplayCaseDestroyItem | u8 route, u32 case; sent by the confirmation `0x1405bb7f0` ("Destroy") | `0x1405d5670` |  | Ignored (framed from the catalogue; no handler); no hideout is served |
+| `0x8c` | `0x97` | UseFlaskSlot | u8 route, u32 flask bar slot | `0x14211f900` | 15 | Handled (build 26744644 flask keys) |
+| `0x8d` | `0x98` | UseFlaskSlotOnObject | u8 route, u32 flask bar slot, u32 target; sent by `0x14211f9c0` from the input `0x140184cc0` | `0x14211f9c0` |  | Ignored (framed from the catalogue; no handler); answer: as 0x8c |
+| `0x8e` | `0x99` | UseFlaskSlotAt | u8 route, u32 slot, i32 x, i32 y; sent by `0x140184cc0` mode 4 | `0x140184cc0` |  | Ignored (framed from the catalogue; no handler); answer: as 0x8c |
+| `0x8f` | `0x9a` | UseItemOn | u8 route, 4 × u32 | `0x14211faa0` | 27 | Handled (currency, waves 39, 72) |
+| `0x90` | `0x9b` | UseTypeOn | u8 route, u32 used item type (HASH32), u32 target inventory, u32 target, u8, u32 inventory, u16 x, u16 y (live on 1.0.1, wire `0x9b`: 0, 1, 1, 0); 1.0: `0x1424f4ef0` from `0x140513b00` and `0x140bff270`, a use that names the currency by its type and cell | `0x14211f870`, 1.0 `0x1424f4ef0` | 2 (1.0.1) | Handled: as `0x8f` with the first item of that type in the main inventory |
+| `0x91` | `0x9c` | UseItemOnItem6 | u8 route, 6 × u32; sent by `0x14047e7e0` (quality `0x14047cb30`) | `0x14047e7e0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x92` | `0x9e` | UseItemOnObject | u8 route, u32 inventory, u32 item (the cursor orb), u32 object; sent by a world click with an orb on the cursor `0x14017b060` (chest, monolith, monster, ground item), gamepad `0x140449810` | `0x14211fc60` |  | Handled for a strongbox (off with Game_POE2_STRONGBOXES=0), not seen live; other objects are refused; answer: the box removed and created again (`0x2fa`, `0x2f7`), the item spent (`0xde`) |
+| `0x93` | `0x9f` | UseItemOnAtlasNode | u8 route, u32 inventory, u32 item, u32, u32 (the node key); sent by the endgame map `0x140bb68e0`, gamepad `0x140450360` | `0x14211fcd0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x95` | `0xa1` | UseItemOnObjectCell | u8 route, u32, u32 object, u32 inventory, u16 x, u16 y; sent by `0x14017b060` with cursor flags +0x4b8 and +0x4e0 | `0x14017b060` |  | Ignored (framed from the catalogue; no handler) |
+| `0x99` | `0xa5` | GridStackPickUp | u8 route, u32 inventory, u32 item, u32 count, 3 × u8 (the grid's left click `0x140456dd0` sends it for any item with a Stack component, the count min(stack, the type's Stack maximum); the split window the count chosen) | `0x142122030` |  | Handled: takes the count, at most one stack of the item's size ("Special stash tabs", `Game_POE2_TAB_STACKS`) |
+| `0x9a` | `0xa6` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
+| `0x9d` | `0xa9` | FriendRequestAnswer | u8 route, wstr name, u8 list, u8 op: (0,0) request `0x142104630`, (0,1) remove `0x140a6d7e0`, (0,2) accept `0x140a6d6f0` ("FourSocialFriendAccept"), (1,0) ignore `0x140c15ef0`, (1,1) unignore `0x140c15fe0`; chat commands 23–25, 16–19 | `0x140a6d6f0` (+5) |  | Ignored (wave 87 had it as 0x200: the accept pair 00 02 read as an id); answer: none |
+| `0x9f` | `0xab` | FriendNote | u8 route, wstr friend, wstr note; sent by FriendNoteEditor `0x140d4a5c0` on Enter | `0x140d4a5c0` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0xa0` | `0xac` | MapDeviceTalk | u8 route, u8, u32 device object (WorldScreen::RequestMapDeviceTalk lambda `0x140bf7310`; also `0x140bb1190`) | `0x1421233f0` |  | Ignored (framed from the catalogue; no handler) (wave 105: decoded statically; no map device is served) |
+| `0xa1` | `0xad` | ChooseTalk | u8 route, u8 option | `0x1405f74a0` (+1) | 20 | Handled (wave 27) |
+| `0xa4` | `0xb1` | CloseTalk | u8 route | `0x142123460` | 21 | Handled (wave 27) |
+| `0xa9` | `0xb6` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | `0x14047c3c0` | 2 | Handled (waves 41, 71); with the reward window open, assumed to be the pick of a choice (wave 102, PoE1's; not seen live) |
+| `0xaa` | `0xb7` | ShopOther | u8 route, 4 × u32, u8, u8 | `0x14047c5b0` |  | Handled (framed) |
+| `0xab` | `0xb8` | BuyQuantity | u8 route, u32 item, u32 inventory, u8 tab, u8 flags, compact u32 count, u16 sequence; sent by the vendor `0x14064f540` / `0x142123610` | `0x1421234d0` |  | Handled; answer: as 0xa9 |
+| `0xac` | `0xb9` | Cs0AC | u8 route; sent by `0x140df9390` | `0x140df9390` |  | Ignored (framed from the catalogue; no handler) |
+| `0xad` | `0xba` | CtrlClickSell | u8 route, u32 item, u8 | `0x140476f80` | 3 | Handled (wave 52); on a reward window choice, its pick (wave 102, assumed) |
+| `0xae` | `0xbb` | SellHeld | u8 route | `0x1404881f0` | 16 | Handled (wave 44) |
+| `0xb5` | `0xc2` | PartyTeleport | u8 route, wstr name; sent by `0x14211ffa0` ("FourSocialPartyTeleportStart") | `0x14211ffa0` |  | Ignored (framed from the catalogue; no handler); no party; answer: an area change ("FourSocialPartyTeleportEnd" in `0x1421317e0`) |
+| `0xb6` | `0xc3` | PartyInvite | u8 route, wstr name; sent by `0x14211fe30` ("FourSocialPartySend"), command 22 | `0x14211fe30` |  | Ignored (framed from the catalogue; no handler); no party; answer: none |
+| `0xb7` | `0xc4` | PartyKick | u8 route, wstr name; sent by command 26 KickPartyMember, `0x140b26410`, `0x140c43330` | `0x140b26410` (+2) |  | Ignored (framed from the catalogue; no handler); no party |
+| `0xb8` | `0xc5` | PartyInviteAccept | u8 route, u32 party; sent by `0x140b23810`, `0x140c7aad0`, `0x1403320f0`, `0x140aed190`, `0x140b25530` | `0x1403320f0` (+4) |  | Ignored (framed from the catalogue; no handler); no party |
+| `0xb9` | `0xc6` | PartyLeave | u8 route, u32 party; sent by `0x1421200d0` ("FourSocialPartyDecline") | `0x1421200d0` |  | Ignored (framed from the catalogue; no handler); no party |
+| `0xba` | `0xc7` | ServerSlashCommand | u8 route, wstr the text after "/"; sent by `0x14211e460`: a "/" line the local matcher does not take | `0x140c43260` (+1) |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0xbb` | `0xc8` | SetPartyDescription | u8 route, wstr, u8 chat language; sent by `0x142124350`, command 27 | `0x142124350` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0xbc` | `0xc9` | EnterUiState | u8 route, u8, u8 (three builders: panels 0x140ae4264, 0x140b2660a, local player 0x142120490) | `0x140ae4210` (+2) | 143 | Ignored (sent on entering) |
+| `0xc1` | `0xce` | SocialSelect | u8 route, u32 entry; sent by the social panel `0x140afe4e0` / `0x140afe5a0` | `0x140afe4e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0xcc` | `0xd9` | SetChatLanguage | u8 route, u8 language; sent by `0x142124430` ("chat_language") | `0x142124430` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0xcf` | `0xdc` | InstanceChooserAnswer | u8 route, u8 choice; sent by InstanceChooserWindow `0x140d76570` / `0x140d7ae80` | `0x140d76570` (+1) |  | Ignored (framed from the catalogue; no handler); the server sends no instance list; answer: the transfer to the instance chosen |
+| `0xd0` | `0xdd` | CreateTownPortal | u8 route (the HUD's "Create a Portal to Town"; not sent while the player's `+0x8c08` is set or its stat `disable_player_portals` is not 0; input action 0x42 in `0x14016ff10`, the controller menu `0x140176950`) | `0x1421236f0` | 5 | Handled ("Town portal": the BasicTownPortal cast `0x1c8` skill `0x20009759`, the portal, S→C `0xb2`; `+0x8c08` is an input lock set by S→C `0x96`, not by the cast, so presses during the cast arrive and the server ignores them until its `lock_cancelling` ends, 2.21 s) |
+| `0xd1` | `0xde` | Cs0D1 | u8 route, u32; sent by `0x140c85760` (sets a pending flag +0x390 first), `0x140de34a0`, `0x140de9e70` (trade window) | `0x140c85760` (+2) |  | Ignored (framed from the catalogue; no handler); answer: not settled |
+| `0xd2` | `0xdf` | TradeAnswer | u8 route, u32, u8 | `0x1406520e0` (+18) | 4 | Handled (wave 44) |
+| `0xd3` | `0xe0` | TradeOffer | u8 route, u32, u32, u16, 4 × u8 | `0x142123800` (+1) |  | Handled (wave 44) |
+| `0xd4` | `0xe1` | TradeMove | u8 route, u32, u32, u8, u8 | `0x140481210` (+1) |  | Handled (wave 44) |
+| `0xd5` | `0xe2` | TradeMoveAlt | u8 route, u32 item, u32 grid inventory, u8, u8; sent by the trade grid `0x140479a60`, the other branch of 0xd6 | `0x140479a60` |  | Ignored (framed from the catalogue; no handler); answer: as 0xd6 |
+| `0xd6` | `0xe3` | TradeMoveAll | u8 route, u32, u32, u8, u8 | `0x140479a60` (+1) |  | Handled (wave 44) |
+| `0xd7` | `0xe4` | TradeAccept | u8 route, ... | `0x140de7c20` |  | Handled (wave 44) |
+| `0xd8` | `0xe5` | TradeUnaccept | u8 route, u16 | `0x140de7c20` |  | Handled (wave 44) |
+| `0xdb` | `0xe8` | TradeRequest | u8 route, u32 player object; sent by command 28 InitiateTrade | `0x142124ce0` |  | Ignored (framed from the catalogue; no handler); no other player; answer: none |
+| `0xe7` | `0xf4` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
+| `0xea` | `0xf8` | SetStatus | u8 route, wstr; sent by command 21 SetStatus, the status box `0x140b0c340` | `0x140ae0a10` |  | Ignored (framed from the catalogue; no handler); answer: none |
+| `0xec` | `0xfa` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Handled (saved with the account) |
+| `0xed` | `0xfb` | RenameStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), wstr | `0x142103490` | 8 | Handled (wave 57) |
+| `0xee` | `0xfc` | ColourStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), u32 colour | `0x1402ab8e0` |  | Handled (wave 57) |
+| `0xef` | `0xfd` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Handled (saved with the account) |
+| `0xf1` | `0xff` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
+| `0xf2` | `0x100` | StashFolderDelete | u8 route, u8 kind, u16 folder; sent by `0x1402ac600` | `0x1402ac600` |  | Handled (saved with the account) |
+| `0xf3` | `0x101` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Handled (saved with the account) |
+| `0xf4` | `0x102` | StashTabAffinities | u8 route, u8 kind, u16 tab, u8 n, n × (u8 affinity, u8 on) | `0x1402a0750` (+1) |  | Handled (saved with the account) |
+| `0xf8` | `0x106` | AtlasTraverse | u8 route, i32 x, i32 y (a node's Location; the Traverse button of its popup on the Atlas panel, 1.0 `0x140dc9dc0`) | `0x140c07300` (+1) |  | Handled with `Game_POE2_ENDGAME=1`: refused with a chat line, nothing opened or spent (WORLD-10, not seen live) |
+| `0xf9` | `0x107` | Cs0F9 | u8 route, u8 | `0x1404ef5b0` |  | Ignored (framed from the catalogue; no handler) |
+| `0xfa` | `0x108` | Cs0FA | u8 route, u32, u32 | `0x140642760` |  | Ignored (framed from the catalogue; no handler) |
+| `0xfb` | `0x109` | Cs0FB | u8 route, u8 | `0x140628170` (+2) |  | Ignored (framed from the catalogue; no handler) |
+| `0xfe` | `0x10c` | SwapWeaponSet | u8 route, u8 set | `0x142124600` | 1 | Handled |
+| `0x101` | `0x10f` | QuickDeposit | see InstanceStashPoe2; its raw u64 is the Map page shown (sub-stash key) | `0x142123fe0` | 7 | Handled (wave 52; sub-stashes) |
+| `0x102` | `0x110` | QuickDepositAffinity | see InstanceStashPoe2 | `0x142124100` |  | Handled (wave 52) |
+| `0x103` | `0x111` | Cs103 | u8 route, u8, u16, u32 | `0x140498310` (+8) |  | Ignored (framed from the catalogue; no handler) |
+| `0x106` | `0x114` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
+| `0x107` | `0x115` | CtrlClickMapDevice | u8 route, u32, 4 × u8, u32 | `0x142123b30` |  | Ignored (framed from the catalogue; no handler) (no map device is served) |
+| `0x108` | `0x116` | Cs108 | u8 route, u32, u8, u8 | `0x142123c30` |  | Ignored (framed from the catalogue; no handler) |
+| `0x109` | `0x117` | Cs109 | u8 route, u32 item, u8 (0x80 from the main inventory) | `0x140476f80` | Ctrl + click with the Verisium Anvil open | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x10a` | `0x118` | CtrlClickThreeToOne | u8 route, u8 from-output, u8 from-main, u32 BE item (0,1 from the main inventory, 0,0 from the input, 1,0 from the output; class `0x1434fbb30`), with the Reforging Bench open | `0x140476f80` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x10b` | `0x119` | CtrlClickDivinationTrade | u8 route, u32, u8, u8 | `0x140476f80` |  | Ignored (framed from the catalogue; no handler) |
+| `0x112` | `0x120` | Cs112 | u8 route, u32, u8, u8 | `0x142123c90` |  | Ignored (framed from the catalogue; no handler) |
+| `0x114` | `0x126` | CtrlClickInstilling | u8 route, u32 item, u8 from the player's inventory, u8 the item's slot (0: the emotions'), u8 and u32 the other side's inventory and tab (1.0 wire `0x126`) | `0x1404aa8c0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x115` | `0x127` | Cs115 | u8 route, u32, u32, u8 | `0x140456ff0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x11f` | `0x131` | Cs11F | u8 route, u32, u8 | `0x142123e10` |  | Ignored (framed from the catalogue; no handler) |
+| `0x121` | `0x133` | Cs121 | u8 route, u32, u8 | `0x142123cf0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x122` | `0x134` | Cs122 | u8 route, u32, u8 | `0x142123d50` |  | Ignored (framed from the catalogue; no handler) |
+| `0x123` | `0x135` | Cs123 | u8 route, u32, u8, u8 | `0x142123db0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x125` | `0x137` | Cs125 | u8 route, u32, u8, u8 | `0x14047a0b0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x126` | `0x138` | Cs126 | u8 route, u32, u8, u8, u8 | `0x142123f70` |  | Ignored (framed from the catalogue; no handler) |
+| `0x127` | `0x139` | Cs127 | u8 route, u32, u32, u8, u8 | `0x14054f4f0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x128` | `0x13a` | Cs128 | u8 route, u32, u8, u32, u8, u8 | `0x142123e70` |  | Ignored (framed from the catalogue; no handler) |
+| `0x129` | `0x13b` | Cs129 | u8 route, u32, u8, u32, u8, u8 | `0x142123ef0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x12e` | `0x140` | Cs12E | u8 route | `0x1408d3850` |  | Ignored (framed from the catalogue; no handler) |
+| `0x131` | `0x143` | Cs131 | u8 route, u16 | `0x1408d37c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x135` | `0x147` | Cs135 | u8 route, b32, u8, u8, wstr, wstr | `0x140db1660` |  | Ignored (framed from the catalogue; no handler) |
+| `0x136` | `0x148` | Cs136 | u8 route, u32, u32 | `0x14041c560` |  | Ignored (framed from the catalogue; no handler) |
+| `0x137` | `0x149` | ChallengesPanel | u8 route, u8 | `0x1404b47b0` (+1) | 4 | Ignored ("challenges_panel") |
+| `0x13d` | `0x14f` | ChatReady | u8 route | `0x141016430` | 78 | Ignored (chat setup 0x141016430, on entering) |
+| `0x140` | `0x152` | ShopPurchase | u8 route, wstr, wstr, u32, u8 | `0x1406bd290` | 3 | Handled (wave 56) |
+| `0x143` | `0x155` | CaravanStop | u8 route, u8 CaravanStops row (StopCaravanTown, from the World panel in the Act 2 caravan) | `0x1415ed500` |  | Handled when Game_POE2_LATER_ACTS=1 (wave 90; not seen live) |
+| `0x144` | `0x156` | ShopBalanceRequest | u8 route | `0x1405a57a0` (+4) | 7 | Handled (wave 56) |
+| `0x145` | `0x157` | ShopPackagePrices | u8 route, wstr, wstr | `0x140763e60` |  | Ignored (framed from the catalogue; no handler) (Steam checkout) |
+| `0x146` | `0x158` | Cs146 | u8 route, str, str, str, str | `0x142107b10` |  | Ignored (framed from the catalogue; no handler) |
+| `0x148` | `0x15a` | Cs148 | u8 route | `0x1408441c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x149` | `0x15b` | Cs149 | u8 route, wstr, u8 | `0x140834800` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x14c` | `0x15e` | JoinChatChannel | u8 route, u16 channel (0xffff any), u8 kind (0 global, 1 trade), u8, u8 | `0x142138850` | 156 | Ignored (wave 87) |
+| `0x150` | `0x162` | Cs150 | u8 route, str, str, str, str | `0x142107370` |  | Ignored (framed from the catalogue; no handler) |
+| `0x152` | `0x164` | Cs152 | u8 route, u64 | `0x141019fc0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x154` | `0x166` | Cs154 | u8 route, str, str, str, str, str | `0x142107370` |  | Ignored (framed from the catalogue; no handler) |
+| `0x156` | `0x168` | Cs156 | u8 route | `0x142107a90` |  | Ignored (framed from the catalogue; no handler) |
+| `0x15a` | `0x16c` | Cs15A | u8 route, str, str, str | `0x142107d20` |  | Ignored (framed from the catalogue; no handler) |
+| `0x15b` | `0x16d` | ShopPointPackages | u8 route | `0x140763d30` | 20 | Ignored (wave 87; Steam checkout) |
+| `0x160` | `0x172` | GuildCreate | u8 route, wstr | `0x140ab64b0` (+1) | 3 | Handled when Game_POE2_GUILDS=1 (wave 60) |
+| `0x161` | `0x173` | GuildInvite | u8 route, wstr | `0x140a6d5c0` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x162` | `0x174` | GuildAcceptInvite | u8 route, u16 | `0x140ac7370` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x163` | `0x175` | GuildDeclineInvite | u8 route, u16 | `0x140ac73e0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x164` | `0x176` | Cs164 | u8 route, wstr, u8 | `0x140c15df0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x165` | `0x177` | GuildRemoveMember | u8 route, wstr | `0x142104720` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16d` | `0x17f` | GuildSetStatus | u8 route, wstr | `0x140ab91f0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16e` | `0x180` | GuildRename | u8 route, wstr | `0x140ab64b0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16f` | `0x181` | Guild0x16f | u8 route, wstr | `0x140d8b210` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x172` | `0x184` | Cs172 | u8 route, u16, u8, u8, u8 | `0x142103650` |  | Ignored (framed from the catalogue; no handler) |
+| `0x173` | `0x185` | ExitToCharacterSelect | u8 route ("FourLogOut") | `0x14212edb0` | 1 | Handled (wave 87: S→C `0x28` without a reason, then the connection is closed; Game_POE2_EXIT_TO_SELECT=0 turns it off) |
+| `0x178` | `0x18a` | TargetLock | u8 route, u8 flags, [u32 object unless flags bit 0] | `0x1401355a0` (+6) | 16 | Ignored (wave 87) |
+| `0x179` | `0x18b` | Cs179 | u8 route | `0x142124c00` |  | Ignored (framed from the catalogue; no handler) |
+| `0x17a` | `0x18c` | AreaAudioReady | u8 route (act environment / vocal sounds loader) | `0x140f90670` (+1) | 143 | Ignored (on entering) |
+| `0x17c` | `0x18e` | Cs17C | u8 route, u16 | `0x140645d80` (+2) |  | Ignored (framed from the catalogue; no handler) |
+| `0x17e` | `0x190` | Cs17E | u8 route | `0x1404fc3d0` (+1) | the Verisium Anvil's Forge | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x188` | `0x19a` | Cs188 | u8 route | `0x14051d590` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x18a` | `0x19c` | Cs18A | u8 route | `0x14051dcd0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x18d` | `0x19f` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`: the maps of a Ritual) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
+| `0x190` | `0x1a2` | Cs190 | u8 route | `0x140e6a520` |  | Ignored (framed from the catalogue; no handler) |
+| `0x194` | `0x1a6` | Cs194 | u8 route | `0x14062dce0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x198` | `0x1aa` | Cs198 | u8 route, wstr, u32, u8 | `0x142125070` |  | Ignored (framed from the catalogue; no handler) |
+| `0x19c` | `0x1ae` | Cs19C | u8 route, u32, u8 | `0x140c2dec0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x19e` | `0x1b0` | Cs19E | u8 route, u8 | `0x142104cb0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x1a1` | `0x1b3` | Cs1A1 | u8 route | `0x140fd0ca0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x1a5` | `0x1b7` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on; the dodge roll `0x103` answered with its `0x1c8`, PORTING-POE2.md "Dodge roll"; the interact action `0x2000c266` on the healing well since "The healing well"). Options bit 4 (`0x10`): the key is still down, not a new press (1.0: set at `0x1401de159` for every use the held keys' timers repeat, at most every 67 ms, and for no press). It works no switch, order or `InstantNoRepeatWhenHeld` skill, and one that waits goes with the key up |
+| `0x1a6` | `0x1b8` | UseSkillAt | u8 route, i32 x, i32 y (absolute cell), u32 skill; the input action `0x1401863a0` sends it instead of `0x1a5` when its byte `+0x211` has bit 0 (vtable `0x1434fb6c8`) | `0x140184cc0` (+1) |  | Handled (wave 84: framed at 15 bytes, taken as a re-aim of the held skill; not seen live) |
+| `0x1a7` | `0x1b9` | UseSkillOnObject | u8 route, u32 object, u32 skill (vtable `0x1434fb8a0`); the object branch of the same input action | `0x14211f130` |  | Handled (wave 84: framed at 11 bytes, taken as a re-aim onto the object; not seen live) |
+| `0x1a8` | `0x1ba` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1b0` | 3193 | Handled (re-aim of a held use; the dodge roll's are ignored: its action's `+0x128` is a no-op) |
+| `0x1a9` | `0x1bb` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | `0x14211f1b0` |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
+| `0x1aa` | `0x1bc` | AimAtObject | u8 route, u32 object, u32 skill | `0x14211f1b0` | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster, also through a heavy stun; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
+| `0x1ac` | `0x1be` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
+| `0x1ad` | `0x1bf` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
+| `0x1b3` | `0x1c5` | Cs1B3 | u8 route | `0x14211f490` |  | Ignored (framed from the catalogue; no handler) |
+| `0x1b4` | `0x1c6` | Cs1B4 | u8 route | `0x1406363f0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x1bb` | `0x1cd` | AsyncTradeSetPrice | u8 route, u32 BE inventory, u32 BE item (bit 31: a note follows), wstr note (written always; writer `0x141f51ef0` jumps to `0x141d08330`) | `0x140251bf0` (+2) |  | Handled (wave 109: the price on a Merchant's tab item or the held item) |
+| `0x1bc` | `0x1ce` | AsyncTradePriceAndMove | u8 route, u8 (source inventory +0x144 = 0x61), u32 BE item, wstr note, u32 BE tab inventory, u8 x, u8 y (writer `0x141f521e0`) | `0x140c8eb00` |  | Handled (wave 109: a main inventory item priced into a Merchant's tab) |
+| `0x1ff` | `0x218` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
+| `0x200` | `0x21b` | InputDevice (AppStateByte in the generated layouts) | u8 route, u8 the input device used from now on: 0 none, 1 mouse and keyboard, 2 gamepad, 3 touch, 4 WASD (names at `0x1439920b0`); sent when it changes (build 27643583: `0x141894c80`, wire `0x21b`). The opening's last byte names the first one in its low four bits | `0x14164a8e0` | 3 | Handled on 1.0.1: S→C `0x2f9` to the Player component, u16 LE flags `0x1000`, u8 the device for 2 and 3, else 0 (`+0x44f`; reader `0x1420f6360`, creation `0x1420f4f19`). With 2 or 3 the client stands still for an action without an enemy as the target (`0x1422211f7`; `PlayerInputPoe2.cs`). Not seen live |
+| `0x205` | `0x220` | Cs205 | u8 route, u32, u32 | `0x14046d3c0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x206` | `0x221` | Cs206 | u8 route, u32, u32 | `0x140456f10` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x208` | `0x223` | Cs208 | u8 route, u32, u32 | `0x14048bde0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x20b` | `0x226` | Shop0x20b | u8 route, u32 (shop window 0x1408b2be0) | `0x1408b2be0` | 2 | Ignored (wave 87) |
+| `0x20d` | `0x228` | Shop0x20d | u8 route, u32 | `0x1408b2c60` | 2 | Ignored (wave 87) |
+| `0x211` | `0x22c` | Shop0x211 | u8 route, u32 | `0x1408b2ce0` | 2 | Ignored (wave 87) |
+| `0x213` | `0x22e` | Cs213 | route:u8 u32 nc(u8) | `0x1408b2d60` |  | Ignored (framed from the catalogue; no handler) |
+| `0x215` | `0x230` | Cs215 | route:u8 u32 nc(u8) str | `0x1408b2e10` |  | Ignored (framed from the catalogue; no handler) |
+| `0x217` | `0x232` | Cs217 | u8 route, u32, str | `0x1408b33a0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x219` | `0x234` | Cs219 | u8 route, u32, str, u8 | `0x1408b3470` |  | Ignored (framed from the catalogue; no handler) |
+| `0x21b` | `0x236` | Cs21B | u8 route, u32, str, u8 | `0x1408b3220` |  | Ignored (framed from the catalogue; no handler) |
+| `0x21d` | `0x238` | Cs21D | u8 route, u32, u64 | `0x1408b3310` |  | Ignored (framed from the catalogue; no handler) |
+| `0x221` | `0x23c` | LoadingDone | u8 route | `0x14101be30` (1.0.1, wire `0x23c`: `0x1411ea420`, asked every frame at `0x1411ddcc7`) | 142 | Sent once, in the frame in which the client takes the loading screen's state off (`0x1417d4910`) and shows the area. Handled: from then on the monsters wait for the player's first act (`HoldMonsters`) |
+| `0x224` | `0x23f` | Cs224 | u8 route, u32 | `0x14080ea60` |  | Ignored (framed from the catalogue; no handler) |
+| `0x225` | `0x240` | ShopListsRequest | u8 route, u8 | `0x1406a1c60` (+7) | 7 | Handled (wave 56) |
+| `0x22a` | `0x245` | Cs22A | u8 route, u8 | `0x140ea7d70` |  | Ignored (framed from the catalogue; no handler) |
+| `0x22b` | `0x246` | Cs22B | u8 route, u8 | `0x140ea7e20` |  | Ignored (framed from the catalogue; no handler) |
+| `0x22c` | `0x247` | PickCosmetic | u8 route, u8, u32, u8 | `0x140ea4bd0` (+3) | 1 | Handled (wave 56) |
+| `0x22d` | `0x248` | Cs22D | u8 route, u32, u32 | `0x140ea70e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x22e` | `0x249` | Cs22E | u8 route, u32, u8 | `0x140ea7150` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x22f` | `0x24a` | Cs22F | u8 route, u32 | `0x140ea7520` |  | Ignored (framed from the catalogue; no handler) |
+| `0x230` | `0x24b` | Cs230 | u8 route, u8, u8 | `0x140ea7740` |  | Ignored (framed from the catalogue; no handler) |
+| `0x231` | `0x24c` | Cs231 | u8 route, u32, u8 | `0x140ea77b0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x23a` | `0x256` | MysteryBoxOpen | u8 route, u32 | `0x140920a10` (+2) | 1 | Handled (wave 58) |
+| `0x23b` | `0x257` | Cs23B | u8 route, u32, u32, u32, u32, u32 | `0x140465580` |  | Ignored (framed from the catalogue; no handler) |
+| `0x23c` | `0x258` | Cs23C | u8 route, u32, u32, u32, wstr8 | `0x142126730` |  | Ignored (framed from the catalogue; no handler) |
+| `0x23d` | `0x259` | TutorialDone | u8 route, u8 code | `0x14016ff10` (+35) | 109 | Handled |
+| `0x23e` | `0x25b` | Cs23E | u8 route, u32 | `0x140da9690` |  | Ignored (framed from the catalogue; no handler) |
+| `0x240` | `0x25d` | Cs240 | u8 route, u32, u8 | `0x142126810` |  | Ignored (framed from the catalogue; no handler) |
+| `0x241` | `0x25e` | Cs241 | u8 route, u32 | `0x14093d9a0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x244` | `0x261` | Cs244 | route:u8 u16 u16 u8 n16(u32 u16 u16 u16 u8) | `0x142105460` |  | Ignored (framed from the catalogue; no handler) |
+| `0x247` | `0x264` | Cs247 | u8 route, u8, u32 | `0x140ea2120` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x248` | `0x266` | Cs248 | u8 route, u32 | `0x140ea7f50` |  | Ignored (framed from the catalogue; no handler) |
+| `0x249` | `0x267` | Cs249 | u8 route, u32 | `0x140d85580` |  | Ignored (framed from the catalogue; no handler) |
+| `0x24b` | `0x269` | Cs24B | u8 route, u32 | `0x140d56f80` |  | Ignored (framed from the catalogue; no handler) |
+| `0x24c` | `0x26a` | Cs24C | u8 route, u32, u32, u32 | `0x140d56be0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x24d` | `0x26b` | Cs24D | u8 route, u32, u32 | `0x140e1c2c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x24e` | `0x26c` | Cs24E | u8 route, u32 | `0x140e1c2c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x258` | `0x278` | Cs258 | u8 route | `0x14050b4b0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x259` | `0x279` | Cs259 | u8 route | `0x1404b8b10` |  | Ignored (framed from the catalogue; no handler) |
+| `0x25a` | `0x27a` | Cs25A | u8 route | `0x1404f7560` |  | Ignored (framed from the catalogue; no handler) |
+| `0x25b` | `0x27b` | Cs25B | u8 route, u8, u8, u8 | `0x140d6d1c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x25c` | `0x27c` | Cs25C | u8 route, u8, u8, u8 | `0x140d6d1c0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x25d` | `0x27d` | Cs25D | u8 route, u8 | `0x140d6d5f0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x25e` | `0x27e` | Cs25E | u8 route | `0x140fabac0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x25f` | `0x27f` | Cs25F | u8 route, u8 | `0x140d72390` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x269` | `0x289` | Cs269 | u8 route, u16 | `0x1404dffa0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x26a` | `0x28a` | Cs26A | u8 route, u8, u8 | `0x1404dffa0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x273` | `0x293` | Cs273 | u8 route | `0x1404dfcb0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x278` | `0x298` | WellReveal | u8 route (1.0 wire `0x298`) | `0x140db7f60` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x279` | `0x299` | WellReroll | u8 route (1.0 wire `0x299`) | `0x140db82b0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x27b` | `0x29b` | WellChoose | u8 route, u8 option (1.0 wire `0x29b`) | `0x140db80e0` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x280` | `0x2a0` | Cs280 | u8 route | `0x142126a60` |  | Ignored (framed from the catalogue; no handler) |
+| `0x288` | `0x2a8` | Cs288 | u8 route, u16 | `0x140d53550` |  | Ignored (framed from the catalogue; no handler) |
+| `0x289` | `0x2a9` | Cs289 | u8 route, u16 | `0x140d4f1e0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x294` | `0x2b4` | Cs294 | u8 route | `0x14018faf0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x299` | `0x2b9` | Cs299 | u8 route, u32, u32 | `0x140e35430` |  | Ignored (framed from the catalogue; no handler) |
+| `0x29f` | `0x2bf` | Instil | u8 route, u32 0 (1.0 wire `0x2bf`) | `0x1404aa390` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x2a2` | `0x2c2` | Cs2A2 | route:u8 u32 n16(u32) | `0x140d9e380` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2a7` | `0x2c7` | Cs2A7 | u8 route, u32 | `0x140e3d050` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2aa` | `0x2ca` | Cs2AA | u8 route, u32 | `0x140e3cfe0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2af` | `0x2cf` | Cs2AF | u8 route, u32 | `0x140e44f40` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2b5` | `0x2d5` | Cs2B5 | u8 route, wstr, wstr | `0x140704220` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x2b6` | `0x2d6` | Cs2B6 | u8 route, str, str | `0x142107d20` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2b8` | `0x2d8` | Cs2B8 | u8 route, u32, u32, u32 | `0x140480420` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x2b9` | `0x2d9` | Cs2B9 | u8 route, u32 | `0x14051dcd0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2c3` | `0x2e4` | Cs2C3 | u8 route, u32, u8 | `0x140e2e880` (+2) |  | Ignored (framed from the catalogue; no handler) |
+| `0x2c4` | `0x2e5` | Cs2C4 | route:u8 n8(u8) n8(u8) u8 u8 | `0x142125b50` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2c9` | `0x2ea` | Cs2C9 | u8 route, u32, u16 | `0x142126dd0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2cd` | `0x2ee` | ThreeToOneConfirm | u8 route: the Forgemaster's Bench's button (1.0 wire `0x2ee`) | `0x140df9320` |  | Handled ([crafting systems](poe2-crafting-systems.md)) |
+| `0x2d0` | `0x2f1` | ForeseeByType | u8 route, u16 number, u32 currency type, u32 inventory, u16 x, u16 y, u32 target inventory, u32 target, u8 (1.0 wire `0x2f1`) | `0x14042e9d0` |  | Handled ([Hinekora's Lock](poe2-crafting-systems.md#hinekoras-lock)) |
+| `0x2d5` | `0x2f6` | Cs2D5: the relic altar's choice | u8 route, u8 (1 = the Serpent Clan's relic, 0 = the Hyena Clan's) | `0x140e20790` |  | `ChooseRelic` (build 27491293: wire `0x2f6`, writer `0x141815010`; not seen live) |
+| `0x2d6` | `0x2f7` | Cs2D6: the Goddess of Justice's choice | u8 route, u8 (1 = left, mana; 0 = right, life) | `0x140e10e70` (+2) |  | `ChooseJustice` (build 27491293: wire `0x2f7`, built at `0x140fac5d0`; not seen live) |
+| `0x2d7` | `0x2f8` | Cs2D7 | u8 route | `0x140fcd750` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2d9` | `0x2fa` | Cs2D9 | u8 route, u8 | `0x1421248d0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2da` | `0x2fb` | Cs2DA | u8 route, u8 | `0x1408f4c70` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2df` | `0x300` | Cs2DF | u8 route, u8, u32, u32, u32 | `0x140449810` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2e0` | `0x301` | SalesHistoryRequest | u8 route; sent by the Sales History panel's update `0x140c88eb0` once per session (stash manager +0x3eb0) | `0x140c88eb0` (1.0 wire `0x301`) | 1 | Handled (wave 110): the Sales History; answer: S→C 0x2e1 with new = 0 (sets +0x3eb1, fills the list) |
+| `0x2e4` | `0x305` | WithdrawEarnings | u8 route, u32 currency HASH32, u32 amount, u8, u8 (the grid point, likely the cell) (1.0 wire `0x305`, `0x140e506f0`); sent by the Earnings page's lambda `0x140ce7570` | `0x140ce7570` |  | Handled (wave 110, `Game_POE2_EARNINGS`): into the main inventory, 0x2e2; answer: none (the server sends 0x2e2 again) |
+| `0x2e6` | `0x307` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172a80` | 16 | Handled (the dodge roll's key: sent before the roll's `0x1a5` and after its `0x1ac`; its release ends the sprint's hold, `InstanceSessionPoe2.Sprint.cs`) |
+| `0x2e8` | `0x309` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
+| `0x2e9` | `0x30a` | Cs2E9 | u8 route, u32, u16 | `0x140c3cbb0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x2ea` | `0x30b` | Cs2EA | u8 route, u8, u16 | `0x140c3c9b0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2ef` | `0x310` | Cs2EF | u8 route, u32, wstr, u16, u16 | `0x140d02e90` |  | Ignored (framed from the catalogue; no handler) |
+| `0x2f0` | `0x311` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`: the Archon of Corruption's map, sent on the account session's connection) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
+| `0x301` | `0x325` | Cs304 | u8 route, u32, u16, str | `0x142137f80` |  | Ignored (framed from the catalogue; no handler) |
+| `0x303` | `0x327` | AtlasBlocksRequest | route:u8 n8(u32): on 1.0 (wire `0x327`, writer `0x14216df70`) u8 route, u8 n, n × (i16 x, i16 y, raw): the Atlas blocks to send, on the account session's connection | `0x142108110` |  | Ignored (framed from the catalogue; no handler; WORLD-10: decoded statically) |
+| `0x310` | `0x338` | Cs313 | u8 route, u16, str | `0x14215c790` |  | Ignored (framed from the catalogue; no handler) |
+| `0x31a` | `0x348` | Cs31D | u8 route, u32, u8 | `0x140a6f0c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x31c` | `0x34a` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
+| `0x31e` | `0x34c` | ClientErrorReport | u8 route, u16 n, n ASCII ("Buffer Underflow") | `0x1401102b0` | 5 | Handled (wave 87: logged) |
+| `0x323` | `0x351` | ChooseTalismanForm | u8 route, u8 weapon set, u8 CharacterShapeShiftBasicSkills row; wire `0x351` on 1.0.1 (`0x14250e620`), the bear, wolf and wyvern buttons of a weapon set | `0x1421247b0` |  | Handled (the talisman's basic attack; saved) |
+| `0x338` | `0x366` | Cs33B | u8 route | `0x1406574e0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x33a` | `0x368` | Cs33D | u8 route, u32, u32, u32, u32 | `0x14211c800` |  | Ignored (framed from the catalogue; no handler) |
+| `0x33b` | `0x369` | Cs33E | u8 route, u32 | `0x1403314b0` (+2) |  | Ignored (framed from the catalogue; no handler) |
+| `0x33d` | `0x36b` | Cs340 | u8 route, u32, u8, u8, u8, u8, u8 | `0x1402fbbe0` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x340` | `0x36e` | Cs343 | u8 route, u32, u32 | `0x14030ef90` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x341` | `0x36f` | Cs344 | u8 route, u32 | `0x14030ef90` (+3) |  | Ignored (framed from the catalogue; no handler) |
+| `0x346` | `0x374` | Cs349 | u8 route, u32 | `0x140310e00` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x351` | `0x381` | CheckpointListRequest | u8 route | `0x140f28e30` | 286 | Handled: answered with the checkpoint list, S→C wire `0x355` (wave 86 follow-up) |
+| `0x353` | `0x383` | CheckpointTravel | u8 route, u8 the area map node's number (0 the waypoint, checkpoints 1 and up) | `0x140d05970` |  | Handled: travel beside it (wave 86 follow-up, not seen live) |
+| `0x355` | `0x385` | Leaving | u8 route, u16 BE n, n bytes: u16 6 and the 0x360-byte client report (struct `0x1411ece60`; writer slot 1 `0x141f56400`); 871 bytes live | `0x14212f340` | 96 | Handled (framed whole by wave 108; the report is not read) |
+| `0x356` | `0x386` | Cs359 | u8 route | `0x140110480` |  | Ignored (framed from the catalogue; no handler) |
+| `0x357` | `0x387` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |
+| `0x359` | `0x38a` | Cs35C | u8 route, u32, u32, u8, str8 | `0x1421082c0` |  | Ignored (framed from the catalogue; no handler) |
+| `0x35a` | `0x38b` | Cs35D | u8 route, u32, u32 | `0x14025d830` |  | Ignored (framed from the catalogue; no handler) |
+| `0x35b` | `0x38c` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9340` (+3) |  | Ignored (framed from the catalogue; no handler) (wave 105) |
+| `0x35f` | `0x390` | ShopEventLog | u8 route, u16 BE n, n event bytes (the shop's buttons append one byte each; event `0x28` sends; writer slot 1 `0x141f56bd0`) | `0x1406f57b0` | 3 | Ignored (wave 108: framed; the builder waits for nothing) |
+| `0x361` | `0x392` | AllocateGenesisPassive | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, the Genesis Tree, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x362` | `0x393` | RefundGenesisPassive | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2, a refund) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x364` | `0x395` | Cs367 | u8 route, u32, u32 | `0x14043cc80` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x365` | `0x396` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`: Delirium's map) | `0x140b96790` |  | Ignored (framed from the catalogue; no handler) (wave 105) |
+| `0x36a` | `0x39b` | Cs36D | u8 route, u32, u8 | `0x140fce010` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0x36e` | `0x3a0` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench, `1` the stash, `2` the guild stash: on 1.0 the panel `0x140a54950` takes them from its table `0x143590238`, static; writer `0x1415ecae0`) | `0x140de1090` (+1) |  | Framed at 4 bytes; handled (`Game_POE2_BENCHES`, on by default on 1.0; wave 106; `CloseUiId` is code `0x36e`) |
 
 ### What 1.0 adds and changes
 
-The wire ids here are 1.0's (Steam build 27491293; static, from the client's writers, catalogued in
-`Poe2ClientLayouts100.g.cs`; ids sent from a function that builds several messages may be missing). Every other id keeps the
+The wire ids here are 1.0.1's, the layouts and addresses Steam build 27491293's (static, from the client's writers, catalogued in
+`Poe2ClientLayouts.g.cs`; ids sent from a function that builds several messages may be missing). Every other id keeps the
 layout of the table above.
 
 - **Longer on 1.0.** `0x5f` CutGem (wire `0x6a`): route, u32 gem, u32 inventory, u32 item, u32 × 3, u8 × 2, 29 bytes (writer
-  `0x142160260`). `0x247` (wire `0x264`): route, u8 × 2, u32, 9 bytes (`0x1421678e0`). `0x35f` ShopEventLog (wire `0x38f`):
+  `0x142160260`). `0x247` (wire `0x264`): route, u8 × 2, u32, 9 bytes (`0x1421678e0`). `0x35f` ShopEventLog (wire `0x390`):
   route, u16 n, n × (u8, u16 m, m × (wstr, wstr)) (`0x14216f010`).
 - **`0x61` CutGemAlt (wire `0x6c`)** is how the 1.0 window cuts every support gem (window mode `+0x448` = 1, `0x140b8de05`):
   sent at `0x140b8e092` with no skill gem chosen (0, 0) and at `0x140b8dfc7` with one. Skill and spirit gems go with `0x5f`,
@@ -541,13 +543,13 @@ layout of the table above.
 | `0x2ce` | `0x2ef` | Foresee | u8 route, u16 number, u32 inventory, u32 currency, u32 target inventory, u32 target | | | Handled ([Hinekora's Lock](poe2-crafting-systems.md#hinekoras-lock)) |
 | `0x2cf` | `0x2f0` | ForeseeWithTwo | u8 route, u16 number, twice u32 inventory, u32 item, then u32 target inventory, u32 target | | | Only for the Awakener's Orb, which this server does not have: answered with an error |
 | - | `0x312` | Cs2F1 | route:u8 u32 | | | Ignored (framed from the catalogue; no handler) |
-| - | `0x387` | Cs387 | route:u8 | | | Ignored (framed from the catalogue; no handler) |
+| - | `0x388` | Cs387 | route:u8 | | | Ignored (framed from the catalogue; no handler) |
 
 ## The S→C side: the server's messages against the client's readers (wave 93)
 
 Every S→C message the PoE2 server builds was compared with its reader on build 26744644: the main factory
 `0x142180510` (dword table `0x14218320c`) and the world factory `0x142197070`; raw read `0x1421a82d0`, object header
-`0x141f5a300` (u32, u32, u8, u16), compact unsigned `0x1408746f0`, compact signed `0x141d09160`, wstr `0x141d08540`.
+`0x141f5a300` (u32 object, u32 cause, u8 phase, u16 step: when in the frame it acts, [Act 1 bosses](poe2-act1-bosses.md)), compact unsigned `0x1408746f0`, compact signed `0x141d09160`, wstr `0x141d08540`.
 Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 
 | Wire | Code | Reader | Checked |
@@ -567,7 +569,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x2ba` | same | `0x141f5a780` (world, class 0x68, vtable `0x143522a78`; handler `0x142143b00` case `0x1421444fb` → `0x141d885f0`): object header (unused by the case), u8 target kind (1: compact unsigned entity id; 3, 4, 8, 9 other forms), u32 BE Function name hash (`0x14010bf70`: MurmurHash2 over UTF-16LE), u8 argument mask (arg1…arg8), per set bit u8 count, u8 type (1: count × u32 BE entity ids; 0xb: count × i32 BE; other types by `0x1434fc7a0`) | added: a client Function's call, the server's `CallOnClient` (poe2-npcs.md, "The server's call of a client Function"); not seen live |
 | `0x301` | `0x2fe` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; 1 (read by `0x141e8d110` itself) is count × u32 LE entity ids, an id the client does not have yet resolved when its object arrives (`0x141e81850`); count 0 removes the variable) | added: an object's GEAL variables (`this.x`, and an unprefixed name: lookup `0x142202c80`); integers for Count Geonor's rolls, an object for the fallen Hooded One's `controller` (2026-12-04); not seen live |
 | `0x322` (1.0.1) | `0x2fe`, the message of the row above | `0x1424832d0` (1.0.1, world factory `0x142586090`, class 0x38, vtable `0x143ae2d78`, shared with `0x31d`, `0x320` and `0x321`; handler `0x142531fb0` case `0x142533fb4` → `0x1421ae3f0`): the layout above | the same message, read again on 1.0.1: its wire id has not moved since 1.0. Contagion's wisps use it too |
-| `0x323` (1.0.1) | `0x2ff` | `0x142483390` (1.0.1, class 0x40, vtable `0x143ae2f78`; handler case `0x1425336c0` → the object's task list `0x1421bf860`): object header, u16 BE GameObjectTasks HASH16, u16 BE length (not compact), the task's own bytes. AddEffectPack (`0x2d87`, `0x141b28f70`): u8 flags, by flag u32 LE MiscEffectPacks row + 1 (1), f32 delay (8), f32 duration (2), f32 elapsed (4) | starts a client task on an object, here an effect pack; Contagion's wisps |
+| `0x323` (1.0.1) | `0x2ff` | `0x142483390` (1.0.1, class 0x40, vtable `0x143ae2f78`; handler case `0x1425336c0` → the object's task list `0x1421bf860`): object header, u16 BE GameObjectTasks HASH16, u16 BE length (not compact), the task's own bytes. AddEffectPack (`0x2d87`, `0x141b28f70`): u8 flags, by flag u32 LE MiscEffectPacks row + 1 (1), f32 delay (8), f32 duration (2), f32 elapsed (4) . SkillRequirementIcon (`0x090e`): no bytes | starts a client task on an object, here an effect pack; Contagion's wisps. The official server starts SkillRequirementIcon on every object at its first hit (28 December 2026, 1.0.1: 1,712 objects, 1,484 in the frame of their first life message; in a death's frame when one hit kills). The client's class (`0x1421322e0`, vtable `0x143ad8120`) does nothing with it: all its handlers are the empty `0x140133020`, and no code was found that looks it up. Not sent |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 | `0x146` (1.0) | `0x134` | `0x142545cc0` (1.0, class `0x143ac7148`, writer `0x14216ac20`, dispatcher case `0x14250bec8`): u8 route, u8 (session `+0x2305`), u32 (`+0x2970`; a callback instead once in the world), u8 MiniQuestStates row (`+0x2328`), the scene a town takes at its next quest flag change; the one it is entered in is `0x1e`'s byte after the level (`+0x29`) | added with the caravan's side ramp (on unless `Game_POE2_TOWN_SCENE=0`): sent before the local player, with the first two fields at their initial 0 because their meaning was not found; accepted live, where it does not lower the ramp on entering; seen in our lab on 2026-12-27 |
 
@@ -598,7 +600,11 @@ it differs (`0x141e5008e`–`0x141e50144`, `0x141de8e70`); mode 1 only from 46 c
 `+0x180`, so this server does not send it. No flag of the message keeps the current position. The queued slot does not
 hold a `0x1c8`'s action: the case marks it `0x8000` (`+0x142`), the queue's test `0x141e4e340` passes that flag at once
 (`0x141e4e3ed`), and the pass ends the current action and promotes the new one (live: 1,466 of 1,466 became current at
-once). The client's own queue rule (lock_cancelling windows, the same skill waiting, the 400 ms
+once). Build 27643583 no longer marks it: it takes the message's own flags (`0x142547247`, test `0x14221e469`), so the server
+sends `0x8000` with the player's actions (`Game_POE2_ACTIONS_AT_ONCE`). The client asks whether the player can pay
+(`0x141c24f50`) only after it has read the whole frame of the `0x1c8`, and drops the action without a word when she cannot
+(`0x1422202da`). So a use's cost is told in the frame after the one with its action: in the same frame, the last use the mana
+paid for hit and cost, but was not played. Glory that an action spends follows the same rule. The client's own queue rule (lock_cancelling windows, the same skill waiting, the 400 ms
 `action_allowed_queue_time_override_ms`) is the server's to apply before it sends the `0x1c8` ("The action queue" in
 PORTING-POE2.md). The sequence path
 (`>= 0` with a predicted actor) only corrects from 92 cells (`0x2110` squared) and starts nothing.
@@ -662,6 +668,31 @@ distance percent (`+0x5c`), after the four build-up bytes and before the stun ti
 `base_knockback_distance` / 100) × (1 + percent) × 22 / (14 + (pushiness / 10)²), along the hit's angle, in 1 / 9.375 s. The pushiness is the target's own (MonsterVarieties), and
 the client finds no `base_knockback_distance` in the skill records it gets, so the server puts that distance into the percent.
 
+**A swing that takes along whom it struck** (no message; 1.0.1 `0x141d6a337`): a damage pattern with `push_targets` moves everybody it has struck, a cell at a
+time, for as long as they stand in what it has swept from its start to now: Left and Right across the line from the pattern's centre to them, Forward away from
+the centre, a rectangle along its own way (`0x141d6c7f0`, `0x141d6b7d0`, `0x141d6bde0`, `0x142109490`). `push_distance_limit` is the most steps for one swing,
+none: until they are out. It takes the attacker's pushiness + `pushiness_modifier` above theirs + 9, rock and bodies that do not give way end it, and a monster's
+swing does it only in an area with the pushing bit (`+0xdc`), a player's everywhere. Each step comes from the cell alone, so both sides end in the same cell when
+they start from the same one. 888 patterns of 164 monster rigs have it (the Bramble Hulk 20 steps, most bosses 5). The server goes along
+(`Poe2SwingPush`, `InstanceSessionPoe2.SwingPush.cs`; `Game_POE2_SWING_PUSH`), for monsters against the player and the minion they swing at (none of the players' 1,993
+patterns has the field; a minion of a kind without pushiness stays, `0x14210672b`). In one frame a body takes every step the sweep allows (`0x1421070e0`), so four or five
+cells at once are the client's way too. Not yet for others the sweep passes over, and nothing is known of the Wife's combos.
+When the same hit knocks back too (the Husband's combo) the client has her on the knockback's end cell at once, and the swing's steps go on from there
+(`Game_POE2_SWING_ENDS_KNOCKBACK`; five of ten blows in our own game, 29 Dec, to the cell, two within 1.5, three need his real facing).
+
+**Whether a monster's attack lands is worked out by the client too** (no message; 1.0.1 `0x14232ede0`, from a pattern's hit through `0x141d66dc0` and `0x141d66bc0`):
+one counter per target. After more than 100 ticks of 33 ms without a check it starts with `minstd(target id * 436 + the action's sequence) % 100` (minstd: one step of
+16807 modulo 2^31 - 1); each check adds the hit chance in whole percents, cut off; from 100 on the attack lands and 100 are taken off, below it is evaded. Against a
+player the chance is `1 - 0.95 E / (E + 4 A)`. An evaded blow does not push. The official server's evaded blows follow the same numbers (134 of 147 blows that
+start a count, 28 Dec), so a server that starts elsewhere deals damage where the client shows none, and the reverse (`EvasionEntropy.ClientStart`,
+`Game_POE2_EVASION_AS_CLIENT`). Which hits can be evaded is a row of DamageCalculationTypes (`0x14232e9a0`): an attack always, a spell when the target has
+`can_evade_spells`, which Character.ot gives every player; no area flag is asked. An evaded projectile is not told: it flies on without a `0x1cd` (28 Dec: 10 of
+43 attack projectiles and a skeleton's cold bolt went through her, none of 181 such hits names a miss; `Game_POE2_EVADED_UNTOLD`). Whether an evaded area is told is open. A minion's
+evasion is counted the same way, from its own object id. The client makes no roll of its own for block and critical hits: it takes both from the `0x1cd` (it only works out
+their chances, `0x1426508c7` and `0x142758170`), and a blocked blow pushes as any other. The trainer's `deathless on` lets every blow land here, of
+which the client knows nothing: such a blow deals its damage, but its swing takes her along only when the client's count lets it land
+(`Game_POE2_SURE_HITS_PUSH_AS_CLIENT`; three sweeps in our own game, 29 Dec, had put her up to 9 cells off). The player's attacks on monsters still start at random here.
+
 **Which action a `0x1cd` plays with** (projectile hits, 2026-12-01). The kind byte (reader `0x1419a3de0`): bit 0 apply
 now (`+0x98`), `0x10` u16 sequence (`+0x90`), `0x20` u8 detach index (`+0x92`), `0x40` u8 (`+0x93`, its top 3 bits the
 skill part `0x141980eb0` reads stats for), `0x80` u32 (`+0x9c`), `0x02` u8 miss (`+0x58`), then the target. The handler
@@ -708,7 +739,22 @@ contact (Spark's `impact_01`, `spark_projectile.ao`). Spark's own action class (
 clone per spark (indices 2, 3, … from the cast's counter) and flies each on a path seeded from the sequence, the index,
 the repeats and the caster's id (PORTING-POE2.md, "Spark's sparks"); no message carries a seed.
 
-**A killing `0x1cd` goes behind the `0x1cf` that sets the life to 0**, else its angle comes too late for the fall (PORTING-POE2.md, "By the side of the blow").
+**A monster's type has to be told before it is created.** `0x21` names pairs of MonsterVarieties row and level, and the client files "<variety>@<level>" for each; at a `0x2f7` of any other
+it ends ("Unknown object type serialized by server", exit code 0xe0000001; seen on 29 Dec, 1.0.1, at targets of level 1 and 60 in an area of another level). The area's own go into the entry's
+message, minions, helpers and warners before their first. What leaves is checked besides (`InstanceSessionPoe2.TypesTold.cs`, `Game_POE2_TYPES_TOLD`, on): a monster nobody told of is told
+right before its creation, and the trace has `lab-untold <object id> <variety>@<level>`, by which a rehearsal fails.
+
+**A projectile's `0x1cd` is played with its projectile** (recorded on the official server, 28 Dec, 1.0.1): the header behind the target (u32 at 6, u8 at 10, u16 at 11) names the
+object in whose update the client plays the message, here the number of the projectile it made itself, component 0, step 3. That number is a hash (Murmur rounds, `HitPlacesPoe2.ProjectileId`)
+of the action's sequence, the caster, the action's clone, the projectile's clone and how many the action made before: 1,611 of 1,690 recorded hits. What the hit brings its target (`0x1cf`,
+`0x1d3`, `0x1eb`, `0x1ec`, `0x1c8`, `0x1f9`) has the same object at a later step, and in a kill the hit comes before the life of 0 (1,581 of 1,581). Behind a message with a place none without one
+follows. `Game_POE2_HIT_PLACES` (on); without it, and for a hit without a projectile, all is played at the frame's start, and a killing `0x1cd` then goes behind the `0x1cf` that sets the life
+to 0, else its angle comes too late for the fall (PORTING-POE2.md, "By the side of the blow"). Why (read, 1.0.1): each sync point of the client's code (`0x14252dd70`) counts the
+step up and plays at once what waits for it (`0x14252dcf0`), and a hit (`0x14222a1d0`) passes several before it writes its angle (`0x14222aebb`). A monster's death behind a placed hit therefore
+has step `0xffff` (played when the projectile's component ends, in the same frame). Seen in the client on 29 Dec with step 7: 1 of 48 bodies fell by the side, 16 of 16 with the death sent first;
+step `0xffff` is not seen there yet. The life still falls some 10 cells before the drawn arrow is there (official 3), with `Game_POE2_RELEASE_FRAMES` on or off: open.
+
+**Block, on `0x1cd`**: flag `0x40`; the type bits name only what did damage, none when nothing passes, and the stun bytes come in full.
 
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
@@ -844,6 +890,41 @@ change. That was the Actor's and the look's `0x2f9` going to the component one b
 fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
 180 `0x1d3`).
 
+## Monsters come and go with the player's distance
+
+`InstanceSessionPoe2.Sight.cs`, `SightPoe2.cs`; on unless `Game_POE2_SIGHT_RANGE=0`. Recorded on the official server, 28 Dec 2026, 1.0.1:
+
+- The client has the objects of a fixed set of tiles (23 cells) round the player's tile, and the edge is the same for coming and going. The set is in `SightPoe2.Rows`:
+  a circle of about ten tiles joined with the camera's picture, wider at its top. Tried on visits it was not fitted on: 0.9 % of the things inside were missing, 3.6 % of those outside there.
+- Lower ground is seen farther towards the picture's top. How far between the recorded heights is inferred. Freythorn's set is wider in both visits; why is not known.
+- It changes when she steps onto another tile: first all creations (`0x2f7`), then all removals (`0x2fa` alone; what ends for good mostly gets `0x1c5` before it).
+- Out of sight a monster stands still: none of 3158 had moved, and the 47 hurt ones kept their life. A buff's time stands still too, by one case.
+
+- Creations and removals are done at the end of the frame ("An object is made at the end of the client's frame", below).
+- Of 3130 living monsters that came back, 3018 got no message in the next second: everything stood in the creation record.
+
+Ours: `InSight` is the last thing every batch passes. It knows which monsters the client has, drops what is said about the others, and keeps their stats, buffs, states and
+hands as last told, to tell them again after the creation. Life, stats and states stand in the record;
+the buffs follow as messages. With `Game_POE2_SIGHT_BUFFS_IN_RECORD=1` they stand in the record too, but for those with an implementation of their own (`BuffInRecord`); a client has loaded a record with one endless buff (29 Dec 2026), none with a running time or values yet.
+
+Not done: only the area's own monsters take part. Called and kept back ones, a boss from the start of his fight, minions, chests, NPCs and other objects stay. `0x1c6` / `0x1c7`
+(a second, smaller ring in which things are awake) are not sent.
+
+## An object is made at the end of the client's frame
+
+A message about an object begins with u32 object, u32 cause, u8 phase, u16 step. The cause says when in the frame the client does it: 0 before the first
+update, an object's id during that one's update, `0xffffffff` after the last.
+
+- Recorded on the official server (28 Dec 2026, 1.0.1): every creation (0x2f7, 4,415 whose bytes were kept) and every removal (0x2fa, 15,930) has `0xffffffff`.
+  No kind is an exception: chests, loot, NPCs, terrain, effects, projectiles, pets, monsters (of the last few creations had their bytes kept, but all removals).
+- Of 19,730 creations none was followed in its own batch by anything about the object but its removal (5). What names the object itself as cause comes later.
+- Seen in our client (29 Dec 2026, a boss with a rise): with cause 0 on his creation and what came with it he stood still (4 of 4), with `0xffffffff` on all of
+  it, in the same frame, he played his rise and walked (1 of 1). Helpers with shields, by turns in one start: made with `0xffffffff` 12 of 12
+  leapt, with 0 none of 12.
+
+Ours: `InstanceProtocolPoe2.ObjectsAtEnd` (off with `Game_POE2_OBJECTS_AT_END=0`), and `BehindTheirCreation` as the last thing a batch passes: in the creation's own
+batch everything about the new object goes to the end in the order it was said, and for 0.25 s (ours: a slow frame) what has cause 0.
+
 ## Omens in the inventory (ITEM-09)
 
 All 45 toggleable types of the local 1.0 and 1.0.1 item catalogues are `Metadata/Items/Currency/Omen...` with the
@@ -912,415 +993,415 @@ sections above.
 
 | Wire id | Code id | Factory | Class / reader | Reads | Name | Server |
 |---|---|---|---|---|---|---|
-| `0xd` | `0xd` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0x10` | `0x10` | main | `0x143521888` / `0x142160500` | `1 4 wstr` |  |  |
-| `0x11` | `0x11` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x18` | `0x18` | main | `0x1435213a8` / `0x142160660` | `1 c1421b7970` | InstanceShopPoe2.ChatLineId | sent |
-| `0x19` | `0x19` | main | `0x143520880` / `0x142160930` | `1 2 2 2@20 4@20 c1421d4f00` |  |  |
-| `0x1a` | `0x1a` | main | `0x1435207a0` / `0x142160be0` | `1 c1423de6a0` |  |  |
-| `0x1d` | `0x1d` | main | `0x1435218a8` / `0x141f578e0` | `2 2@18 4@1a *c1421d59f0 *c1421d59f0` | Poe2LatencyAnswers.PongId | sent |
-| `0x1e` | `0x1e` | main | `0x14351e0e8` / `0x14212c9c0` | `1 4 2@18 wstr 4@1c 1@20 1@20 1@20 1@20 3@20 1@20 1@20 1@20 4@20 ?2@24 ?2@1e ?c14041b1d0 *4@1e ?2@1e ?c1410826d0 ?c142cca5a0 *1@1e ?1@1e ?c1410826d0 ?c142cca5a0 *1@68 ?2@68 ?c141e00370 *2@1e ?c14213a110 ?2@1e ?c141e00370 *2@1e ?1@1e ?c140874090 *1@1e ?1@1e ?c1410826d0 ?c142cca5a0 *1@1e ?c14213a1e0 ?c1423cb160 ?c1423cb160 ?1@1e ?c14213c650 *c1423cb160 ?c14213a2f0` | AreaInstancePoe2.Id | sent |
-| `0x1f` | `0x1f` | main | `0x143521948` / `0x1408a58e0` | `1 4 c14087fb30` |  |  |
-| `0x20` | `0x20` | main | `0x1435207e0` / `0x142161540` | `1 1 4 (= 6 bytes after the id)` |  |  |
-| `0x21` | `0x21` | main | `0x143520ff8` / `0x14216a520` | `1 2 2 ?c141e00370 ??@18 ?c140874090 ??@18` | InstanceProtocolPoe2.MonsterTypesId | sent |
-| `0x22` | `0x22` | main | `0x143520db8` / `0x1421675b0` | `1 1 *c140147df0 ?c142185b10 *1@20 *wstr` |  |  |
-| `0x23` | `0x23` | main | `0x143521b88` / `0x142167d10` | `1 cu32 1 1 ?c142184020 *c1421864c0 *c1421864c0 *1 *c140bf3f60 *4 *4 *wstr *3 ?1 ?c142184470 ?c142185fa0 *c1421861f0 *4 *1 *1 *1 *c14042da90 *c141f5bc10 *c142186550` | InstanceProtocolPoe2.EnterAreaId | sent |
-| `0x24` | `0x24` | main | `0x1434fc4c0` / `0x141f4b790` | `1 1 4 (= 6 bytes after the id)` | InstanceProtocolPoe2.LocalPlayerId | sent |
-| `0x25` | `0x25` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x28` | `0x28` | main | `0x143521988` / `0x1421616e0` | `1 2 wstr` |  |  |
-| `0x29` | `0x29` | main | `0x1435212e8` / `0x142161a60` | `1 c14087fb30 2 4@b0 2@38 c14087fb30 4@88 1@3c 1@3c 64@3c 8@3c 1@3c` | InstanceProtocolPoe2.ConnectInstanceId | sent |
-| `0x3a` | `0x3a` | main | `0x143520bb8` / `0x142162250` | `1 2 2@a8 2@aa 1@ac 1@ac c1421849a0 1@ac ?2@ac ?c141622960 *2@28 *1@20 ?c142184a50 ?c142184a50 ?2@20 ?c14041b1d0 ??@20 ?1@20 ?c14218ecc0 ??@20` | InstancePassivesPoe2.CharacterPassivesId | sent |
-| `0x3b` | `0x3b` | main | `0x1435212c8` / `0x1421626e0` | `1 4 1 c14010cba0 c1423f5da0` |  |  |
-| `0x43` | `0x43` | main | `0x143521c08` / `0x142162a30` | `1 cu32 *cu32 c1421849a0 1 ?2 ?c141e00370 ?? ?c142184be0` |  |  |
-| `0x44` | `0x44` | main | `0x1435219e8` / `0x142162ce0` | `1 ci32 1` |  |  |
-| `0x45` | `0x45` | main | `0x143521c68` / `0x142162e50` | `1 1 c142184cb0` |  |  |
-| `0x54` | `0x54` | main | `0x143520eb8` / `0x142163180` | `1 1 1 *c140147df0 *c140147df0 ?c14218a9d0 ?c14218ac00 *4 *4@30 *1@30 *1@30 *1@30 *wstr *1@30 *2@30` |  |  |
-| `0x5a` | `0x5a` | main | `0x143521848` / `0x142163650` | `1 4 22@18 (= 27 bytes after the id)` | InstanceWaypointsPoe2.WaypointsId | sent |
-| `0x5e` | `0x5e` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x64` | `0x64` | world | `0x143522a98` / `0x141f79e50` | `hdr ci32 ci32 ci32 ci32 1` | InstanceMovementPoe2.DirectionMoveEchoId | sent |
-| `0x65` | `0x65` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x66` | `0x66` | main | `0x143521288` / `0x1421639b0` | `1 1 1 ?c14218a880 *c141f487e0 *4 *1@30 *5@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30` | InstanceProtocolPoe2.SkillListId | sent |
-| `0x69` | `0x69` | main | `0x143520960` / `0x141f515c0` | `1 8 (= 9 bytes after the id)` |  |  |
-| `0x6a` | `0x6a` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x6b` | `0x6b` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` | InstanceCheckpointsPoe2.CurrentCheckpointId | sent |
-| `0x6d` | `0x6d` | main | `0x143521a88` / `0x142163fe0` | `1 1 (= 2 bytes after the id)` | InstanceCombatPoe2.DeathScreenId | sent |
-| `0x6e` | `0x6e` | main | `0x1435217a8` / `0x142170fe0` | `1 2 1@18 c142186df0` |  |  |
-| `0x6f` | `0x6f` | main | `0x143520b98` / `0x142171800` | `1 4 1@18 2@18 ?c14218a240 *c142171360 ?2@18 ?c14138c120 *1@48 *4@48 ?2@30 ?c14218a100 *1@60 *4@60 ?4@58` |  |  |
-| `0x73` | `0x73` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x86` | `0x86` | main | `0x143521488` / `0x142164310` | `1 4 c142185110 c142185190 c1421852a0 1@18` |  |  |
-| `0x87` | `0x87` | main | `0x143521388` / `0x1421644f0` | `1 4 1@18 c1426a11f0` |  |  |
-| `0x88` | `0x88` | main | `0x143521aa8` / `0x1421646e0` | `1 4 4@18 c1426a11f0` |  |  |
-| `0x89` | `0x89` | main | `0x1434fc458` / `0x141f4a000` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x8a` | `0x8a` | main | `0x1435213e8` / `0x142164910` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
-| `0x8b` | `0x8b` | main | `0x143520f78` / `0x142164b10` | `1 4 4@18 4@18 (= 13 bytes after the id)` |  |  |
-| `0x96` | `0x96` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x97` | `0x97` | main | `0x1434fc5c8` / `0x141f4b1d0` | `1 2 1@18 1@18 (= 5 bytes after the id)` |  |  |
-| `0x98` | `0x98` | main | `0x143521218` / `0x142164d50` | `1 1 4 4@1c 4@20 4@24 (= 18 bytes after the id)` | InstanceWaypointsPoe2.OpenUiId | sent |
-| `0xa3` | `0xa3` | world | `0x143522b98` / `0x141f7bcc0` | `hdr 1 1 (= 13 bytes after the id)` | InstanceNpcsPoe2.TalkId | sent |
-| `0xa5` | `0xa5` | main | `0x143520df8` / `0x142160df0` | `1 2 2@1a 2@18 4@1c (= 11 bytes after the id)` |  |  |
-| `0xa6` | `0xa6` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
-| `0xa7` | `0xa7` | main | `0x1434fb708` / `0x141f51a30` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0xa8` | `0xa8` | main | `0x143520e38` / `0x1421662e0` | `1 4 2@18 (= 7 bytes after the id)` | InstanceNpcsPoe2.QuestRewardWindowId | sent |
-| `0xaf` | `0xaf` | main | `0x143520d58` / `0x142166530` | `1 4 2@30 1@34 1@34 c141f5bad0 c142185990` | InstanceNpcsPoe2.ShopWindowId | sent |
-| `0xb0` | `0xb0` | main | `0x1434fb6a8` / `0x141f528d0` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
-| `0xb1` | `0xb1` | main | `0x143520d18` / `0x141f59650` | `c1421fde80 1 2 4@40 4@18 4@1c 1@1c ?c141f5ceb0 *4@38 *cu32 *c1421e74c0 *c141f5c8f0 *c141d0b760` |  |  |
-| `0xb2` | `0xb2` | main | `0x143521b48` / `0x142165270` | `1 1 1 1 4 2@30 1@34 1@34 1@34 ?c14218b230 *4@34 *2@34 *2@34 *1@34 *1@34 *1@34 *wstr *c14087fb30` | TownPortalPoe2.ListId | sent |
-| `0xb3` | `0xb3` | main | `0x143521ae8` / `0x141f59170` | `1 1 ?4 ?c14010b1b0 ?c142e9d420` |  |  |
-| `0xb4` | `0xb4` | main | `0x143521b28` / `0x1421656a0` | `cu32 *c140147df0 ?c14218e1b0 *wstr *8` |  |  |
-| `0xbf` | `0xbf` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0xc0` | `0xc0` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0xc4` | `0xc4` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0xc6` | `0xc6` | main | `0x1435209e0` / `0x142165a10` | `1 c141f44810` |  |  |
-| `0xc7` | `0xc7` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0xc8` | `0xc8` | main | `0x143521928` / `0x142165f00` | `1 4 wstr wstr 4@70 1@70 1@70 1@70 1@70 1@70 *c140147df0 *c140147df0 ?c14218a600 *1@70 *wstr *wstr *1@70` |  |  |
-| `0xc9` | `0xc9` | main | `0x1434fb6a8` / `0x141f528d0` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
-| `0xca` | `0xca` | main | `0x143520a60` / `0x1408a5f10` | `1 4 8@18 (= 13 bytes after the id)` |  |  |
-| `0xcb` | `0xcb` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0xcd` | `0xcd` | main | `0x1435209a0` / `0x14216a210` | `1 c142186890` |  |  |
-| `0xce` | `0xce` | main | `0x143520c98` / `0x142166b00` | `1 2 1@18 1@18 *c140147d60 ?c14218a3e0 *8@18 *4@18 *1@30 *1@30 *c141830ba0 *wstr` |  |  |
-| `0xd9` | `0xd9` | main | `0x143520ae0` / `0x142167090` | `1 4 4@40 4@38 1@3c wstr 4@3c 2@44` | InstanceNpcsPoe2.TradeOpenId | sent |
-| `0xda` | `0xda` | main | `0x1434fba00` / `0x141f477c0` | `1 4 1@18 (= 6 bytes after the id)` | InstanceNpcsPoe2.TradeCloseId | sent |
-| `0xdc` | `0xdc` | main | `0x1434fbd00` / `0x141f491e0` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0xdd` | `0xdd` | main | `0x1435215c8` / `0x142167390` | `1 1 ?1` |  |  |
-| `0xde` | `0xde` | main | `0x143520a00` / `0x142168580` | `1 1 4 c142729d30` | InstanceInventoriesPoe2.InventoryChangeId | sent |
-| `0xdf` | `0xdf` | main | `0x14311b8f8` / `0x140ca8880` | `1 1 4 c1425bb0f0 c140147b20` | InstanceInventoriesPoe2.AddInventoryId | sent |
-| `0xe0` | `0xe0` | main | `0x1434fc4c0` / `0x141f4b790` | `1 1 4 (= 6 bytes after the id)` |  |  |
-| `0xe1` | `0xe1` | main | `0x143521688` / `0x1421688f0` | `1 1 4 1@18 1@18 (= 8 bytes after the id)` |  |  |
-| `0xe2` | `0xe2` | main | `0x143521198` / `0x142168b80` | `1 1 1 1 1 ?c142187de0 *1@30 *1@30 *c141809c00` |  |  |
-| `0xe3` | `0xe3` | main | `0x1435216a8` / `0x1421690b0` | `1 1 ?c14218dbe0 *1@28 *4@28` |  |  |
-| `0xe4` | `0xe4` | main | `0x143520a40` / `0x1421694b0` | `1 1 ?c14218dae0 *1@28 *2@28` | InstanceSessionPoe2.SiphonKillsId: u8 route, u8 count, per entry u8 monster level, u16 kills (1.0: wire `0xf1`, `0x142543620`) | sent |
-| `0xe5` | `0xe5` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0xe6` | `0xe6` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0xe8` | `0xe8` | main | `0x1434fb838` / `0x141f4ea90` | `1 c141f5be10` | InstanceStashPoe2.TabLoadedId | sent |
-| `0xe9` | `0xe9` | main | `0x143521408` / `0x142169cf0` | `1 wstr 1 wstr 1 8` |  |  |
-| `0xeb` | `0xeb` | main | `0x143520f18` / `0x142169fe0` | `1 4 4@18 4@24 4@28 4@28 1@28 ?1@28` |  |  |
-| `0xec` | `0xec` | main | `0x1434fc438` / `0x141f4ccc0` | `1 1 1 ?c141ecebd0 *2@30 *2@28` |  |  |
-| `0xf4` | `0xf4` | main | `0x1434fc2e8` / `0x141f4de50` | `1 1 2 1@1a ?c141f60280 *1@1a *1@1a` |  |  |
-| `0xf6` | `0xf6` | main | `0x143520e18` / `0x142169810` | `1 1 1 2 1@1a 1@1a (= 7 bytes after the id)` |  |  |
-| `0xf7` | `0xf7` | main | `0x143520b60` / `0x142169a80` | `1 2 c14087fb30` |  |  |
-| `0xff` | `0xff` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceEquipmentPoe2.WeaponSetAnsweredId | sent |
-| `0x100` | `0x100` | main | `0x143520c38` / `0x14216a7e0` | `1 c14213a1e0` |  |  |
-| `0x12b` | `0x12b` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceSessionPoe2.InventoryFullId | sent |
-| `0x12c` | `0x12c` | main | `0x143520e58` / `0x14216b100` | `1 1 wstr 1 1 8 c140143320 c140147df0 c140147df0` |  |  |
-| `0x12d` | `0x12d` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x12f` | `0x12f` | main | `0x143520ed8` / `0x14216b400` | `1 c142186ba0` |  |  |
-| `0x130` | `0x130` | main | `0x143520ed8` / `0x14216b400` | `1 c142186ba0` |  |  |
-| `0x132` | `0x132` | main | `0x143521a08` / `0x14216b640` | `1 1 4 2 c142186df0` |  |  |
-| `0x133` | `0x133` | main | `0x143521588` / `0x14216b7f0` | `1 1 4 (= 6 bytes after the id)` |  |  |
-| `0x134` | `0x134` | main | `0x1435214e8` / `0x14216b930` | `1 1 4 1@1c (= 7 bytes after the id)` |  |  |
-| `0x138` | `0x138` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x139` | `0x139` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x13a` | `0x13a` | main | `0x143521368` / `0x14216bbc0` | `1 1 2 ??` |  |  |
-| `0x13b` | `0x13b` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x13c` | `0x13c` | main | `0x143521808` / `0x14216beb0` | `1 cu32 ?c1415d8e40 *4@20 *4@18 *4@18` |  |  |
-| `0x13e` | `0x13e` | main | `0x143521428` / `0x14216c390` | `1 2 wstr 1@18 1@18 1@18 8@18 8@18` |  |  |
-| `0x141` | `0x141` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` | InstanceShopPoe2.PurchaseResultId | sent |
-| `0x142` | `0x142` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0x147` | `0x147` | main | `0x143520b60` / `0x142169a80` | `1 2 c14087fb30` |  |  |
-| `0x14a` | `0x14a` | main | `0x1434fc068` / `0x141f552a0` | `1 4 4@18 4@1c 4@20 (= 17 bytes after the id)` | InstanceShopPoe2.BalanceId | sent |
-| `0x14b` | `0x14b` | main | `0x1435216c8` / `0x14216c630` | `1 2 c141f5bfa0` |  |  |
-| `0x14d` | `0x14d` | main | `0x143520f58` / `0x14216c810` | `1 2 1@1a 1@1a (= 5 bytes after the id)` |  |  |
-| `0x14e` | `0x14e` | main | `0x1435217c8` / `0x142168370` | `1 1 c1421864c0` | InstanceStashPoe2.TabListId | sent |
-| `0x151` | `0x151` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x153` | `0x153` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x158` | `0x158` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0x159` | `0x159` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0x15c` | `0x15c` | main | `0x143521508` / `0x14216caa0` | `1 2 c14087fb30 c14087fb30` |  |  |
-| `0x15d` | `0x15d` | main | `0x143521988` / `0x1421616e0` | `1 2 wstr` |  |  |
-| `0x15e` | `0x15e` | main | `0x143521138` / `0x14216ce00` | `1 2 1@18 wstr wstr` |  |  |
-| `0x15f` | `0x15f` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x166` | `0x166` | main | `0x143520a80` / `0x14216d110` | `1 2 c141f44b60 wstr` |  |  |
-| `0x167` | `0x167` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x168` | `0x168` | main | `0x143520860` / `0x14216d4c0` | `1 c141f44b60 c142186e80` | InstanceGuildPoe2.JoinedId | sent |
-| `0x169` | `0x169` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceGuildPoe2.LeftId | sent |
-| `0x16a` | `0x16a` | main | `0x143521788` / `0x14216d710` | `1 wstr 8 1 1` | InstanceGuildPoe2.MemberId | sent |
-| `0x16b` | `0x16b` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` | InstanceGuildPoe2.MemberRemovedId | sent |
-| `0x16c` | `0x16c` | main | `0x1435214a8` / `0x14216d9c0` | `1 c141f44b60` | InstanceGuildPoe2.DetailsId | sent |
-| `0x174` | `0x174` | main | `0x143520820` / `0x14216dbf0` | `1 4 8@20 (= 13 bytes after the id)` |  |  |
-| `0x177` | `0x177` | main | `0x1434fc2a8` / `0x141f4b910` | `1 wstr 1` |  |  |
-| `0x17b` | `0x17b` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x17f` | `0x17f` | main | `0x143520cf8` / `0x14216df30` | `1 c141f59f10` |  |  |
-| `0x180` | `0x180` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x181` | `0x181` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x182` | `0x182` | main | `0x1435207e0` / `0x142161540` | `1 1 4 (= 6 bytes after the id)` |  |  |
-| `0x183` | `0x183` | main | `0x143520e78` / `0x14216e0d0` | `1 4 1 (= 6 bytes after the id)` |  |  |
-| `0x184` | `0x184` | main | `0x143521ce8` / `0x1421762d0` | `1 4 4@18 4@1c 1@20 1@20 4@20 (= 19 bytes after the id)` |  |  |
-| `0x185` | `0x185` | main | `0x143520dd8` / `0x142176450` | `1 c1426c6c60` |  |  |
-| `0x186` | `0x186` | main | `0x143521b68` / `0x141f53ae0` | `1 1 1 1 (= 4 bytes after the id)` |  |  |
-| `0x187` | `0x187` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x18b` | `0x18b` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x18c` | `0x18c` | main | `0x1435208e0` / `0x142175ea0` | `1 1 *c1401d78a0 ?c1426c7680 *4@28 *4 *c141e36fe0 1` |  |  |
-| `0x191` | `0x191` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x192` | `0x192` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x193` | `0x193` | main | `0x143520a20` / `0x1421769a0` | `1 1 ?c14218c8d0 ??@28` |  |  |
-| `0x195` | `0x195` | main | `0x143520c18` / `0x142176e30` | `1 4 2@18 1@1c 1@1c 1@1c (= 10 bytes after the id)` |  |  |
-| `0x196` | `0x196` | main | `0x143521018` / `0x142176b80` | `1 1 4 4@1c 1@20 (= 11 bytes after the id)` |  |  |
-| `0x197` | `0x197` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x19f` | `0x19f` | main | `0x143521628` / `0x14216e2a0` | `1 wstr 2` |  |  |
-| `0x1a0` | `0x1a0` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
-| `0x1a2` | `0x1a2` | main | `0x1435209c0` / `0x14216e690` | `1 4 4@30 1@34 1@34 8@34 wstr 1@34 c140143320 c140147df0 c142187010 c140147df0` |  |  |
-| `0x1a3` | `0x1a3` | main | `0x143520b00` / `0x14216e950` | `1 c142729650` |  |  |
-| `0x1ab` | `0x1ab` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x1ae` | `0x1ae` | world | `0x1435227d8` / `0x142196dd0` | `hdr c141edc580` |  |  |
-| `0x1af` | `0x1af` | world | `0x143522ad8` / `0x141f7c290` | `hdr 4 4@20 4@24 (= 23 bytes after the id)` |  |  |
-| `0x1b0` | `0x1b0` | world | `0x1435228d8` / `0x142196eb0` | `hdr 4 4@20 4@24 4@28 (= 27 bytes after the id)` |  |  |
-| `0x1b1` | `0x1b1` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x1b2` | `0x1b2` | world | `0x143522998` / `0x142197000` | `hdr 4 1@20 (= 16 bytes after the id)` |  |  |
-| `0x1b6` | `0x1b6` | main | `0x143521ac8` / `0x14216eaf0` | `1 90 (= 91 bytes after the id)` |  |  |
-| `0x1b7` | `0x1b7` | main | `0x143521038` / `0x14216ecf0` | `1 c1423cb160 c1423cb160` |  |  |
-| `0x1b8` | `0x1b8` | main | `0x143521b08` / `0x14216ef10` | `1 2 4 (= 7 bytes after the id)` |  |  |
-| `0x1b9` | `0x1b9` | main | `0x143521b08` / `0x14216ef10` | `1 2 4 (= 7 bytes after the id)` |  |  |
-| `0x1ba` | `0x1ba` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x1bd` | `0x1bd` | main | `0x1435210f8` / `0x14216fb80` | `1 1 2 2@1a 2@1c (= 8 bytes after the id)` |  |  |
-| `0x1be` | `0x1be` | main | `0x143520fb8` / `0x14216fff0` | `1 1 1 1 1 c141f5c110 ?16 ?16 ?16 ?c141f5c110 ?14 ?14 ?14 ?1 *c142189990 *4 *2 *c1402532d0 *c1423f44c0 *2 *c142160250 *c1421e74c0 *c1423fd250 *c1421e74c0 *1 *1` |  |  |
-| `0x1bf` | `0x1bf` | main | `0x143520940` / `0x141f4d1c0` | `1 2 1@18 1@18 1@18 (= 6 bytes after the id)` |  |  |
-| `0x1c0` | `0x1c0` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x1c1` | `0x1c1` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x1c2` | `0x1c2` | main | `0x1435210d8` / `0x142170840` | `1 1 ?c14218cf70 ?? c142184cb0 2 1@48` |  |  |
-| `0x1c3` | `0x1c3` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x1c4` | `0x1c4` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` |  |  |
-| `0x1c5` | `0x1c5` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x1c6` | `0x1c6` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x1c7` | `0x1c7` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x1c8` | `0x1c8` | world | `0x1434fe698` / `0x141f78420` | `hdr 2 ?4@3a ci32 ci32 ci32 ci32 4@20 2@34 1@38` | InstanceSkillsPoe2.ActionStartedId | sent |
-| `0x1c9` | `0x1c9` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
-| `0x1ca` | `0x1ca` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x1cb` | `0x1cb` | world | `0x1434fe530` / `0x141f789d0` | `hdr 2 4@20 4@20 (= 21 bytes after the id)` | InstanceHeldPoe2.ActionTargetId | sent |
-| `0x1cc` | `0x1cc` | world | `0x1434fe510` / `0x141f78ad0` | `hdr 2 1@20 (= 14 bytes after the id)` |  |  |
-| `0x1cd` | `0x1cd` | world | `0x143522b38` / `0x141f785e0` | `hdr c1419a3de0` | InstanceSkillsPoe2.ActionHitId | sent |
-| `0x1ce` | `0x1ce` | world | `0x1435229f8` / `0x141f786b0` | `hdr c141992fd0 1` |  |  |
-| `0x1cf` | `0x1cf` | world | `0x143522c58` / `0x141f7b710` | `hdr 1 1 ?ci32 ?4 ?4 ?2@28` | InstanceCombatPoe2.LifeUpdateId | sent |
-| `0x1d0` | `0x1d0` | world | `0x143522a38` / `0x141f7b880` | `hdr 1 4 2@24 (= 18 bytes after the id)` | InstanceCombatPoe2.SpiritReservationId | sent |
-| `0x1d1` | `0x1d1` | world | `0x143522918` / `0x141f7b900` | `hdr 4 2@20 (= 17 bytes after the id)` |  |  |
-| `0x1d2` | `0x1d2` | world | `0x143522a18` / `0x141f7a120` | `hdr 1 ?4 ?4 ?4 c140107ed0 c142c26cc0` |  |  |
-| `0x1d3` | `0x1d3` | world | `0x1434fe678` / `0x141f7ca50` | `hdr 1 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` | InstanceCombatPoe2.StatsUpdateId | sent |
-| `0x1d4` | `0x1d4` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1d5` | `0x1d5` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` | InstanceEquipmentPoe2.ActiveWeaponSetId | sent |
-| `0x1d6` | `0x1d6` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1d7` | `0x1d7` | world | `0x143522858` / `0x141f7cbd0` | `hdr 1 c140496cf0 1 ?c1421e74c0 ?c140496cf0 ?c1425155d0` |  |  |
-| `0x1d8` | `0x1d8` | world | `0x1434fe580` / `0x141f797f0` | `hdr 4 1@20 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` |  |  |
-| `0x1d9` | `0x1d9` | world | `0x1434fe580` / `0x141f797f0` | `hdr 4 1@20 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` |  |  |
-| `0x1da` | `0x1da` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1db` | `0x1db` | world | `0x143522cb8` / `0x141f787a0` | `hdr wstr 1` |  |  |
-| `0x1dc` | `0x1dc` | world | `0x143522b58` / `0x141f78890` | `hdr 1 4 4@24 ?4@28` |  |  |
-| `0x1dd` | `0x1dd` | world | `0x143522b18` / `0x141f7bdb0` | `hdr 4 4@20 4@24 4@28 (= 27 bytes after the id)` | InstanceMovementPoe2.TeleportId | sent |
-| `0x1de` | `0x1de` | world | `0x143522c98` / `0x141f7bf40` | `hdr 4 4@20 4@24 4@30 4@30 4@30 (= 35 bytes after the id)` |  |  |
-| `0x1df` | `0x1df` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
-| `0x1e0` | `0x1e0` | world | `0x143522a58` / `0x141f7c130` | `hdr 4 4@20 4@24 4@28 1@28 1@28 1@28 (= 30 bytes after the id)` | InstanceMovementPoe2.MoveToId | sent |
-| `0x1e1` | `0x1e1` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1e2` | `0x1e2` | world | `0x143522ad8` / `0x141f7c290` | `hdr 4 4@20 4@24 (= 23 bytes after the id)` |  |  |
-| `0x1e3` | `0x1e3` | world | `0x143522bd8` / `0x141f7c3d0` | `hdr 4 4@20 4@24 2@24 1@24 (= 26 bytes after the id)` |  |  |
-| `0x1e4` | `0x1e4` | world | `0x1435229d8` / `0x141f7b0a0` | `hdr 1 1 4 (= 17 bytes after the id)` | ChestObjectPoe2.OpenedId | sent |
-| `0x1e5` | `0x1e5` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` |  |  |
-| `0x1e6` | `0x1e6` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1e7` | `0x1e7` | world | `0x1435229b8` / `0x141f7c500` | `hdr 4 4@20 1@20 (= 20 bytes after the id)` |  |  |
-| `0x1e8` | `0x1e8` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
-| `0x1e9` | `0x1e9` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
-| `0x1ea` | `0x1ea` | world | `0x1435228b8` / `0x141f7c710` | `hdr 1 1 1 1 1 1 1 1 1 1 1 1 1 (= 24 bytes after the id)` |  |  |
-| `0x1eb` | `0x1eb` | world | `0x143522bf8` / `0x141f7a960` | `hdr 2 2@20 4@20 2@64 2@60 ?c14025e7d0 ?c14261cf00 ?cu32 ?4 ?1@84 ?2@84 ?4@82 ?c14019fc40 ?4@82 ?2@82 ?2@70 ?4@78 ?1@74 ?2@74 ?c1414a31d0 ?c1421e74c0 ?c1421e74c0 ?1@55 ?2@28 ?c141d83c90 *4@28 ?4@8a ?c14041b1d0 *4@8a` | InstanceBuffsPoe2.AddBuffId | sent |
-| `0x1ec` | `0x1ec` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` | InstanceBuffsPoe2.RemoveBuffId | sent |
-| `0x1ed` | `0x1ed` | world | `0x1434fe6d8` / `0x141f7afa0` | `hdr 2 c141f5bfa0` |  |  |
-| `0x1ee` | `0x1ee` | world | `0x143522938` / `0x141f7bbc0` | `hdr 4 4@20 4@24 4@28 1@2c 1@2c (= 29 bytes after the id)` |  |  |
-| `0x1ef` | `0x1ef` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1f0` | `0x1f0` | world | `0x143522978` / `0x141f7bcb0` | `hdr (= 11 bytes after the id)` |  |  |
-| `0x1f1` | `0x1f1` | world | `0x143522838` / `0x141f7cdf0` | `hdr 1 ?1 *1 *c141e33f50` | ChestObjectPoe2.BlockageMessage | sent |
-| `0x1f2` | `0x1f2` | world | `0x143522cd8` / `0x1421962c0` | `hdr 2 2@20 4@22 1@24 1@24 4@24 (= 25 bytes after the id)` | InstanceNpcsPoe2.TextAudioId | sent |
-| `0x1f3` | `0x1f3` | world | `0x143522798` / `0x1421964f0` | `hdr c141f5bad0 2 1@38` |  |  |
-| `0x1f4` | `0x1f4` | main | `0x143521d48` / `0x14216f120` | `1 4 2@18 2@1e (= 9 bytes after the id)` |  |  |
-| `0x1f5` | `0x1f5` | main | `0x143521a48` / `0x14216f420` | `1 1 2 ?4@24 ?4@1c ??@20 ?2@1c ?2@20 ?4@22 ?4@28` |  |  |
-| `0x1f6` | `0x1f6` | main | `0x143521178` / `0x14216f6e0` | `1 12 (= 13 bytes after the id)` |  |  |
-| `0x1f7` | `0x1f7` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
-| `0x1f8` | `0x1f8` | world | `0x143522af8` / `0x141f7ba10` | `hdr 1@20 1@20 *4@20 *c14015fd20` |  |  |
-| `0x1f9` | `0x1f9` | world | `0x1434fe708` / `0x141f78d50` | `hdr 4 2@20 2@24 ?4@24 ?ci32 ?ci32 ?c141f7e2e0 ?c1401464a0 ?c14013cc30 ?c141a4fa40 ?c141a465e0 ?c141a465e0 ci32 ci32` | InstanceSkillsPoe2.TriggeredActionId | sent |
-| `0x1fa` | `0x1fa` | world | `0x1434fe438` / `0x141f791b0` | `hdr 4 2@2c 2@30 ?4@60 4@34 4@20 2@20 4@28 4@28 4@28 4@28 4@28 4@28 ?ci32 ?ci32 ?c141f7e2e0 ?c1401464a0 ?c14013cc30 ?c141a4fa40 ?c141a465e0 ?c141a465e0 ci32 ci32` |  |  |
-| `0x1fb` | `0x1fb` | world | `0x1434fe4f0` / `0x141f795a0` | `hdr 2 4@20 2@24 1@28 c141f5bfa0` | InstanceSkillsPoe2.DetachedActionId (1.0: wire `0x210`, reader `0x14246c530`, handler `0x142533d20`: makes an action detached from the start; action id, skill, sequence, clone, and what its class reads by +0x498) | sent |
-| `0x1fc` | `0x1fc` | world | `0x1434fe658` / `0x141f796c0` | `hdr 4 2 (= 17 bytes after the id)` |  |  |
-| `0x1fd` | `0x1fd` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x1fe` | `0x1fe` | world | `0x143522bb8` / `0x142194870` | `hdr 1 (= 12 bytes after the id)` | InstanceProtocolPoe2.PauseStateId | sent |
-| `0x201` | `0x201` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x202` | `0x202` | main | `0x143520c78` / `0x14216f8c0` | `1 1 4 c1421d4f00` |  |  |
-| `0x203` | `0x203` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x20a` | `0x20a` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x20c` | `0x20c` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x20e` | `0x20e` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x210` | `0x210` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x212` | `0x212` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x214` | `0x214` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x216` | `0x216` | main | `0x1430a61c8` / `0x141f58a80` | `c1408700e0 2 c14087fb30 1@38 *c140148120 *c14087fb30 *c1421fd340 *c1401438b0 *c140148120 *c141f606b0 *c140148120` |  |  |
-| `0x218` | `0x218` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x21a` | `0x21a` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x21c` | `0x21c` | main | `0x1430a8ec8` / `0x1408a5d60` | `c1408700e0 2 c14087fb30 1@38` |  |  |
-| `0x21e` | `0x21e` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
-| `0x21f` | `0x21f` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x222` | `0x222` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
-| `0x223` | `0x223` | world | `0x143522878` / `0x141f79aa0` | `hdr 1 1 (= 13 bytes after the id)` |  |  |
-| `0x226` | `0x226` | main | `0x1435211b8` / `0x142171f50` | `1 c142185110 c142185190 1 ?c14218cdd0 *4 *c1426a2030 c1421852a0 1` | InstanceShopPoe2.WornId | sent |
-| `0x227` | `0x227` | main | `0x1435215e8` / `0x142172360` | `1 4 ?c142188dd0 *c141f40c20 1` | InstanceShopPoe2.OwnedId | sent |
-| `0x228` | `0x228` | main | `0x1435218e8` / `0x1421725f0` | `1 1 cu32 ?c140874090 ?c140874090 ??` | InstanceShopPoe2.HideoutsId | sent |
-| `0x229` | `0x229` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` | InstanceShopPoe2.HideoutUnlocksId | sent |
-| `0x232` | `0x232` | main | `0x143521608` / `0x142172800` | `1 1 c1426a11f0` |  |  |
-| `0x233` | `0x233` | main | `0x143520b40` / `0x1421729b0` | `1 4 c1426a2030` |  |  |
-| `0x234` | `0x234` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x235` | `0x235` | main | `0x143520840` / `0x142172ba0` | `1 4 c1426a11f0` |  |  |
-| `0x236` | `0x236` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x237` | `0x237` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x238` | `0x238` | main | `0x14351d028` / `0x1420fb240` | `1 1 1 c141f40c20 1` | InstanceMysteryBoxesPoe2.RecordAddedId | sent |
-| `0x239` | `0x239` | main | `0x1434fbb30` / `0x141f4f410` | `1 1 1 4 (= 7 bytes after the id)` | InstanceMysteryBoxesPoe2.RecordRemovedId | sent |
-| `0x23f` | `0x23f` | main | `0x143520d98` / `0x1421731b0` | `1 c1421876d0 2 ?c14138c120 *4@40 *2 2 ?c141082800 *4 *4` |  |  |
-| `0x242` | `0x242` | main | `0x143520a60` / `0x1408a5f10` | `1 4 8@18 (= 13 bytes after the id)` | InstanceMysteryBoxesPoe2.RevealId | sent |
-| `0x243` | `0x243` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x244` | `0x244` | main | `0x1434fc2c8` / `0x141f536f0` | `1 2 2@18 1@1a c141f5c520` |  |  |
-| `0x245` | `0x245` | main | `0x1435207c0` / `0x1421735b0` | `1 2 1@18 c141f5bad0` |  |  |
-| `0x246` | `0x246` | main | `0x1435219c8` / `0x1421737d0` | `1 1 4 16@1c 16@1c (= 38 bytes after the id)` |  |  |
-| `0x24a` | `0x24a` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x24f` | `0x24f` | main | `0x143520920` / `0x142161030` | `1 2 c1421d4f00` |  |  |
-| `0x250` | `0x250` | main | `0x143520fd8` / `0x14217da40` | `1 2 ?c14218bd00 ?c14218be10 *1 *?` |  |  |
-| `0x251` | `0x251` | main | `0x143521c28` / `0x14217dda0` | `1 c142184a50` |  |  |
-| `0x255` | `0x255` | main | `0x143521d28` / `0x14217df60` | `1 112 (= 113 bytes after the id)` |  |  |
-| `0x260` | `0x260` | main | `0x143521be8` / `0x142173a10` | `1 248 c1423cb160` |  |  |
-| `0x261` | `0x261` | main | `0x1435216e8` / `0x142173e90` | `1 5 (= 6 bytes after the id)` |  |  |
-| `0x262` | `0x262` | main | `0x143521548` / `0x142173c90` | `1 11 (= 12 bytes after the id)` |  |  |
-| `0x263` | `0x263` | main | `0x143521708` / `0x141f593c0` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141f571a0 c141f5ca20` |  |  |
-| `0x264` | `0x264` | main | `0x143521118` / `0x142174190` | `1 4 4@18 4@1c 4@20 4@24 4@28 4@2c 4@30 (= 33 bytes after the id)` |  |  |
-| `0x265` | `0x265` | main | `0x143520f38` / `0x1421744b0` | `1 4 4@18 4@1c 4@20 4@24 4@28 (= 25 bytes after the id)` |  |  |
-| `0x266` | `0x266` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
-| `0x267` | `0x267` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x268` | `0x268` | main | `0x1435219a8` / `0x142174760` | `1 1 20 14 (= 36 bytes after the id)` |  |  |
-| `0x26b` | `0x26b` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x26c` | `0x26c` | main | `0x1435208c0` / `0x14217e7b0` | `1 2 ?c141f5d070 *c141f5d600` |  |  |
-| `0x26d` | `0x26d` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x26e` | `0x26e` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x26f` | `0x26f` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x270` | `0x270` | world | `0x143522c78` / `0x142196c90` | `hdr 4 4@20 (= 19 bytes after the id)` |  |  |
-| `0x271` | `0x271` | main | `0x1434fbd50` / `0x141f53ae0` | `1 1 1 1 (= 4 bytes after the id)` |  |  |
-| `0x275` | `0x275` | main | `0x143520800` / `0x14217e160` | `1 4 2@18 2@1c ?c141e8f010 *2@1c *2@1c *8@1c *1@1c *4@1c` |  |  |
-| `0x277` | `0x277` | main | `0x143521ca8` / `0x14217e500` | `1 c141f5c870` |  |  |
-| `0x27a` | `0x27a` | main | `0x143521668` / `0x142174950` | `1 1 ?c141e372b0 *c1426b66f0` |  |  |
-| `0x27c` | `0x27c` | main | `0x143520e98` / `0x14217ee90` | `1 1 1 1 1 (= 5 bytes after the id)` |  |  |
-| `0x27e` | `0x27e` | main | `0x143521828` / `0x14217ec10` | `1 187 (= 188 bytes after the id)` |  |  |
-| `0x27f` | `0x27f` | main | `0x143520ac0` / `0x14217e9b0` | `1 c142bccf40 ?c142bcceb0 8 *8` |  |  |
-| `0x281` | `0x281` | main | `0x143520cb8` / `0x14217f450` | `1 1 2 ?c14041b1d0 *4` |  |  |
-| `0x282` | `0x282` | main | `0x143521258` / `0x14217f0d0` | `1 4 4@30 ?c140157630 *4@30 *c14015fd20 c140147a50` |  |  |
-| `0x284` | `0x284` | main | `0x143521308` / `0x14217f5d0` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x285` | `0x285` | main | `0x143521308` / `0x14217f5d0` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x286` | `0x286` | main | `0x143520980` / `0x14217f7c0` | `1 1 1 1 1 1 (= 6 bytes after the id)` |  |  |
-| `0x287` | `0x287` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x28b` | `0x28b` | main | `0x143521468` / `0x142174b50` | `1 c14213a2f0` |  |  |
-| `0x28c` | `0x28c` | main | `0x1434fb818` / `0x141f52ba0` | `1 1 1 (= 3 bytes after the id)` |  |  |
-| `0x28e` | `0x28e` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x290` | `0x290` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x292` | `0x292` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
-| `0x295` | `0x295` | world | `0x143522b78` / `0x141f79b80` | `hdr 4 4@24 1@20 (= 20 bytes after the id)` |  |  |
-| `0x296` | `0x296` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
-| `0x297` | `0x297` | main | `0x143520ef8` / `0x142174c90` | `1 4 4@18 4@1c 4@20 (= 17 bytes after the id)` |  |  |
-| `0x29a` | `0x29a` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x29b` | `0x29b` | main | `0x143521158` / `0x14217f9a0` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x29c` | `0x29c` | main | `0x143520bd8` / `0x14217ff90` | `1 c14217fcd0` |  |  |
-| `0x29d` | `0x29d` | main | `0x143520b20` / `0x142180270` | `1 c14217fcd0 4 4@1c 4@20 4@20 4@20 4@20 4@20 1@24 4@24` |  |  |
-| `0x29e` | `0x29e` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2a0` | `0x2a0` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x2a1` | `0x2a1` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
-| `0x2a4` | `0x2a4` | world | `0x143522ab8` / `0x141f7a2b0` | `hdr 4 c1401d59d0 ?c1421e74c0 ?c1421e74c0` |  |  |
-| `0x2a5` | `0x2a5` | world | `0x143522818` / `0x141f7a400` | `hdr wstr` |  |  |
-| `0x2a6` | `0x2a6` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
-| `0x2ab` | `0x2ab` | main | `0x143521748` / `0x142174e80` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2ac` | `0x2ac` | main | `0x143521968` / `0x142175600` | `1 1 ?c14218ca10 *1 *1 *2 *1 c14218ac90 ?c142bcceb0 ?c140bd4c80 ?c140bd4c80 c142c3c26c` |  |  |
-| `0x2ad` | `0x2ad` | main | `0x1435210b8` / `0x142175aa0` | `1 4 4@18 4@1c 1@20 4@20 (= 18 bytes after the id)` |  |  |
-| `0x2b1` | `0x2b1` | main | `0x143520cd8` / `0x142175130` | `1 1 *4 *4 *4 *4 1 1 1` |  |  |
-| `0x2b7` | `0x2b7` | main | `0x1434fc128` / `0x141f55960` | `1 c14087fb30` |  |  |
-| `0x2ba` | `0x2ba` | world | `0x143522a78` / `0x141f5a780` | `hdr 1 ?ci32 ?cu32 ?? ??@28 ?cu32 ??@2c ?1@28 ?cu32 ?@28 1@30 *c1403ba720 ?c141f5db10 *1@38 *1@38 *?@38 *c1417a5910` | InstanceGealPoe2.CallFunctionId | sent |
-| `0x2bb` | `0x2bb` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x2bc` | `0x2bc` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2bf` | `0x2bf` | main | `0x143521568` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x2c0` | `0x2c0` | main | `0x143521c48` / `0x1421772b0` | `1 2 ?c14218c790 ??@28 4@28 4@30` |  |  |
-| `0x2c1` | `0x2c1` | main | `0x1435211d8` / `0x1421776d0` | `1 c14036dd60 ?c1421e74c0 *1 *c1423eaee0 *1` |  |  |
-| `0x2c5` | `0x2c5` | main | `0x143520bf8` / `0x142177a10` | `1 1 4 (= 6 bytes after the id)` |  |  |
-| `0x2c6` | `0x2c6` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2c7` | `0x2c7` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` |  |  |
-| `0x2c8` | `0x2c8` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2ca` | `0x2ca` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
-| `0x2d1` | `0x2d1` | main | `0x1434fc248` / `0x141f58f40` | `1 2 4@18 8@18 *c1421fd340 *c141f60910` |  |  |
-| `0x2d2` | `0x2d2` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
-| `0x2d3` | `0x2d3` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
-| `0x2d4` | `0x2d4` | main | `0x143520d38` / `0x142177ec0` | `1 cu32 ?c14218c610 *2 *4@28` |  |  |
-| `0x2d8` | `0x2d8` | main | `0x143521908` / `0x14217b670` | `1 1 1 1 1 (= 5 bytes after the id)` |  |  |
-| `0x2db` | `0x2db` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` | InstancePassivesPoe2.GoldId | sent |
-| `0x2dc` | `0x2dc` | main | `0x143520f98` / `0x142178190` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
-| `0x2dd` | `0x2dd` | main | `0x1435214c8` / `0x142178350` | `1 cu32 ?c140874090 ?c140874090 ??` |  |  |
-| `0x2de` | `0x2de` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x2e1` | `0x2e1` | main | `0x143521a28` / `0x14217c3f0` | `1 c142187a40 1` | InstanceAsyncTradePoe2.SoldItemsId | sent |
-| `0x2e2` | `0x2e2` | main | `0x1434fbdd0` / `0x141f54350` | `1 cu32 ?c140bf3f60 *4@20 *4@28` | InstanceAsyncTradePoe2.EarningsId | sent |
-| `0x2e3` | `0x2e3` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x2e5` | `0x2e5` | main | `0x143521528` / `0x14217aff0` | `1 2 4@18 (= 7 bytes after the id)` | InstanceNpcsPoe2.VendorDialogueId | sent |
-| `0x2e7` | `0x2e7` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x2eb` | `0x2eb` | main | `0x1435211f8` / `0x14217c7d0` | `1 c142186550` |  |  |
-| `0x2ee` | `0x2ee` | main | `0x143521868` / `0x14217c8e0` | `1 c14087fb30 1 1 1 ?c141f7e4a0 ?c142cca5a0 *4 c141f5b700` |  |  |
-| `0x2f2` | - | world | `0x143522878` / `0x141f79aa0` | `hdr 1 1 (= 13 bytes after the id)` |  |  |
-| `0x2f3` | - | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
-| `0x2f4` | `0x2f1` | main | `0x143521bc8` / `0x142164ec0` | `1 2 1@18 (= 4 bytes after the id)` | InstanceProtocolPoe2.ChangeAreaId | sent |
-| `0x2f5` | `0x2f2` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x2f6` | `0x2f3` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x2f7` | `0x2f4` | world | `0x14351ca00` / `0x14010c9b0` | `-` |  |  |
-| `0x2f8` | `0x2f5` | world | `0x143522758` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x2f9` | `0x2f6` | main | `0x143521768` / `0x142165030` | `1 c14213a110` |  |  |
-| `0x2fa` | `0x2f7` | world | `0x143522c38` / `0x141f7b190` | `hdr 4 cu32 ?c140874090 ?c140874090 ??@20` | InstanceProtocolPoe2.CreateObjectId | sent |
-| `0x2fb` | `0x2f8` | world | `0x143522778` / `0x141f7b390` | `hdr 4 1@20 1@20 ?c140874090 ??@20 cu32 ?c140874090 ?c140874090 ??@20` |  |  |
-| `0x2fc` | `0x2f9` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` | InstanceProgressionPoe2.ComponentUpdateId | sent |
-| `0x2fd` | `0x2fa` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` | InstanceProtocolPoe2.RemoveObjectId | sent |
-| `0x2fe` | `0x2fb` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x2ff` | `0x2fc` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` |  |  |
-| `0x300` | `0x2fd` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` |  |  |
-| `0x301` | `0x2fe` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` | InstanceGealPoe2.SetVariablesId | sent |
-| `0x302` | `0x2ff` | world | `0x1435228f8` / `0x141f7b580` | `hdr 2 c141f5bfa0` |  |  |
-| `0x303` | `0x300` | world | `0x1435228f8` / `0x141f7b580` | `hdr 2 c141f5bfa0` |  |  |
-| `0x305` | `0x302` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` |  |  |
-| `0x306` | `0x303` | main | `0x1434fbb10` / `0x141f55ca0` | `1 1 ?c141ecebd0 ??@28` |  |  |
-| `0x307` | `0x304` | main | `0x1435218c8` / `0x142179ab0` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141e29410 1@2c` |  |  |
-| `0x308` | `0x305` | main | `0x143521328` / `0x142179f40` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141e29410 1@2c 1@2c ?c14218af90 *c141e297c0` |  |  |
-| `0x309` | `0x306` | main | `0x1435217e8` / `0x14217a950` | `1 1 ?c1415d8e40 *4@20 *4@18 *1@18 *1@18 ?1@18 ?c1401fe280 *4@78 *4@70 *2@70 *2@70` |  |  |
-| `0x30a` | `0x307` | main | `0x1434fb708` / `0x141f51a30` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x30b` | `0x308` | main | `0x143521ba8` / `0x14217a450` | `1 4 4@74 cu32 ?c141e32fb0 *4@78 *4@78 c141e297c0 1@78` |  |  |
-| `0x30c` | `0x309` | main | `0x1434fbac0` / `0x141f49e40` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
-| `0x30d` | `0x30a` | main | `0x1435212a8` / `0x14217aed0` | `1 3 3 (= 7 bytes after the id)` |  |  |
-| `0x30e` | `0x30b` | main | `0x143521528` / `0x14217aff0` | `1 2 4@18 (= 7 bytes after the id)` |  |  |
-| `0x30f` | `0x30c` | main | `0x143521098` / `0x14216aa70` | `1 4 4@18 4@1c 4@20 4@24 4@28 4@28 (= 29 bytes after the id)` |  |  |
-| `0x310` | `0x30d` | main | `0x143521cc8` / `0x14216ad60` | `1 4 1@18 c1421d4f00 c1421d4f00` |  |  |
-| `0x311` | `0x30e` | world | `0x1434fe550` / `0x141f79990` | `hdr 2 4@38 2@3c 1@40 c141f5bfa0` | InstanceSkillsPoe2.ActionDataId (1.0: wire `0x334`, reader `0x14246cc70`, handler `0x1425346da`: an event of such an action; the same fields, the data read by +0x500) | sent |
-| `0x312` | `0x30f` | main | `0x1434fb568` / `0x141f58570` | `1 1 2 ??@a018` |  |  |
-| `0x314` | `0x311` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
-| `0x319` | `0x316` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
-| `0x31a` | `0x317` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x31b` | `0x318` | world | `0x143522958` / `0x141f79d50` | `hdr 4 2@20 1@24 (= 18 bytes after the id)` |  |  |
-| `0x31c` | `0x319` | world | `0x143522958` / `0x141f79d50` | `hdr 4 2@20 1@24 (= 18 bytes after the id)` |  |  |
-| `0x31e` | `0x31b` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
-| `0x320` | `0x31d` | main | `0x1435214c8` / `0x142178350` | `1 cu32 ?c140874090 ?c140874090 ??` |  |  |
-| `0x322` | `0x31f` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x323` | `0x320` | main | `0x1435213c8` / `0x142179500` | `1 cu32 ?c141e35e90 *4@20 *2@18 *4@18 *4@18 *1@18 c141028f10 c140152c00 c14182fb70 c140152c00 c141046060 c140152c00 c141028ef0 c14010c060 c142c26cc0` |  |  |
-| `0x324` | `0x321` | main | `0x1434fc2a8` / `0x141f4b910` | `1 wstr 1` |  |  |
-| `0x327` | `0x324` | world | `0x143522c18` / `0x141f79f90` | `hdr 1 *1 *1 *wstr` | InstanceSkillsPoe2.WeaponRecordsId | sent |
-| `0x328` | `0x325` | main | `0x143521d08` / `0x142170df0` | `1 4 ?c140874090 ??` |  |  |
-| `0x32c` | `0x329` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x33c` | `0x339` | main | `0x143520900` / `0x142178580` | `1 cu32 *c140147df0 ?c14218c4a0 ?c14218c5a0 *c1421dc120 1` |  |  |
-| `0x342` | `0x33f` | main | `0x143521a68` / `0x142178960` | `1 4 2@18 4@1c 4@20 (= 15 bytes after the id)` |  |  |
-| `0x345` | `0x342` | main | `0x143521448` / `0x142178eb0` | `1 4 c1421879e0` |  |  |
-| `0x346` | `0x343` | main | `0x1435208a0` / `0x142179080` | `1 c1421dc120 1` |  |  |
-| `0x347` | `0x344` | main | `0x143521058` / `0x142178c50` | `1 4 4@18 c1421878c0 c1421878c0` |  |  |
-| `0x348` | `0x345` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
-| `0x34a` | `0x347` | main | `0x1434fc498` / `0x141f4f790` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
-| `0x34b` | `0x348` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x34c` | `0x349` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x34d` | `0x34a` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x355` | `0x352` | main | `0x143521078` / `0x14217b230` | `1 1 ?c142189f90 *1@20 *2@20 *2@28` | InstanceCheckpointsPoe2.ListId | sent |
-| `0x35b` | `0x358` | main | `0x143521238` / `0x14217b9b0` | `1 1 *c140148120 ?c142189d60 *4 *4@28 *1@28 *c141f5c6c0` |  |  |
-| `0x35f` | `0x35c` | main | `0x1434fbac0` / `0x141f49e40` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
-| `0x360` | `0x35d` | main | `0x143520aa0` / `0x14217c0e0` | `1 2 1@18 ?c14218bfa0 *4@18 *4@18 *2@18` |  |  |
-| `0x361` | `0x35e` | main | `0x143520d78` / `0x142177c50` | `1 2 1@18 4@18 (= 8 bytes after the id)` |  |  |
-| `0x363` | `0x360` | main | `0x143521648` / `0x14217ccd0` | `1 *cu32 *cu32 1 ?1 ?c141e00370 ?? ?c142184be0` |  |  |
-| `0x366` | `0x363` | main | `0x143521c88` / `0x14217cf70` | `1 cu32` |  |  |
-| `0x369` | `0x366` | main | `0x1435215a8` / `0x14217d210` | `1 4 4@18 4@1c 4@20 8@24 ?c141b9ead0 *4@38 *4@24 *4@24 *4@24 *c1401654a0 c140147a50` |  |  |
-| `0x36a` | `0x367` | main | `0x143521348` / `0x14217d4f0` | `1 4 4@18 4@1c (= 13 bytes after the id)` |  |  |
-| `0x36b` | `0x368` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
-| `0x36c` | `0x369` | main | `0x143521728` / `0x14217d710` | `1 4 4 4 4 (= 17 bytes after the id)` |  |  |
-| `0x36e` | `0x36b` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
-| `0x36f` | `0x36c` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x12` | `0xd` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0x15` | `0x10` | main | `0x143521888` / `0x142160500` | `1 4 wstr` |  |  |
+| `0x16` | `0x11` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x1d` | `0x18` | main | `0x1435213a8` / `0x142160660` | `1 c1421b7970` | InstanceShopPoe2.ChatLineId | sent |
+| `0x1e` | `0x19` | main | `0x143520880` / `0x142160930` | `1 2 2 2@20 4@20 c1421d4f00` |  |  |
+| `0x1f` | `0x1a` | main | `0x1435207a0` / `0x142160be0` | `1 c1423de6a0` |  |  |
+| `0x22` | `0x1d` | main | `0x1435218a8` / `0x141f578e0` | `2 2@18 4@1a *c1421d59f0 *c1421d59f0` | Poe2LatencyAnswers.PongId | sent |
+| `0x23` | `0x1e` | main | `0x14351e0e8` / `0x14212c9c0` | `1 4 2@18 wstr 4@1c 1@20 1@20 1@20 1@20 3@20 1@20 1@20 1@20 4@20 ?2@24 ?2@1e ?c14041b1d0 *4@1e ?2@1e ?c1410826d0 ?c142cca5a0 *1@1e ?1@1e ?c1410826d0 ?c142cca5a0 *1@68 ?2@68 ?c141e00370 *2@1e ?c14213a110 ?2@1e ?c141e00370 *2@1e ?1@1e ?c140874090 *1@1e ?1@1e ?c1410826d0 ?c142cca5a0 *1@1e ?c14213a1e0 ?c1423cb160 ?c1423cb160 ?1@1e ?c14213c650 *c1423cb160 ?c14213a2f0` | AreaInstancePoe2.Id | sent |
+| `0x24` | `0x1f` | main | `0x143521948` / `0x1408a58e0` | `1 4 c14087fb30` |  |  |
+| `0x25` | `0x20` | main | `0x1435207e0` / `0x142161540` | `1 1 4 (= 6 bytes after the id)` |  |  |
+| `0x26` | `0x21` | main | `0x143520ff8` / `0x14216a520` | `1 2 2 ?c141e00370 ??@18 ?c140874090 ??@18` | InstanceProtocolPoe2.MonsterTypesId | sent |
+| `0x27` | `0x22` | main | `0x143520db8` / `0x1421675b0` | `1 1 *c140147df0 ?c142185b10 *1@20 *wstr` |  |  |
+| `0x28` | `0x23` | main | `0x143521b88` / `0x142167d10` | `1 cu32 1 1 ?c142184020 *c1421864c0 *c1421864c0 *1 *c140bf3f60 *4 *4 *wstr *3 ?1 ?c142184470 ?c142185fa0 *c1421861f0 *4 *1 *1 *1 *c14042da90 *c141f5bc10 *c142186550` | InstanceProtocolPoe2.EnterAreaId | sent |
+| `0x29` | `0x24` | main | `0x1434fc4c0` / `0x141f4b790` | `1 1 4 (= 6 bytes after the id)` | InstanceProtocolPoe2.LocalPlayerId | sent |
+| `0x2a` | `0x25` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2d` | `0x28` | main | `0x143521988` / `0x1421616e0` | `1 2 wstr` |  |  |
+| `0x2e` | `0x29` | main | `0x1435212e8` / `0x142161a60` | `1 c14087fb30 2 4@b0 2@38 c14087fb30 4@88 1@3c 1@3c 64@3c 8@3c 1@3c` | InstanceProtocolPoe2.ConnectInstanceId | sent |
+| `0x3f` | `0x3a` | main | `0x143520bb8` / `0x142162250` | `1 2 2@a8 2@aa 1@ac 1@ac c1421849a0 1@ac ?2@ac ?c141622960 *2@28 *1@20 ?c142184a50 ?c142184a50 ?2@20 ?c14041b1d0 ??@20 ?1@20 ?c14218ecc0 ??@20` | InstancePassivesPoe2.CharacterPassivesId | sent |
+| `0x40` | `0x3b` | main | `0x1435212c8` / `0x1421626e0` | `1 4 1 c14010cba0 c1423f5da0` |  |  |
+| `0x48` | `0x43` | main | `0x143521c08` / `0x142162a30` | `1 cu32 *cu32 c1421849a0 1 ?2 ?c141e00370 ?? ?c142184be0` |  |  |
+| `0x49` | `0x44` | main | `0x1435219e8` / `0x142162ce0` | `1 ci32 1` |  |  |
+| `0x4a` | `0x45` | main | `0x143521c68` / `0x142162e50` | `1 1 c142184cb0` |  |  |
+| `0x59` | `0x54` | main | `0x143520eb8` / `0x142163180` | `1 1 1 *c140147df0 *c140147df0 ?c14218a9d0 ?c14218ac00 *4 *4@30 *1@30 *1@30 *1@30 *wstr *1@30 *2@30` |  |  |
+| `0x65` | `0x5a` | main | `0x143521848` / `0x142163650` | `1 4 22@18 (= 27 bytes after the id)` | InstanceWaypointsPoe2.WaypointsId | sent |
+| `0x69` | `0x5e` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x6f` | `0x64` | world | `0x143522a98` / `0x141f79e50` | `hdr ci32 ci32 ci32 ci32 1` | InstanceMovementPoe2.DirectionMoveEchoId | sent |
+| `0x70` | `0x65` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x71` | `0x66` | main | `0x143521288` / `0x1421639b0` | `1 1 1 ?c14218a880 *c141f487e0 *4 *1@30 *5@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30 *1@30` | InstanceProtocolPoe2.SkillListId | sent |
+| `0x74` | `0x69` | main | `0x143520960` / `0x141f515c0` | `1 8 (= 9 bytes after the id)` |  |  |
+| `0x75` | `0x6a` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x76` | `0x6b` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` | InstanceCheckpointsPoe2.CurrentCheckpointId | sent |
+| `0x78` | `0x6d` | main | `0x143521a88` / `0x142163fe0` | `1 1 (= 2 bytes after the id)` | InstanceCombatPoe2.DeathScreenId | sent |
+| `0x79` | `0x6e` | main | `0x1435217a8` / `0x142170fe0` | `1 2 1@18 c142186df0` |  |  |
+| `0x7a` | `0x6f` | main | `0x143520b98` / `0x142171800` | `1 4 1@18 2@18 ?c14218a240 *c142171360 ?2@18 ?c14138c120 *1@48 *4@48 ?2@30 ?c14218a100 *1@60 *4@60 ?4@58` |  |  |
+| `0x7e` | `0x73` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x91` | `0x86` | main | `0x143521488` / `0x142164310` | `1 4 c142185110 c142185190 c1421852a0 1@18` |  |  |
+| `0x92` | `0x87` | main | `0x143521388` / `0x1421644f0` | `1 4 1@18 c1426a11f0` |  |  |
+| `0x93` | `0x88` | main | `0x143521aa8` / `0x1421646e0` | `1 4 4@18 c1426a11f0` |  |  |
+| `0x94` | `0x89` | main | `0x1434fc458` / `0x141f4a000` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x95` | `0x8a` | main | `0x1435213e8` / `0x142164910` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
+| `0x96` | `0x8b` | main | `0x143520f78` / `0x142164b10` | `1 4 4@18 4@18 (= 13 bytes after the id)` |  |  |
+| `0xa2` | `0x96` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0xa3` | `0x97` | main | `0x1434fc5c8` / `0x141f4b1d0` | `1 2 1@18 1@18 (= 5 bytes after the id)` |  |  |
+| `0xa4` | `0x98` | main | `0x143521218` / `0x142164d50` | `1 1 4 4@1c 4@20 4@24 (= 18 bytes after the id)` | InstanceWaypointsPoe2.OpenUiId | sent |
+| `0xb0` | `0xa3` | world | `0x143522b98` / `0x141f7bcc0` | `hdr 1 1 (= 13 bytes after the id)` | InstanceNpcsPoe2.TalkId | sent |
+| `0xb2` | `0xa5` | main | `0x143520df8` / `0x142160df0` | `1 2 2@1a 2@18 4@1c (= 11 bytes after the id)` |  |  |
+| `0xb3` | `0xa6` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
+| `0xb4` | `0xa7` | main | `0x1434fb708` / `0x141f51a30` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0xb5` | `0xa8` | main | `0x143520e38` / `0x1421662e0` | `1 4 2@18 (= 7 bytes after the id)` | InstanceNpcsPoe2.QuestRewardWindowId | sent |
+| `0xbc` | `0xaf` | main | `0x143520d58` / `0x142166530` | `1 4 2@30 1@34 1@34 c141f5bad0 c142185990` | InstanceNpcsPoe2.ShopWindowId | sent |
+| `0xbd` | `0xb0` | main | `0x1434fb6a8` / `0x141f528d0` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
+| `0xbe` | `0xb1` | main | `0x143520d18` / `0x141f59650` | `c1421fde80 1 2 4@40 4@18 4@1c 1@1c ?c141f5ceb0 *4@38 *cu32 *c1421e74c0 *c141f5c8f0 *c141d0b760` |  |  |
+| `0xbf` | `0xb2` | main | `0x143521b48` / `0x142165270` | `1 1 1 1 4 2@30 1@34 1@34 1@34 ?c14218b230 *4@34 *2@34 *2@34 *1@34 *1@34 *1@34 *wstr *c14087fb30` | TownPortalPoe2.ListId | sent |
+| `0xc0` | `0xb3` | main | `0x143521ae8` / `0x141f59170` | `1 1 ?4 ?c14010b1b0 ?c142e9d420` |  |  |
+| `0xc1` | `0xb4` | main | `0x143521b28` / `0x1421656a0` | `cu32 *c140147df0 ?c14218e1b0 *wstr *8` |  |  |
+| `0xcc` | `0xbf` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0xcd` | `0xc0` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0xd1` | `0xc4` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0xd3` | `0xc6` | main | `0x1435209e0` / `0x142165a10` | `1 c141f44810` |  |  |
+| `0xd4` | `0xc7` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0xd5` | `0xc8` | main | `0x143521928` / `0x142165f00` | `1 4 wstr wstr 4@70 1@70 1@70 1@70 1@70 1@70 *c140147df0 *c140147df0 ?c14218a600 *1@70 *wstr *wstr *1@70` |  |  |
+| `0xd6` | `0xc9` | main | `0x1434fb6a8` / `0x141f528d0` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
+| `0xd7` | `0xca` | main | `0x143520a60` / `0x1408a5f10` | `1 4 8@18 (= 13 bytes after the id)` |  |  |
+| `0xd8` | `0xcb` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0xda` | `0xcd` | main | `0x1435209a0` / `0x14216a210` | `1 c142186890` |  |  |
+| `0xdb` | `0xce` | main | `0x143520c98` / `0x142166b00` | `1 2 1@18 1@18 *c140147d60 ?c14218a3e0 *8@18 *4@18 *1@30 *1@30 *c141830ba0 *wstr` |  |  |
+| `0xe6` | `0xd9` | main | `0x143520ae0` / `0x142167090` | `1 4 4@40 4@38 1@3c wstr 4@3c 2@44` | InstanceNpcsPoe2.TradeOpenId | sent |
+| `0xe7` | `0xda` | main | `0x1434fba00` / `0x141f477c0` | `1 4 1@18 (= 6 bytes after the id)` | InstanceNpcsPoe2.TradeCloseId | sent |
+| `0xe9` | `0xdc` | main | `0x1434fbd00` / `0x141f491e0` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0xea` | `0xdd` | main | `0x1435215c8` / `0x142167390` | `1 1 ?1` |  |  |
+| `0xeb` | `0xde` | main | `0x143520a00` / `0x142168580` | `1 1 4 c142729d30` | InstanceInventoriesPoe2.InventoryChangeId | sent |
+| `0xec` | `0xdf` | main | `0x14311b8f8` / `0x140ca8880` | `1 1 4 c1425bb0f0 c140147b20` | InstanceInventoriesPoe2.AddInventoryId | sent |
+| `0xed` | `0xe0` | main | `0x1434fc4c0` / `0x141f4b790` | `1 1 4 (= 6 bytes after the id)` |  |  |
+| `0xee` | `0xe1` | main | `0x143521688` / `0x1421688f0` | `1 1 4 1@18 1@18 (= 8 bytes after the id)` |  |  |
+| `0xef` | `0xe2` | main | `0x143521198` / `0x142168b80` | `1 1 1 1 1 ?c142187de0 *1@30 *1@30 *c141809c00` |  |  |
+| `0xf0` | `0xe3` | main | `0x1435216a8` / `0x1421690b0` | `1 1 ?c14218dbe0 *1@28 *4@28` |  |  |
+| `0xf1` | `0xe4` | main | `0x143520a40` / `0x1421694b0` | `1 1 ?c14218dae0 *1@28 *2@28` | InstanceSessionPoe2.SiphonKillsId: u8 route, u8 count, per entry u8 monster level, u16 kills (1.0: wire `0xf1`, `0x142543620`) | sent |
+| `0xf2` | `0xe5` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0xf3` | `0xe6` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0xf5` | `0xe8` | main | `0x1434fb838` / `0x141f4ea90` | `1 c141f5be10` | InstanceStashPoe2.TabLoadedId | sent |
+| `0xf7` | `0xe9` | main | `0x143521408` / `0x142169cf0` | `1 wstr 1 wstr 1 8` |  |  |
+| `0xf9` | `0xeb` | main | `0x143520f18` / `0x142169fe0` | `1 4 4@18 4@24 4@28 4@28 1@28 ?1@28` |  |  |
+| `0xfa` | `0xec` | main | `0x1434fc438` / `0x141f4ccc0` | `1 1 1 ?c141ecebd0 *2@30 *2@28` |  |  |
+| `0x102` | `0xf4` | main | `0x1434fc2e8` / `0x141f4de50` | `1 1 2 1@1a ?c141f60280 *1@1a *1@1a` |  |  |
+| `0x104` | `0xf6` | main | `0x143520e18` / `0x142169810` | `1 1 1 2 1@1a 1@1a (= 7 bytes after the id)` |  |  |
+| `0x105` | `0xf7` | main | `0x143520b60` / `0x142169a80` | `1 2 c14087fb30` |  |  |
+| `0x10d` | `0xff` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceEquipmentPoe2.WeaponSetAnsweredId | sent |
+| `0x10e` | `0x100` | main | `0x143520c38` / `0x14216a7e0` | `1 c14213a1e0` |  |  |
+| `0x13d` | `0x12b` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceSessionPoe2.InventoryFullId | sent |
+| `0x13e` | `0x12c` | main | `0x143520e58` / `0x14216b100` | `1 1 wstr 1 1 8 c140143320 c140147df0 c140147df0` |  |  |
+| `0x13f` | `0x12d` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x141` | `0x12f` | main | `0x143520ed8` / `0x14216b400` | `1 c142186ba0` |  |  |
+| `0x142` | `0x130` | main | `0x143520ed8` / `0x14216b400` | `1 c142186ba0` |  |  |
+| `0x144` | `0x132` | main | `0x143521a08` / `0x14216b640` | `1 1 4 2 c142186df0` |  |  |
+| `0x145` | `0x133` | main | `0x143521588` / `0x14216b7f0` | `1 1 4 (= 6 bytes after the id)` |  |  |
+| `0x146` | `0x134` | main | `0x1435214e8` / `0x14216b930` | `1 1 4 1@1c (= 7 bytes after the id)` |  |  |
+| `0x14a` | `0x138` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x14b` | `0x139` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x14c` | `0x13a` | main | `0x143521368` / `0x14216bbc0` | `1 1 2 ??` |  |  |
+| `0x14d` | `0x13b` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x14e` | `0x13c` | main | `0x143521808` / `0x14216beb0` | `1 cu32 ?c1415d8e40 *4@20 *4@18 *4@18` |  |  |
+| `0x150` | `0x13e` | main | `0x143521428` / `0x14216c390` | `1 2 wstr 1@18 1@18 1@18 8@18 8@18` |  |  |
+| `0x153` | `0x141` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` | InstanceShopPoe2.PurchaseResultId | sent |
+| `0x154` | `0x142` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0x159` | `0x147` | main | `0x143520b60` / `0x142169a80` | `1 2 c14087fb30` |  |  |
+| `0x15c` | `0x14a` | main | `0x1434fc068` / `0x141f552a0` | `1 4 4@18 4@1c 4@20 (= 17 bytes after the id)` | InstanceShopPoe2.BalanceId | sent |
+| `0x15d` | `0x14b` | main | `0x1435216c8` / `0x14216c630` | `1 2 c141f5bfa0` |  |  |
+| `0x15f` | `0x14d` | main | `0x143520f58` / `0x14216c810` | `1 2 1@1a 1@1a (= 5 bytes after the id)` |  |  |
+| `0x160` | `0x14e` | main | `0x1435217c8` / `0x142168370` | `1 1 c1421864c0` | InstanceStashPoe2.TabListId | sent |
+| `0x163` | `0x151` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x165` | `0x153` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x16a` | `0x158` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0x16b` | `0x159` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0x16e` | `0x15c` | main | `0x143521508` / `0x14216caa0` | `1 2 c14087fb30 c14087fb30` |  |  |
+| `0x16f` | `0x15d` | main | `0x143521988` / `0x1421616e0` | `1 2 wstr` |  |  |
+| `0x170` | `0x15e` | main | `0x143521138` / `0x14216ce00` | `1 2 1@18 wstr wstr` |  |  |
+| `0x171` | `0x15f` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x178` | `0x166` | main | `0x143520a80` / `0x14216d110` | `1 2 c141f44b60 wstr` |  |  |
+| `0x179` | `0x167` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x17a` | `0x168` | main | `0x143520860` / `0x14216d4c0` | `1 c141f44b60 c142186e80` | InstanceGuildPoe2.JoinedId | sent |
+| `0x17b` | `0x169` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` | InstanceGuildPoe2.LeftId | sent |
+| `0x17c` | `0x16a` | main | `0x143521788` / `0x14216d710` | `1 wstr 8 1 1` | InstanceGuildPoe2.MemberId | sent |
+| `0x17d` | `0x16b` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` | InstanceGuildPoe2.MemberRemovedId | sent |
+| `0x17e` | `0x16c` | main | `0x1435214a8` / `0x14216d9c0` | `1 c141f44b60` | InstanceGuildPoe2.DetailsId | sent |
+| `0x186` | `0x174` | main | `0x143520820` / `0x14216dbf0` | `1 4 8@20 (= 13 bytes after the id)` |  |  |
+| `0x189` | `0x177` | main | `0x1434fc2a8` / `0x141f4b910` | `1 wstr 1` |  |  |
+| `0x18d` | `0x17b` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x191` | `0x17f` | main | `0x143520cf8` / `0x14216df30` | `1 c141f59f10` |  |  |
+| `0x192` | `0x180` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x193` | `0x181` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x194` | `0x182` | main | `0x1435207e0` / `0x142161540` | `1 1 4 (= 6 bytes after the id)` |  |  |
+| `0x195` | `0x183` | main | `0x143520e78` / `0x14216e0d0` | `1 4 1 (= 6 bytes after the id)` |  |  |
+| `0x196` | `0x184` | main | `0x143521ce8` / `0x1421762d0` | `1 4 4@18 4@1c 1@20 1@20 4@20 (= 19 bytes after the id)` |  |  |
+| `0x197` | `0x185` | main | `0x143520dd8` / `0x142176450` | `1 c1426c6c60` |  |  |
+| `0x198` | `0x186` | main | `0x143521b68` / `0x141f53ae0` | `1 1 1 1 (= 4 bytes after the id)` |  |  |
+| `0x199` | `0x187` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x19d` | `0x18b` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x19e` | `0x18c` | main | `0x1435208e0` / `0x142175ea0` | `1 1 *c1401d78a0 ?c1426c7680 *4@28 *4 *c141e36fe0 1` |  |  |
+| `0x1a3` | `0x191` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x1a4` | `0x192` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x1a5` | `0x193` | main | `0x143520a20` / `0x1421769a0` | `1 1 ?c14218c8d0 ??@28` |  |  |
+| `0x1a7` | `0x195` | main | `0x143520c18` / `0x142176e30` | `1 4 2@18 1@1c 1@1c 1@1c (= 10 bytes after the id)` |  |  |
+| `0x1a8` | `0x196` | main | `0x143521018` / `0x142176b80` | `1 1 4 4@1c 1@20 (= 11 bytes after the id)` |  |  |
+| `0x1a9` | `0x197` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x1b1` | `0x19f` | main | `0x143521628` / `0x14216e2a0` | `1 wstr 2` |  |  |
+| `0x1b2` | `0x1a0` | main | `0x1434fb5a8` / `0x141f46870` | `1 wstr` |  |  |
+| `0x1b4` | `0x1a2` | main | `0x1435209c0` / `0x14216e690` | `1 4 4@30 1@34 1@34 8@34 wstr 1@34 c140143320 c140147df0 c142187010 c140147df0` |  |  |
+| `0x1b5` | `0x1a3` | main | `0x143520b00` / `0x14216e950` | `1 c142729650` |  |  |
+| `0x1bd` | `0x1ab` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x1c0` | `0x1ae` | world | `0x1435227d8` / `0x142196dd0` | `hdr c141edc580` | own use confirmed | PORTING-POE2.md, "The answers to the skill keys" |
+| `0x1c1` | `0x1af` | world | `0x143522ad8` / `0x141f7c290` | `hdr 4 4@20 4@24 (= 23 bytes after the id)` | own aim confirmed | PORTING-POE2.md, "The answers to the skill keys" |
+| `0x1c2` | `0x1b0` | world | `0x1435228d8` / `0x142196eb0` | `hdr 4 4@20 4@24 4@28 (= 27 bytes after the id)` | own aim at an object confirmed | PORTING-POE2.md, "The answers to the skill keys" |
+| `0x1c3` | `0x1b1` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` | own key let go | PORTING-POE2.md, "The answers to the skill keys" |
+| `0x1c4` | `0x1b2` | world | `0x143522998` / `0x142197000` | `hdr 4 1@20 (= 16 bytes after the id)` | one skill's key let go | PORTING-POE2.md, "The answers to the skill keys" |
+| `0x1c8` | `0x1b6` | main | `0x143521ac8` / `0x14216eaf0` | `1 90 (= 91 bytes after the id)` |  |  |
+| `0x1c9` | `0x1b7` | main | `0x143521038` / `0x14216ecf0` | `1 c1423cb160 c1423cb160` |  |  |
+| `0x1ca` | `0x1b8` | main | `0x143521b08` / `0x14216ef10` | `1 2 4 (= 7 bytes after the id)` |  |  |
+| `0x1cb` | `0x1b9` | main | `0x143521b08` / `0x14216ef10` | `1 2 4 (= 7 bytes after the id)` |  |  |
+| `0x1cc` | `0x1ba` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x1cf` | `0x1bd` | main | `0x1435210f8` / `0x14216fb80` | `1 1 2 2@1a 2@1c (= 8 bytes after the id)` |  |  |
+| `0x1d0` | `0x1be` | main | `0x143520fb8` / `0x14216fff0` | `1 1 1 1 1 c141f5c110 ?16 ?16 ?16 ?c141f5c110 ?14 ?14 ?14 ?1 *c142189990 *4 *2 *c1402532d0 *c1423f44c0 *2 *c142160250 *c1421e74c0 *c1423fd250 *c1421e74c0 *1 *1` |  |  |
+| `0x1d1` | `0x1bf` | main | `0x143520940` / `0x141f4d1c0` | `1 2 1@18 1@18 1@18 (= 6 bytes after the id)` |  |  |
+| `0x1d2` | `0x1c0` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x1d3` | `0x1c1` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x1d4` | `0x1c2` | main | `0x1435210d8` / `0x142170840` | `1 1 ?c14218cf70 ?? c142184cb0 2 1@48` |  |  |
+| `0x1d5` | `0x1c3` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x1d6` | `0x1c4` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` |  |  |
+| `0x1d7` | `0x1c5` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x1d8` | `0x1c6` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x1d9` | `0x1c7` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x1da` | `0x1c8` | world | `0x1434fe698` / `0x141f78420` | `hdr 2 ?4@3a ci32 ci32 ci32 ci32 4@20 2@34 1@38` | InstanceSkillsPoe2.ActionStartedId | sent |
+| `0x1dc` | `0x1c9` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
+| `0x1dd` | `0x1ca` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` | The object header alone: its waiting action begins now. Comes with every action start of a monster whose `0x1c8` has not the flag `0x400`. A wolf's howl is told so too (`Game_POE2_HOWL_ORDER`): recorded 30 of 30 times with flags `0x880`, a target (24 times another, 6 times the wolf itself) and a `0x1ca`, in the same frame or up to 2.5 s later. No order of a monster in that recording has `0x400` (0 of 27,428). So an ordinary monster's move used where it stands is ordered with `0x80`, its target and a `0x1ca` (`Game_POE2_ORDERS_AS_RECORDED`; before: `0x408`, often without a target): recorded for its shots, spells, slams and cries, at itself for EASInfectedMercArenaTaunt (164 of 165) and BrambleHulkAllyEnrage (4 of 4); derived for skills not in the recording. Not converted: bosses' own files, the arena helpers, and an action whose clip turns and carries its monster. It is not what the Crowbell's rise and door lacked: with it (one fight in our client) neither clip was played either. |  |
+| `0x1de` | `0x1cb` | world | `0x1434fe530` / `0x141f789d0` | `hdr 2 4@20 4@20 (= 21 bytes after the id)` | InstanceHeldPoe2.ActionTargetId | sent |
+| `0x1df` | `0x1cc` | world | `0x1434fe510` / `0x141f78ad0` | `hdr 2 1@20 (= 14 bytes after the id)` |  |  |
+| `0x1e0` | `0x1cd` | world | `0x143522b38` / `0x141f785e0` | `hdr c1419a3de0` | InstanceSkillsPoe2.ActionHitId | sent |
+| `0x1e1` | `0x1ce` | world | `0x1435229f8` / `0x141f786b0` | `hdr c141992fd0 1` |  |  |
+| `0x1e2` | `0x1cf` | world | `0x143522c58` / `0x141f7b710` | `hdr 1 1 ?ci32 ?4 ?4 ?2@28` | InstanceCombatPoe2.LifeUpdateId | sent |
+| `0x1e3` | `0x1d0` | world | `0x143522a38` / `0x141f7b880` | `hdr 1 4 2@24 (= 18 bytes after the id)` | InstanceCombatPoe2.SpiritReservationId | sent |
+| `0x1e4` | `0x1d1` | world | `0x143522918` / `0x141f7b900` | `hdr 4 2@20 (= 17 bytes after the id)` |  |  |
+| `0x1e5` | `0x1d2` | world | `0x143522a18` / `0x141f7a120` | `hdr 1 ?4 ?4 ?4 c140107ed0 c142c26cc0` |  |  |
+| `0x1e6` | `0x1d3` | world | `0x1434fe678` / `0x141f7ca50` | `hdr 1 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` | InstanceCombatPoe2.StatsUpdateId | sent |
+| `0x1e7` | `0x1d4` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x1e8` | `0x1d5` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` | InstanceEquipmentPoe2.ActiveWeaponSetId | sent |
+| `0x1e9` | `0x1d6` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x1ea` | `0x1d7` | world | `0x143522858` / `0x141f7cbd0` | `hdr 1 c140496cf0 1 ?c1421e74c0 ?c140496cf0 ?c1425155d0` |  |  |
+| `0x1ed` | `0x1d8` | world | `0x1434fe580` / `0x141f797f0` | `hdr 4 1@20 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` |  |  |
+| `0x1ee` | `0x1d9` | world | `0x1434fe580` / `0x141f797f0` | `hdr 4 1@20 cu32 ?c1401e5a10 *cu32 *ci32 *c140ec7440` |  |  |
+| `0x1ef` | `0x1da` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` | InstanceSkillsPoe2.SetStanceId: the stance of the ACT, counted from 0 (handler `0x142232390`) | sent |
+| `0x1f0` | `0x1db` | world | `0x143522cb8` / `0x141f787a0` | `hdr wstr 1` |  |  |
+| `0x1f1` | `0x1dc` | world | `0x143522b58` / `0x141f78890` | `hdr 1 4 4@24 ?4@28` |  |  |
+| `0x1f2` | `0x1dd` | world | `0x143522b18` / `0x141f7bdb0` | `hdr 4 4@20 4@24 4@28 (= 27 bytes after the id)` | InstanceMovementPoe2.TeleportId | sent |
+| `0x1f3` | `0x1de` | world | `0x143522c98` / `0x141f7bf40` | `hdr 4 4@20 4@24 4@30 4@30 4@30 (= 35 bytes after the id)` |  |  |
+| `0x1f4` | `0x1df` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
+| `0x1f5` | `0x1e0` | world | `0x143522a58` / `0x141f7c130` | `hdr 4 4@20 4@24 4@28 1@28 1@28 1@28 (= 30 bytes after the id)` | InstanceMovementPoe2.MoveToId | sent |
+| `0x1f6` | `0x1e1` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x1f7` | `0x1e2` | world | `0x143522ad8` / `0x141f7c290` | `hdr 4 4@20 4@24 (= 23 bytes after the id)` |  |  |
+| `0x1f8` | `0x1e3` | world | `0x143522bd8` / `0x141f7c3d0` | `hdr 4 4@20 4@24 2@24 1@24 (= 26 bytes after the id)` |  |  |
+| `0x1f9` | `0x1e4` | world | `0x1435229d8` / `0x141f7b0a0` | `hdr 1 1 4 (= 17 bytes after the id)` | ChestObjectPoe2.OpenedId | sent |
+| `0x1fa` | `0x1e5` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` |  |  |
+| `0x1fb` | `0x1e6` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x1fc` | `0x1e7` | world | `0x1435229b8` / `0x141f7c500` | `hdr 4 4@20 1@20 (= 20 bytes after the id)` |  |  |
+| `0x1fd` | `0x1e8` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
+| `0x1fe` | `0x1e9` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
+| `0x1ff` | `0x1ea` | world | `0x1435228b8` / `0x141f7c710` | `hdr 1 1 1 1 1 1 1 1 1 1 1 1 1 (= 24 bytes after the id)` |  |  |
+| `0x200` | `0x1eb` | world | `0x143522bf8` / `0x141f7a960` | `hdr 2 2@20 4@20 2@64 2@60 ?c14025e7d0 ?c14261cf00 ?cu32 ?4 ?1@84 ?2@84 ?4@82 ?c14019fc40 ?4@82 ?2@82 ?2@70 ?4@78 ?1@74 ?2@74 ?c1414a31d0 ?c1421e74c0 ?c1421e74c0 ?1@55 ?2@28 ?c141d83c90 *4@28 ?4@8a ?c14041b1d0 *4@8a` | InstanceBuffsPoe2.AddBuffId | sent |
+| `0x201` | `0x1ec` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` | InstanceBuffsPoe2.RemoveBuffId | sent |
+| `0x202` | `0x1ed` | world | `0x1434fe6d8` / `0x141f7afa0` | `hdr 2 c141f5bfa0` |  |  |
+| `0x203` | `0x1ee` | world | `0x143522938` / `0x141f7bbc0` | `hdr 4 4@20 4@24 4@28 1@2c 1@2c (= 29 bytes after the id)` |  |  |
+| `0x204` | `0x1ef` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x205` | `0x1f0` | world | `0x143522978` / `0x141f7bcb0` | `hdr (= 11 bytes after the id)` |  |  |
+| `0x206` | `0x1f1` | world | `0x143522838` / `0x141f7cdf0` | `hdr 1 ?1 *1 *c141e33f50` | ChestObjectPoe2.BlockageMessage | sent |
+| `0x207` | `0x1f2` | world | `0x143522cd8` / `0x1421962c0` | `hdr 2 2@20 4@22 1@24 1@24 4@24 (= 25 bytes after the id)` | InstanceNpcsPoe2.TextAudioId | sent |
+| `0x208` | `0x1f3` | world | `0x143522798` / `0x1421964f0` | `hdr c141f5bad0 2 1@38` |  |  |
+| `0x209` | `0x1f4` | main | `0x143521d48` / `0x14216f120` | `1 4 2@18 2@1e (= 9 bytes after the id)` |  |  |
+| `0x20a` | `0x1f5` | main | `0x143521a48` / `0x14216f420` | `1 1 2 ?4@24 ?4@1c ??@20 ?2@1c ?2@20 ?4@22 ?4@28` |  |  |
+| `0x20b` | `0x1f6` | main | `0x143521178` / `0x14216f6e0` | `1 12 (= 13 bytes after the id)` |  |  |
+| `0x20c` | `0x1f7` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
+| `0x20d` | `0x1f8` | world | `0x143522af8` / `0x141f7ba10` | `hdr 1@20 1@20 *4@20 *c14015fd20` |  |  |
+| `0x20e` | `0x1f9` | world | `0x1434fe708` / `0x141f78d50` | `hdr 4 2@20 2@24 ?4@24 ?ci32 ?ci32 ?c141f7e2e0 ?c1401464a0 ?c14013cc30 ?c141a4fa40 ?c141a465e0 ?c141a465e0 ci32 ci32` | InstanceSkillsPoe2.TriggeredActionId | sent |
+| `0x20f` | `0x1fa` | world | `0x1434fe438` / `0x141f791b0` | `hdr 4 2@2c 2@30 ?4@60 4@34 4@20 2@20 4@28 4@28 4@28 4@28 4@28 4@28 ?ci32 ?ci32 ?c141f7e2e0 ?c1401464a0 ?c14013cc30 ?c141a4fa40 ?c141a465e0 ?c141a465e0 ci32 ci32` | InstanceSkillsPoe2.TriggeredAtEventId: 0x1f9 with the clip event that set it off (clip number, time, 16 bits of its name, place, contact_ref) | sent |
+| `0x210` | `0x1fb` | world | `0x1434fe4f0` / `0x141f795a0` | `hdr 2 4@20 2@24 1@28 c141f5bfa0` | InstanceSkillsPoe2.DetachedActionId (1.0: wire `0x210`, reader `0x14246c530`, handler `0x142533d20`: makes an action detached from the start; action id, skill, sequence, clone, and what its class reads by +0x498) | sent |
+| `0x214` | `0x1fc` | world | `0x1434fe658` / `0x141f796c0` | `hdr 4 2 (= 17 bytes after the id)` |  |  |
+| `0x215` | `0x1fd` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x216` | `0x1fe` | world | `0x143522bb8` / `0x142194870` | `hdr 1 (= 12 bytes after the id)` | InstanceProtocolPoe2.PauseStateId | sent |
+| `0x21c` | `0x201` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x21d` | `0x202` | main | `0x143520c78` / `0x14216f8c0` | `1 1 4 c1421d4f00` |  |  |
+| `0x21e` | `0x203` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x225` | `0x20a` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x227` | `0x20c` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x229` | `0x20e` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x22b` | `0x210` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x22d` | `0x212` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x22f` | `0x214` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x231` | `0x216` | main | `0x1430a61c8` / `0x141f58a80` | `c1408700e0 2 c14087fb30 1@38 *c140148120 *c14087fb30 *c1421fd340 *c1401438b0 *c140148120 *c141f606b0 *c140148120` |  |  |
+| `0x233` | `0x218` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x235` | `0x21a` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x237` | `0x21c` | main | `0x1430a8ec8` / `0x1408a5d60` | `c1408700e0 2 c14087fb30 1@38` |  |  |
+| `0x239` | `0x21e` | main | `0x1430a0ed0` / `0x140870780` | `c1408700e0 2` |  |  |
+| `0x23a` | `0x21f` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x23d` | `0x222` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` |  |  |
+| `0x23e` | `0x223` | world | `0x143522878` / `0x141f79aa0` | `hdr 1 1 (= 13 bytes after the id)` |  |  |
+| `0x241` | `0x226` | main | `0x1435211b8` / `0x142171f50` | `1 c142185110 c142185190 1 ?c14218cdd0 *4 *c1426a2030 c1421852a0 1` | InstanceShopPoe2.WornId | sent |
+| `0x242` | `0x227` | main | `0x1435215e8` / `0x142172360` | `1 4 ?c142188dd0 *c141f40c20 1` | InstanceShopPoe2.OwnedId | sent |
+| `0x243` | `0x228` | main | `0x1435218e8` / `0x1421725f0` | `1 1 cu32 ?c140874090 ?c140874090 ??` | InstanceShopPoe2.HideoutsId | sent |
+| `0x244` | `0x229` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` | InstanceShopPoe2.HideoutUnlocksId | sent |
+| `0x24d` | `0x232` | main | `0x143521608` / `0x142172800` | `1 1 c1426a11f0` |  |  |
+| `0x24e` | `0x233` | main | `0x143520b40` / `0x1421729b0` | `1 4 c1426a2030` |  |  |
+| `0x24f` | `0x234` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x250` | `0x235` | main | `0x143520840` / `0x142172ba0` | `1 4 c1426a11f0` |  |  |
+| `0x251` | `0x236` | main | `0x1434fc628` / `0x141f52a50` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x252` | `0x237` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x254` | `0x238` | main | `0x14351d028` / `0x1420fb240` | `1 1 1 c141f40c20 1` | InstanceMysteryBoxesPoe2.RecordAddedId | sent |
+| `0x255` | `0x239` | main | `0x1434fbb30` / `0x141f4f410` | `1 1 1 4 (= 7 bytes after the id)` | InstanceMysteryBoxesPoe2.RecordRemovedId | sent |
+| `0x25c` | `0x23f` | main | `0x143520d98` / `0x1421731b0` | `1 c1421876d0 2 ?c14138c120 *4@40 *2 2 ?c141082800 *4 *4` |  |  |
+| `0x25f` | `0x242` | main | `0x143520a60` / `0x1408a5f10` | `1 4 8@18 (= 13 bytes after the id)` | InstanceMysteryBoxesPoe2.RevealId | sent |
+| `0x260` | `0x243` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x261` | `0x244` | main | `0x1434fc2c8` / `0x141f536f0` | `1 2 2@18 1@1a c141f5c520` |  |  |
+| `0x262` | `0x245` | main | `0x1435207c0` / `0x1421735b0` | `1 2 1@18 c141f5bad0` |  |  |
+| `0x263` | `0x246` | main | `0x1435219c8` / `0x1421737d0` | `1 1 4 16@1c 16@1c (= 38 bytes after the id)` |  |  |
+| `0x268` | `0x24a` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x26f` | `0x24f` | main | `0x143520920` / `0x142161030` | `1 2 c1421d4f00` |  |  |
+| `0x270` | `0x250` | main | `0x143520fd8` / `0x14217da40` | `1 2 ?c14218bd00 ?c14218be10 *1 *?` |  |  |
+| `0x271` | `0x251` | main | `0x143521c28` / `0x14217dda0` | `1 c142184a50` |  |  |
+| `0x275` | `0x255` | main | `0x143521d28` / `0x14217df60` | `1 112 (= 113 bytes after the id)` |  |  |
+| `0x280` | `0x260` | main | `0x143521be8` / `0x142173a10` | `1 248 c1423cb160` |  |  |
+| `0x281` | `0x261` | main | `0x1435216e8` / `0x142173e90` | `1 5 (= 6 bytes after the id)` |  |  |
+| `0x282` | `0x262` | main | `0x143521548` / `0x142173c90` | `1 11 (= 12 bytes after the id)` |  |  |
+| `0x283` | `0x263` | main | `0x143521708` / `0x141f593c0` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141f571a0 c141f5ca20` |  |  |
+| `0x284` | `0x264` | main | `0x143521118` / `0x142174190` | `1 4 4@18 4@1c 4@20 4@24 4@28 4@2c 4@30 (= 33 bytes after the id)` |  |  |
+| `0x285` | `0x265` | main | `0x143520f38` / `0x1421744b0` | `1 4 4@18 4@1c 4@20 4@24 4@28 (= 25 bytes after the id)` |  |  |
+| `0x286` | `0x266` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
+| `0x287` | `0x267` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x288` | `0x268` | main | `0x1435219a8` / `0x142174760` | `1 1 20 14 (= 36 bytes after the id)` |  |  |
+| `0x28b` | `0x26b` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x28c` | `0x26c` | main | `0x1435208c0` / `0x14217e7b0` | `1 2 ?c141f5d070 *c141f5d600` |  |  |
+| `0x28d` | `0x26d` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x28e` | `0x26e` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x28f` | `0x26f` | world | `0x1434fe6b8` / `0x141f78700` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x290` | `0x270` | world | `0x143522c78` / `0x142196c90` | `hdr 4 4@20 (= 19 bytes after the id)` |  |  |
+| `0x291` | `0x271` | main | `0x1434fbd50` / `0x141f53ae0` | `1 1 1 1 (= 4 bytes after the id)` |  |  |
+| `0x295` | `0x275` | main | `0x143520800` / `0x14217e160` | `1 4 2@18 2@1c ?c141e8f010 *2@1c *2@1c *8@1c *1@1c *4@1c` |  |  |
+| `0x297` | `0x277` | main | `0x143521ca8` / `0x14217e500` | `1 c141f5c870` |  |  |
+| `0x29a` | `0x27a` | main | `0x143521668` / `0x142174950` | `1 1 ?c141e372b0 *c1426b66f0` |  |  |
+| `0x29c` | `0x27c` | main | `0x143520e98` / `0x14217ee90` | `1 1 1 1 1 (= 5 bytes after the id)` |  |  |
+| `0x29e` | `0x27e` | main | `0x143521828` / `0x14217ec10` | `1 187 (= 188 bytes after the id)` |  |  |
+| `0x29f` | `0x27f` | main | `0x143520ac0` / `0x14217e9b0` | `1 c142bccf40 ?c142bcceb0 8 *8` |  |  |
+| `0x2a1` | `0x281` | main | `0x143520cb8` / `0x14217f450` | `1 1 2 ?c14041b1d0 *4` |  |  |
+| `0x2a2` | `0x282` | main | `0x143521258` / `0x14217f0d0` | `1 4 4@30 ?c140157630 *4@30 *c14015fd20 c140147a50` |  |  |
+| `0x2a4` | `0x284` | main | `0x143521308` / `0x14217f5d0` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2a5` | `0x285` | main | `0x143521308` / `0x14217f5d0` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2a6` | `0x286` | main | `0x143520980` / `0x14217f7c0` | `1 1 1 1 1 1 (= 6 bytes after the id)` |  |  |
+| `0x2a7` | `0x287` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x2ab` | `0x28b` | main | `0x143521468` / `0x142174b50` | `1 c14213a2f0` |  |  |
+| `0x2ac` | `0x28c` | main | `0x1434fb818` / `0x141f52ba0` | `1 1 1 (= 3 bytes after the id)` |  |  |
+| `0x2ae` | `0x28e` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x2b0` | `0x290` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x2b2` | `0x292` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
+| `0x2b5` | `0x295` | world | `0x143522b78` / `0x141f79b80` | `hdr 4 4@24 1@20 (= 20 bytes after the id)` |  |  |
+| `0x2b6` | `0x296` | world | `0x1434fe5a0` / `0x141f78570` | `hdr 4 (= 15 bytes after the id)` |  |  |
+| `0x2b7` | `0x297` | main | `0x143520ef8` / `0x142174c90` | `1 4 4@18 4@1c 4@20 (= 17 bytes after the id)` |  |  |
+| `0x2ba` | `0x29a` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x2bb` | `0x29b` | main | `0x143521158` / `0x14217f9a0` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x2bc` | `0x29c` | main | `0x143520bd8` / `0x14217ff90` | `1 c14217fcd0` |  |  |
+| `0x2bd` | `0x29d` | main | `0x143520b20` / `0x142180270` | `1 c14217fcd0 4 4@1c 4@20 4@20 4@20 4@20 4@20 1@24 4@24` |  |  |
+| `0x2be` | `0x29e` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2c0` | `0x2a0` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x2c1` | `0x2a1` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
+| `0x2c4` | `0x2a4` | world | `0x143522ab8` / `0x141f7a2b0` | `hdr 4 c1401d59d0 ?c1421e74c0 ?c1421e74c0` |  |  |
+| `0x2c5` | `0x2a5` | world | `0x143522818` / `0x141f7a400` | `hdr wstr` |  |  |
+| `0x2c6` | `0x2a6` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
+| `0x2cb` | `0x2ab` | main | `0x143521748` / `0x142174e80` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2cc` | `0x2ac` | main | `0x143521968` / `0x142175600` | `1 1 ?c14218ca10 *1 *1 *2 *1 c14218ac90 ?c142bcceb0 ?c140bd4c80 ?c140bd4c80 c142c3c26c` |  |  |
+| `0x2cd` | `0x2ad` | main | `0x1435210b8` / `0x142175aa0` | `1 4 4@18 4@1c 1@20 4@20 (= 18 bytes after the id)` |  |  |
+| `0x2d1` | `0x2b1` | main | `0x143520cd8` / `0x142175130` | `1 1 *4 *4 *4 *4 1 1 1` |  |  |
+| `0x2d7` | `0x2b7` | main | `0x1434fc128` / `0x141f55960` | `1 c14087fb30` |  |  |
+| `0x2da` | `0x2ba` | world | `0x143522a78` / `0x141f5a780` | `hdr 1 ?ci32 ?cu32 ?? ??@28 ?cu32 ??@2c ?1@28 ?cu32 ?@28 1@30 *c1403ba720 ?c141f5db10 *1@38 *1@38 *?@38 *c1417a5910` | InstanceGealPoe2.CallFunctionId | sent |
+| `0x2dc` | `0x2bb` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x2dd` | `0x2bc` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2e0` | `0x2bf` | main | `0x143521568` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x2e1` | `0x2c0` | main | `0x143521c48` / `0x1421772b0` | `1 2 ?c14218c790 ??@28 4@28 4@30` |  |  |
+| `0x2e2` | `0x2c1` | main | `0x1435211d8` / `0x1421776d0` | `1 c14036dd60 ?c1421e74c0 *1 *c1423eaee0 *1` |  |  |
+| `0x2e6` | `0x2c5` | main | `0x143520bf8` / `0x142177a10` | `1 1 4 (= 6 bytes after the id)` |  |  |
+| `0x2e7` | `0x2c6` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2e8` | `0x2c7` | main | `0x143520c58` / `0x142170b80` | `1 16 (= 17 bytes after the id)` |  |  |
+| `0x2e9` | `0x2c8` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x2eb` | `0x2ca` | main | `0x1434fb900` / `0x141f54a50` | `1 4 2@18 (= 7 bytes after the id)` |  |  |
+| `0x2f2` | `0x2d1` | main | `0x1434fc248` / `0x141f58f40` | `1 2 4@18 8@18 *c1421fd340 *c141f60910` |  |  |
+| `0x2f3` | `0x2d2` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
+| `0x2f4` | `0x2d3` | main | `0x1434fc540` / `0x141f47d50` | `1 2 2@18 (= 5 bytes after the id)` |  |  |
+| `0x2f5` | `0x2d4` | main | `0x143520d38` / `0x142177ec0` | `1 cu32 ?c14218c610 *2 *4@28` |  |  |
+| `0x2f9` | `0x2d8` | main | `0x143521908` / `0x14217b670` | `1 1 1 1 1 (= 5 bytes after the id)` |  |  |
+| `0x2fc` | `0x2db` | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` | InstancePassivesPoe2.GoldId | sent |
+| `0x2fd` | `0x2dc` | main | `0x143520f98` / `0x142178190` | `1 4 1@18 (= 6 bytes after the id)` |  |  |
+| `0x2fe` | `0x2dd` | main | `0x1435214c8` / `0x142178350` | `1 cu32 ?c140874090 ?c140874090 ??` |  |  |
+| `0x2ff` | `0x2de` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x302` | `0x2e1` | main | `0x143521a28` / `0x14217c3f0` | `1 c142187a40 1` | InstanceAsyncTradePoe2.SoldItemsId | sent |
+| `0x303` | `0x2e2` | main | `0x1434fbdd0` / `0x141f54350` | `1 cu32 ?c140bf3f60 *4@20 *4@28` | InstanceAsyncTradePoe2.EarningsId | sent |
+| `0x304` | `0x2e3` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x306` | `0x2e5` | main | `0x143521528` / `0x14217aff0` | `1 2 4@18 (= 7 bytes after the id)` | InstanceNpcsPoe2.VendorDialogueId | sent |
+| `0x308` | `0x2e7` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x30c` | `0x2eb` | main | `0x1435211f8` / `0x14217c7d0` | `1 c142186550` |  |  |
+| `0x30f` | `0x2ee` | main | `0x143521868` / `0x14217c8e0` | `1 c14087fb30 1 1 1 ?c141f7e4a0 ?c142cca5a0 *4 c141f5b700` |  |  |
+| `0x313` | - | world | `0x143522878` / `0x141f79aa0` | `hdr 1 1 (= 13 bytes after the id)` |  |  |
+| `0x314` | - | main | `0x1430b5960` / `0x140870050` | `1 4 (= 5 bytes after the id)` |  |  |
+| `0x315` | `0x2f1` | main | `0x143521bc8` / `0x142164ec0` | `1 2 1@18 (= 4 bytes after the id)` | InstanceProtocolPoe2.ChangeAreaId | sent |
+| `0x316` | `0x2f2` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x317` | `0x2f3` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x318` | `0x2f4` | world | `0x14351ca00` / `0x14010c9b0` | `-` |  |  |
+| `0x319` | `0x2f5` | world | `0x143522758` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x31a` | `0x2f6` | main | `0x143521768` / `0x142165030` | `1 c14213a110` |  |  |
+| `0x31b` | `0x2f7` | world | `0x143522c38` / `0x141f7b190` | `hdr 4 cu32 ?c140874090 ?c140874090 ??@20` | InstanceProtocolPoe2.CreateObjectId | sent |
+| `0x31c` | `0x2f8` | world | `0x143522778` / `0x141f7b390` | `hdr 4 1@20 1@20 ?c140874090 ??@20 cu32 ?c140874090 ?c140874090 ??@20` |  |  |
+| `0x31d` | `0x2f9` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` | InstanceProgressionPoe2.ComponentUpdateId | sent |
+| `0x31e` | `0x2fa` | world | `0x1435227b8` / `0x141f5a300` | `4 4@10 1@14 2@14 (= 11 bytes after the id)` | InstanceProtocolPoe2.RemoveObjectId | sent |
+| `0x31f` | `0x2fb` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x320` | `0x2fc` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` |  |  |
+| `0x321` | `0x2fd` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` |  |  |
+| `0x322` | `0x2fe` | world | `0x1435227f8` / `0x141f7b4c0` | `hdr cu32 ?c140874090 ?c140874090 ??` | InstanceGealPoe2.SetVariablesId | sent |
+| `0x323` | `0x2ff` | world | `0x1435228f8` / `0x141f7b580` | `hdr 2 c141f5bfa0` |  |  |
+| `0x324` | `0x300` | world | `0x1435228f8` / `0x141f7b580` | `hdr 2 c141f5bfa0` |  |  |
+| `0x326` | `0x302` | world | `0x143522898` / `0x141f7af10` | `hdr 2 (= 13 bytes after the id)` |  |  |
+| `0x327` | `0x303` | main | `0x1434fbb10` / `0x141f55ca0` | `1 1 ?c141ecebd0 ??@28` |  |  |
+| `0x328` | `0x304` | main | `0x1435218c8` / `0x142179ab0` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141e29410 1@2c` |  |  |
+| `0x329` | `0x305` | main | `0x143521328` / `0x142179f40` | `1 4 4@18 4@1c 4@20 4@24 4@28 c141e29410 1@2c 1@2c ?c14218af90 *c141e297c0` |  |  |
+| `0x32a` | `0x306` | main | `0x1435217e8` / `0x14217a950` | `1 1 ?c1415d8e40 *4@20 *4@18 *1@18 *1@18 ?1@18 ?c1401fe280 *4@78 *4@70 *2@70 *2@70` |  |  |
+| `0x32b` | `0x307` | main | `0x1434fb708` / `0x141f51a30` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x32c` | `0x308` | main | `0x143521ba8` / `0x14217a450` | `1 4 4@74 cu32 ?c141e32fb0 *4@78 *4@78 c141e297c0 1@78` |  |  |
+| `0x32d` | `0x309` | main | `0x1434fbac0` / `0x141f49e40` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
+| `0x32e` | `0x30a` | main | `0x1435212a8` / `0x14217aed0` | `1 3 3 (= 7 bytes after the id)` |  |  |
+| `0x332` | `0x30b` | main | `0x143521528` / `0x14217aff0` | `1 2 4@18 (= 7 bytes after the id)` |  |  |
+| `0x333` | `0x30c` | main | `0x143521098` / `0x14216aa70` | `1 4 4@18 4@1c 4@20 4@24 4@28 4@28 (= 29 bytes after the id)` |  |  |
+| `0x334` | `0x30d` | main | `0x143521cc8` / `0x14216ad60` | `1 4 1@18 c1421d4f00 c1421d4f00` |  |  |
+| `0x335` | `0x30e` | world | `0x1434fe550` / `0x141f79990` | `hdr 2 4@38 2@3c 1@40 c141f5bfa0` | InstanceSkillsPoe2.ActionDataId (1.0: wire `0x334`, reader `0x14246cc70`, handler `0x1425346da`: an event of such an action; the same fields, the data read by +0x500) | sent |
+| `0x337` | `0x30f` | main | `0x1434fb568` / `0x141f58570` | `1 1 2 ??@a018` |  |  |
+| `0x339` | `0x311` | main | `0x1434fb8a0` / `0x141f47440` | `1 4 4@18 (= 9 bytes after the id)` |  |  |
+| `0x33e` | `0x316` | world | `0x1434fe638` / `0x141f79c70` | `hdr 4 1 (= 16 bytes after the id)` |  |  |
+| `0x345` | `0x317` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x346` | `0x318` | world | `0x143522958` / `0x141f79d50` | `hdr 4 2@20 1@24 (= 18 bytes after the id)` |  |  |
+| `0x347` | `0x319` | world | `0x143522958` / `0x141f79d50` | `hdr 4 2@20 1@24 (= 18 bytes after the id)` |  |  |
+| `0x349` | `0x31b` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
+| `0x34b` | `0x31d` | main | `0x1435214c8` / `0x142178350` | `1 cu32 ?c140874090 ?c140874090 ??` |  |  |
+| `0x34d` | `0x31f` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x34e` | `0x320` | main | `0x1435213c8` / `0x142179500` | `1 cu32 ?c141e35e90 *4@20 *2@18 *4@18 *4@18 *1@18 c141028f10 c140152c00 c14182fb70 c140152c00 c141046060 c140152c00 c141028ef0 c14010c060 c142c26cc0` |  |  |
+| `0x34f` | `0x321` | main | `0x1434fc2a8` / `0x141f4b910` | `1 wstr 1` |  |  |
+| `0x352` | `0x324` | world | `0x143522c18` / `0x141f79f90` | `hdr 1 *1 *1 *wstr` | InstanceSkillsPoe2.WeaponRecordsId | sent |
+| `0x353` | `0x325` | main | `0x143521d08` / `0x142170df0` | `1 4 ?c140874090 ??` |  |  |
+| `0x357` | `0x329` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x367` | `0x339` | main | `0x143520900` / `0x142178580` | `1 cu32 *c140147df0 ?c14218c4a0 ?c14218c5a0 *c1421dc120 1` |  |  |
+| `0x36d` | `0x33f` | main | `0x143521a68` / `0x142178960` | `1 4 2@18 4@1c 4@20 (= 15 bytes after the id)` |  |  |
+| `0x370` | `0x342` | main | `0x143521448` / `0x142178eb0` | `1 4 c1421879e0` |  |  |
+| `0x371` | `0x343` | main | `0x1435208a0` / `0x142179080` | `1 c1421dc120 1` |  |  |
+| `0x372` | `0x344` | main | `0x143521058` / `0x142178c50` | `1 4 4@18 c1421878c0 c1421878c0` |  |  |
+| `0x373` | `0x345` | main | `0x14339fd58` / `0x1415ecb60` | `1 1 (= 2 bytes after the id)` |  |  |
+| `0x375` | `0x347` | main | `0x1434fc498` / `0x141f4f790` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
+| `0x376` | `0x348` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x377` | `0x349` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x378` | `0x34a` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x382` | `0x352` | main | `0x143521078` / `0x14217b230` | `1 1 ?c142189f90 *1@20 *2@20 *2@28` | InstanceCheckpointsPoe2.ListId | sent |
+| `0x389` | `0x358` | main | `0x143521238` / `0x14217b9b0` | `1 1 *c140148120 ?c142189d60 *4 *4@28 *1@28 *c141f5c6c0` |  |  |
+| `0x38d` | `0x35c` | main | `0x1434fbac0` / `0x141f49e40` | `1 4 4@18 1@1c (= 10 bytes after the id)` |  |  |
+| `0x38e` | `0x35d` | main | `0x143520aa0` / `0x14217c0e0` | `1 2 1@18 ?c14218bfa0 *4@18 *4@18 *2@18` |  |  |
+| `0x38f` | `0x35e` | main | `0x143520d78` / `0x142177c50` | `1 2 1@18 4@18 (= 8 bytes after the id)` |  |  |
+| `0x391` | `0x360` | main | `0x143521648` / `0x14217ccd0` | `1 *cu32 *cu32 1 ?1 ?c141e00370 ?? ?c142184be0` |  |  |
+| `0x394` | `0x363` | main | `0x143521c88` / `0x14217cf70` | `1 cu32` |  |  |
+| `0x397` | `0x366` | main | `0x1435215a8` / `0x14217d210` | `1 4 4@18 4@1c 4@20 8@24 ?c141b9ead0 *4@38 *4@24 *4@24 *4@24 *c1401654a0 c140147a50` |  |  |
+| `0x398` | `0x367` | main | `0x143521348` / `0x14217d4f0` | `1 4 4@18 4@1c (= 13 bytes after the id)` |  |  |
+| `0x399` | `0x368` | main | `0x1434fb548` / `0x141f4c190` | `1 (= 1 bytes after the id)` |  |  |
+| `0x39a` | `0x369` | main | `0x143521728` / `0x14217d710` | `1 4 4 4 4 (= 17 bytes after the id)` |  |  |
+| `0x39c` | `0x36b` | main | `0x1434fb5e8` / `0x141f47ee0` | `1 2 (= 3 bytes after the id)` |  |  |
+| `0x39e` | `0x36c` | main | `0x1434fb748` / `0x141f46980` | `1 1 (= 2 bytes after the id)` |  |  |
 

@@ -7,18 +7,20 @@ found only here is missing on the server unless it is added by name. The client 
 further types, since a tile set holds more tiles than one level uses.
 
 Served today: the relic altar (MedallionUI), the shrine (KinarhaActivator), the wounded man, Leitis (ExecutionerFemaleNPC) and the three TreeOfSoulsNailStakes (`Poe2QuestTileTypes`),
-the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), the chests, the secret doors of G1_8 with their switches (`Poe2SwitchDoors`, below), and the monsters of three kinds of spawner (`Poe2RoomSpawners`, below). The rest falls into these groups:
+the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), the chests, the secret doors of G1_8 with their switches (`Poe2SwitchDoors`, below) and the way out of the Crowbell's last arena (BossRootDoor of G1_11, `Poe2CrowbellArena`:
+[his fight](poe2-act1-bosses.md) shuts it), the medallions under the bosses of G1_8 and G1_9, and the monsters of three kinds of spawner (`Poe2RoomSpawners`, below). The rest falls into these groups:
 
 - **Chests** (`Metadata/Chests/...`, T2_WeaponDrop, LandmarkSwordChest): served since 2026-12-24 (`Poe2TileChests`),
   with the model the client holds for the record ([poe2-npcs.md](poe2-npcs.md), "Where the client gets the model").
 - **Doors, gates and barriers** (TriggerableBlockage): each needs its opening condition first. One that never opens
   blocks the level.
-- **Parts of a boss fight or an event** (medallions, StoneCircle, BeastCage, MudGolemWallAnimated, RoofTarget,
+- **Parts of a boss fight or an event** (NormalMedallion, StoneCircle, BeastCage, MudGolemWallAnimated, RoofTarget,
   ArenaCrystal ...): need that fight's script.
 - **Switches and quest objects** (KnightGraveSword, TitanValley_Switch, WaterGoddess ...): need the action behind the click.
 - **Spawners** (MudGolemSpawnerBase, ExplodingPigSpawner, SmallScarabSpawner, TombWallSpawner ...): the object itself is
   server_only, nothing to draw. The monster it brings is the server's to send ("Monster spawners", below).
 - **Markers** (TargetMarker1 ...): server-side only, nothing to draw.
+- The TombWallCoffins of G1_9 stayed shut on the official server (28 Dec 2026, 1.0.1), the nearest at 38 cells: how near one opens is not known, so they are not built.
 
 ## Monster spawners
 
@@ -30,7 +32,7 @@ MudGolemWetEncased1 and, for each of the five spawner types, the stance that was
 | Spawner | Area | Row | Monster | How it comes out | On the server |
 |---|---|---|---|---|---|
 | `1_3/…/MudGolemSpawnerBase…` | G1_3 | 93 to 97 | MudGolemWetEncased1 (Mud Simulacrum), 1 | `ChangeToStance1` out of its own stance | waits frozen, in sight |
-| `1_13/Objects/ExplodingPigSpawner` | G1_13_2 | 114 | KaruiBoar/ExplosivePigOnFire (Volatile Boar), 1 | `DoAction( WalkEmergeExplodingPig )`: skill 8915, cast time 0.8 s, `walk_emerge_distance` 450 | created as it comes out |
+| `1_13/Objects/ExplodingPigSpawner` | G1_13_2 | 114 | KaruiBoar/ExplosivePigOnFire (Volatile Boar), 1 | `DoAction( WalkEmergeExplodingPig )`: skill 8915, cast time 0.8 s, `walk_emerge_distance` 450 | kept back until she is near (`Poe2RoomSpawners.Pigs`) |
 | `2_4/Objects/SmallScarabSpawner` | G2_4_1, G2_4_2, G2_4_3 | 23 | EtchedBeetles/SmallEtchedBeetleArmoured (Adorned Beetle), 2 | `DoAction( Emerge )`: `emerge_01`, 0.83 s | created as it comes out, the second after the first |
 | `1_9/Objects/TombWallSpawner` | G1_9 | none | not known | not known | not served |
 
@@ -41,16 +43,16 @@ MudGolemWetEncased1 and, for each of the five spawner types, the stance that was
 - **Recorded once (official server, 2026-12-28, 1.0.1):** a boar came as she was 69 cells from its spawner; five spawners that she passed at 124 cells or
   more brought none. The server takes 70. It ran at her 0.82 s after it came, as the walk's 0.8 s say.
 - **Inferred from the golems:** that the scarabs come out once she is within 30 cells. No column gives a distance.
-- **Inferred:** that the boar's explosion ends it, as its action ends. Its .ot hides its meshes at the contact of `charge_explode_end_01` (0.504 s of
-  1.866), but the recorded boar was still alive 1.19 s after it began its explosion, and she killed it then.
+- **Its way, recorded once too** (`InstanceSessionPoe2.BurningPigs.cs`, `Game_POE2_PIG_RECORDED`): created in its walk-in, from 0.81 s on ordered at her
+  every 0.2 s (MoveForced, no charge skill), its burst at 1.40 s. The burst did not end it: it was still alive 1.19 s later, and she killed it then.
 - **Read in the client (1.0.1, 0x141c78a00 and its slots):** a WalkEmerge action plays Run for its cast time and never changes its user's cell: the distance is only
   drawn. That it is drawn from behind the spawner up to it, and not away from it, is inferred: the boars' spawners stand in the houses'
   doorways, with closed ground behind them.
 - A monster comes out at the spawner's cell, or at the nearest open one. In the levels of G2_4_1 checked (seeds 1 to 3) four of the eight scarab spawners stand in
   closed ground 40 cells or more from any open cell, so they are never woken.
 - Generated levels (seeds 1 to 3): G1_13_2 33, 25 and 28 spawners, G2_4_1 8 each, G2_4_2 300, 281 and 348, G2_4_3 64, 85 and 52.
-- They need `monster-varieties.json`, `monster-skills.json` and `animation-clips.json` written with the boar, and
-  `Game_POE2_MONSTER_SKILLS=1` for its walk; without them it is left out. `Game_POE2_ROOM_SPAWNERS=0` leaves all of them out.
+- They need `monster-varieties.json`, `monster-skills.json` and `animation-clips.json` written with the boar and the beetle, and `Game_POE2_MONSTER_SKILLS=1` for
+  the boar's walk. `Game_POE2_BURNING_PIGS=0` leaves the boars out, `Game_POE2_ROOM_SPAWNERS=0` the others.
 
 **The Tomb of the Consort's TombWallSpawner names no monster.** Searched on build 27643583: TableMonsterSpawners and every other table of
 `Data/Balance` (the path as a string and the .ot's name in 3,497 files), and all 12,772 .ot and .act types. Found: its own .ot (extends
@@ -122,7 +124,7 @@ in the same instance, and neither used switch took a second click. Not tried liv
 
 A record has a height of its own. A tile NPC more than 20 world units off the terrain is served at it (`Game_POE2_TILE_HEIGHTS`,
 on; the same field as the cinders' and the boss objects'). That the real server does so too is inferred. All of them, from the
-generated levels of every served area (`TileNpcHeightsPoe2Tests`), with how far they are over the terrain:
+generated levels of every served area (`TileNpcHeightsPoe2Tests.OffTheGround`, compared by `ServedModelsPoe2Tests`), with how far they are over the terrain:
 
 | Area | NPC | Over the terrain |
 |---|---|---|

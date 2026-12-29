@@ -26,7 +26,7 @@ dotnet test GameServer.slnx -c Release --no-build
 
 **To test real maps**, follow the [private data guide](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset). It uses your own Steam installation, Python 3.11+ and Node.js. The map tests skip until you point `LE2_STAGE` at a matching dataset. They use simulated input.
 
-**Upgrading?** Back up saves and keep your working data. PoE2 1.0.1 is now the default for the exporter, tests and both servers, so leave `Game_POE2_BUILD` unset. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/ExileX2/releases/tag/v0.5.5) remains available for older installations.
+**Upgrading?** Back up saves and keep your working data. PoE2 1.0.1 is now the default for the exporter, tests and both servers, and the only client they accept, so leave `Game_POE2_BUILD` unset. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. After each update read the Gateway's first lines: with data made for an older server it says `WARNING: ... of data/poe2 ... older than this server` and names what goes wrong in play until you run `scripts/re/poe2/install_data.py` again. Keep private data out of Git and bind local servers to loopback.
 
 ## Server mods
 

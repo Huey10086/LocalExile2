@@ -65,6 +65,9 @@ dreams' `BossExitTeleport`. Portals with `disable_auto` are clicked, which the s
 - G6_6_2, into the Beast's arena, the only way there: a click on `BeastArenaDoor` in front of it.
 - G6_6_2, from the first arena to the second (`PortalToggleableNew`): with the death of the Beast's first phase. The level's
   boss points put phase 1 in the first arena and phase 2 in the second.
+- G1_13_2 to G1_14, behind the Executioner (`entrance2disabled`): with `ExecutionerFemaleNPCFreed`. Recorded on the official server (28 Dec, 1.0.1, once): it
+  is created in the frame Leitis is released, not at his death. `Game_POE2_CAPTIVES_WAY=0` serves it from the start;
+  so must a server without `Game_POE2_QUEST_OBJECTS`, which has no captive.
 - G2_3, from Jamanra's arena into the canyon behind it (`teleport1disabled`): with `OpenTheDesertGatesKilledBoss`, where
   Asala's path goes on.
 
@@ -195,11 +198,18 @@ shares with a tile already there, which holds it without ground:
 | 114 | woods | (31, 18) | (30, 15) | `BurnTheWitch_01`, 9 × 6 at (22, 18) |
 | 206 | woods | (39, 27) | (36, 27) | `GrimtangleTransitionDown_02`, 4 × 4 at (39, 23) |
 
-So the generator needs no change for them, and a level of our own there would be one the client does not have. When an area's seed
+The tile hash of 22 of 22 levels recorded on the official server is ours too. So the generator needs no change for them, and a level of our own there would be one the client does not have. When an area's seed
 stops, the Gateway takes the next seed that has a level, before it tells the client the seed (S→C 0x1e), and logs it
 (`ServerLevelsPoe2.PlayableSeed`): the client builds the same level, and everyone who enters that instance gets it. Only
 when the next eight stop too does the player go back to town (`Poe2LaterRescue`), with an `ERROR: … CANNOT BE ENTERED` line in the Gateway's log.
-Of G1_4's twelve only seed 30 was run in the client; the other eleven are expected to stop there too, by the same code. That way back begins once the
+Of G1_4's twelve only seed 30 was run in the client; the other eleven are expected to stop there too, by the same code.
+**The client does not go on by itself in a campaign area** (read in 1.0.1, build 27643583; the messages are the client's own). `SetGround`
+(`0x1421961a0`) throws a TerrainGenerationException. The generator's run (`0x142469200`) catches it and asks its owner what to do (vtable `+0x78`): 1 throws
+it on, 0 ends, 2 seeds the generator with its own next random number (`0x14240be10`) and starts again, "Retrying with seed: {}". The answer is 2 only for a
+world map, up to 30 times (`0x1417dd290`, area type 0x21); for every other area it is 1. So the server has to send a seed that works. The area stat
+`map_num_terrain_failures` (row 8112) tells the client how many were tried before: it only names the seed in its log, and from five on it leaves out one
+step (`0x14246708a`). No recorded area had that stat. `PlayableSeed` is therefore the game's own way, but that the official server draws the
+next seed as the world map does is not known. That way back begins once the
 client is in the area, so it works only when the client can build the level. `Game_POE2_RESCUE_FIRST` (Gateway; on;
 the client has not been seen to bear it) looks for the level before the client is sent on, and sends it to the first of the
 area's towns that has one (`Poe2Travel.RescueTowns`: those it connects to, its act's, the camp). The client then waits up to nine

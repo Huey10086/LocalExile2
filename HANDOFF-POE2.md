@@ -16,6 +16,27 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_EMERGE_CELLS` | 24 | the distance (cells) at which a waiting monster rises | 80 |
 | `Game_POE2_ROOM_MONSTERS` | on | `0` leaves out the monsters the rooms place by plain points | 80 |
 | `Game_POE2_SUPPLY_CAMPS` | on | `0` leaves out the Conquerors league's camps, which only a world with `Game_POE2_MAP_WORLD=57:<seed>` has | – |
+| `Game_POE2_SUPPLY_CAMP_AREAS` | on | `0` gives the league's camp to the Red Vale only, not to every area of Act 1 whose table has it | – |
+| `Game_POE2_SUPPLY_CAMP_ODDS` | on | `0`: a camp's rare always and without its extra life, no small chest | – |
+| `Game_POE2_QUIET_ROOMS` | on | `0`: packs also start in rooms whose file wants no random monsters | – |
+| `Game_POE2_RIVERBANK_PACKS` | on | `0`: 60 monsters in the Riverbank's packs, the area's number, not 27 as recorded once | – |
+| `Game_POE2_BURNING_PIGS` | on | `0`: Ogham Village's spawners send no Volatile Boars | – |
+| `Game_POE2_BLOOD_BASIN` | on | `0`: the Blood Basin of G1_8 is scenery: no Sanguar Acolyte, no Reforging Hammer | – |
+| `Game_POE2_STRONGBOX_CULTURE` | on | `0`: a strongbox calls any group of guards, not one of its area's cultures | – |
+| `Game_POE2_ALL_TOWN_GATES` | on | `0`: the Clearfell Encampment has its east gate to Clearfell only, not all three | – |
+| `Game_POE2_PACK_SPREAD` | on | `0` keeps a pack within 6 cells of its middle, not up to about 28 as recorded | – |
+| `Game_POE2_RECORDED_RARITY` | on | `0` goes back to the areas' weights for the affixes of magic and rare monsters up to level 13 (recorded: one and two), and leaves the Red Vale and the Grim Tangle without a rare | – |
+| `Game_POE2_REVIVES_MINIONS` | on | `0`: the pack of a rare monster that revives its minions stays dead | – |
+| `Game_POE2_RECORDED_DROPS`, `_GOLD`, `_VENDORS`, `_REWARDS` | on | `0`: drops, gold piles, the camp vendors' stock and the one-time items as before the recording of 28 December 2026 ([rules](Agents/docs/poe2-items-crafting.md#drops-as-recorded-up-to-monster-level-13)) | – |
+| `Game_POE2_UNIDENTIFIED_SKILLS` | on | `0` sends an unidentified wand, staff or sceptre without the skill of its base | – |
+| `Game_POE2_DROP_ONE_CELL` | on | `0` scatters the items of one source over cells of their own | – |
+| `Game_POE2_DROPS_IN_TURN` | on | `0` lets everything a boss, chest or strongbox drops fall at once | – |
+| `Game_POE2_FULL_BAG_FALLS` | on | `0` leaves an item there is no room for as it lies | – |
+| `Game_POE2_STRONGBOX_TIMER` | on | `0` makes a strongbox's packs wait until the last one is nearly dead | – |
+| `Game_POE2_ESSENCE_DAEMONS` | on | `0`: the monster out of a cold essence brings no helper with orbs and novas | – |
+| `Game_POE2_FIGHT_TASK` | on | `0`: a monster gets no SkillRequirementIcon task at its first loss of life or hit | – |
+| `Game_POE2_PIG_RECORDED` | on | `0`: a burning pig acts by its kit (charge, burst, bite), not as recorded once | – |
+| `Game_POE2_SMALL_CRYSTALS` | on | `0` leaves out the small crystals round an essence | – |
 | `Game_POE2_ROOM_SLEEPERS` | the seen ones | without a value the statues that stand in sight; `1` or `all` also places those that wait in a pose or hidden (not seen in the client); `0` none | 80 |
 | `Game_POE2_GROUND_EFFECTS` | off | `1` turns the server-side ground effects on (damage, ailments, buffs) | 81 |
 | `Game_POE2_GROUND_OBJECTS` | off | `1` also sends the `VisibleServerGroundEffect` object to the client | 81 |
@@ -24,7 +45,13 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_GEM_SKILL_IDS` | on | `0` numbers the gems' skills `0x112 + slot` as before, not `0x85000000 \| slot << 16` as the client composes them (the gem panel shows no stats then; `Agents/docs/poe2-gem-mechanics.md`) | 46 |
 | `Game_POE2_HELD_QUEUE` | on | `0` answers a held continuation as a new use, as before | 84 |
 | `Game_POE2_ACTION_QUEUE` | on | `0` answers a use during the player's action at once and dates its cast to the end of the one in progress, as before. On, the client's own queue rule (0x141e4e340): the same skill again, and another after the cast's lock_cancelling start, wait for its end (dropped after 400 ms or the skill's `action_allowed_queue_time_override_ms`) and get their `0x1c8` then; another skill before the lock, a move or a pickup outside the lock, a dodge roll cut the cast now; a move against the facing inside the lock keeps it, outside it drops the cast's release too. The lock windows need `player-clips.json` from `player_clips.py` of 2026-12-01 ("lock"); an older file keeps the same-skill rule and otherwise answers at once (a gap, logged) | the action queue |
+| `Game_POE2_INPUT_ANSWERS` | on | `0` tells the client nothing of its skill keys (`0x1ae` to `0x1b2`), so it takes every key for let go; the walk, the aim of a running action and the server's hits then go by that too (PORTING-POE2.md, "The answers to the skill keys") | - |
+| `Game_POE2_QUEUE_FROM_RELEASE` | on | `0` counts a waiting use's 400 ms from the press, held or not | - |
+| `Game_POE2_SPRINT_HOLDS_ATTACK` | on | `0` lets an attack end a sprint younger than 20 frames at once | - |
+| `Game_POE2_COST_OVER_TIME` | on | `0` tells a use's whole mana cost behind its start, not over the time to its release | - |
 | `Game_POE2_PRECISE_FRAMES` | on | `0` goes back to a frame end (`0x2f4`) every 33 ms, each 33 ms long. On, each frame is as long as the time it covers (a `0x2f5` before its `0x2f4` when the length changes, then 33 again), and the answers to a client message go in a 1 ms frame of their own at once: the client reads a use's `0x1c8` on arrival (median 24 → 7 ms on the 2026-12-01 session) and starts the action at the server's time, not 0–33 ms earlier ([poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md)) | hit latency |
+| `Game_POE2_WHOLE_FRAMES` | off | Off since the client drew no world with it (29 Dec): a frame is as long as the time it covers, with `0x2f5` before it and the answers to a client message in a frame of their own. `1`: as recorded on the official server (no `0x2f5` in 194,971 frames): one frame end each 33 ms, and an answer belongs to the frame under way, so the client plays it with the next frame end. Needs `Game_POE2_PRECISE_FRAMES` | hit latency |
+| `Game_POE2_FRAME_COUNT` | on | `0` sends the same number with every frame end. On, as recorded, it grows by one a frame, for each area instance, also over a return. Needs `Game_POE2_PRECISE_FRAMES` | hit latency |
 | `Game_POE2_PLAYER_DUE` | on | `0` leaves the player's timed work (a cast's release and hits, a melee hit, a held skill's next cast, a waiting use) to the next 33 ms beat (it ran a median 16–17 ms late). On, the frame loop wakes at its time and sends it framed at once; the monsters stay on the beat. Needs `Game_POE2_PRECISE_FRAMES` | hit latency |
 | `Game_POE2_RELEASE_FRAMES` | off | `1` also ends the client's frame at a release that sends nothing (an arrow, a bolt), so that its own projectile starts then; inferred, to be compared in the lab (`Agents/docs/poe2-hit-latency.md` §7) | |
 | `Game_POE2_HELD_RETARGET` | off | `1` answers a held re-aim onto another monster during the action (`0x1aa` / `0x1a7`) with S→C `0x1cb`, the new monster's cell: the action drops its old target object without starting again. Keep off: for an ordinary attack or spell the cell is ignored (action vtable `+0x128` is a no-op in 1,173 of 1,213), so the cast in progress only stops following its monster; the next `0x1c8` already names the new one. Never sent in any log | held retarget, targeting |
@@ -36,6 +63,28 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_WIDE_WAY` | on | `0` goes back to a monster's or minion's way that keeps at most 2 cells from the walls, instead of the cells the client lets its body into (walk value above its object size) | a chase without stops |
 | `Game_POE2_MONSTER_CLIENT_PATH` | on | `0` goes back to the straight leg to the server's next route corner for a walking monster's estimate, instead of the client's own path search (`0x141edeb10`, `Poe2Pathfinder`: re-pathed every 0.25 s to the Move's aim, standing at a short path's end) | the client's monster path search |
 | `Game_POE2_MONSTER_CLIENT_REACH` | on | `0` goes back to MaximumAttackDistance + 2 cells (centre to centre) for a monster's melee swing, instead of the client's own walk-in range test (`0x141dd8ed0`: whole cells, the bodies' sizes, the minimum distance) | the client's walk-in range test |
+| `Game_POE2_CHASE_BY_ORDER` | off | `1` has an ordinary monster chase by the attack order every 6 frames, as the official server does, instead of direction moves (`0x64`), a stop and one attack order; off because server and client still walk different ways with it, back on when they agree | a chase by orders |
+| `Game_POE2_NO_WAY_EVERY_FRAME` | on | `0`: a chasing monster that finds no way is told its attack again only when something round it has moved, at most 6 of them in a frame, instead of in every frame as the official server does; its client then walks off by itself | a chase by orders |
+| `Game_POE2_CELL_REACHED` | off | `1` gives a walking monster the last cell whose middle it has reached, as recorded, instead of the nearest one; off until the replay of the recorded chases is no worse with it | a chase by orders |
+| `Game_POE2_WANDER_RECORDED` | on | `0` also lets those wander that are immobile or wait in the ground, and ways under 4 cells | a chase by orders |
+| `Game_POE2_ORDER_AGAIN_PHASE` | on | `0`: an order told again early to a monster without a way carries the header of a regular one (phase 0x0a, step 0) instead of the recorded phase 9, step 1 | a chase by orders |
+| `Game_POE2_GIVE_UP` | on | `0`: an unhurt monster follows without end instead of letting go beyond its MaxAgroRange | a chase by orders |
+| `Game_POE2_RUNS_AT_HER` | on | `0`: the male axe Picts and the werewolf prowlers walk at her and do not run | a chase by orders |
+| `Game_POE2_HURT_GIVES_UP` | on | `0`: a hurt monster follows without end instead of letting go 10 s after it last lost life | a chase by orders |
+| `Game_POE2_WAITS_AFTER_CHASE` | on | `0`: the time of a monster's own blow counts as a chase that brings it nowhere, so it can stand idle afterwards | a chase by orders |
+| `Game_POE2_CHARGE_ONWARD` | on | `0`: every charge from the table ends at its goal, and a hit on her does not stop one | the charges, bosses' too |
+| `Game_POE2_CHARGE_CELL_LINE` | on | `0`: a charge's run touches every cell of a straight ray, and a corner beside the client's line can end it | the charges, bosses' too |
+| `Game_POE2_SPELL_GROWTH` | on | `0`: a monster spell grows per level by one of the two usual shares (0.1, 0.055), not by its stat set's own | monsters', bosses' and summoned minions' spell hits and damage over time whose data has a `growth` |
+| `Game_POE2_MONSTER_CHARGES` | on | `0`: an ordinary monster's charge puts it beside her at the hit's time | ordinary monsters with a table charge |
+| `Game_POE2_SHOTS_BY_ORDER` | on | `0`: a shooter or caster walks into its range by direction moves and is told its shot there, instead of being ordered to it from afar | a chase by orders of shooters and casters |
+| `Game_POE2_STANDS_ITS_GROUND` | on | `0`: a shooter or caster steps back from a player nearer than 35 % of its range | shooters and casters, at any distance |
+| `Game_POE2_CLASS_RANGE` | on | `0`: shots and spells begin from 50 cells and their stat instead of the range of the client's class | needs a restart; the `hand` and `beam.cells` entries of `monster-skills.json` |
+| `Game_POE2_CHARGE_PAUSES` | on | `0`: a Bramble Rhoa charges again as soon as it is free and she is in range | the Rhoa's charges |
+| `Game_POE2_SHOVE_FROM_NEW_CELL` | on | `0`: a mover shoves away from the cell it leaves, not from the one it steps onto | bodies that push |
+| `Game_POE2_CHARGE_TOGETHER` | on | `0`: a Rhoa's charge takes no fellow along | a pack of Rhoas |
+| `Game_POE2_CHARGE_NEEDS_ROOM` | on | `0`: a charge also begins into a body right before it, and is over on the spot | a pack of Rhoas |
+| `Game_POE2_MONSTER_WAY_OUT` | on | `0`: a monster that stands inside another's body does not walk out through bodies; its search leaves that body out and the step is refused | a Bramble Hulk that leaps into a pack |
+| `Game_POE2_HIDDEN_APPROACH` | on | `0`: the Knight-Gaunt walks up in the open, its Submerge does nothing | the Knight-Gaunt |
 | `Game_POE2_PLAYER_CLIENT_REACH` | on | `0` goes back to the weapon range in world units + 2 cells for the player's melee walk-up and reach, instead of the client's range test with the player's Melee maximum (hands' distance + `attack_maximum_action_distance_+`), the step distance and the bodies (player 0/4/3, the monster's ObjectSize) | PORTING-POE2.md, "The player", *The player's melee reach* |
 | `Game_POE2_CHECKPOINT_CURRENT` | off | `1` sends the current checkpoint (S→C `0x6b`) | 86 |
 | `Game_POE2_CHECKPOINT_TRAVEL` | on | `0` turns off checkpoint travel on the area map (the list `0x355`, the map `0x98` kind `0x2a`, the pick `0x356`) | 86 |
@@ -80,6 +129,11 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_TOWN_SCENE` | on | enters the Act 2 caravan in the Hooded One's scene (MiniQuestStates row 13 in `0x1e` and `0x134`) from A2PerennialKingSlain until Visited-G3_1, so that the client lowers the side ramp; `0` does not (with `Game_POE2_LATER_ACTS=1`) | WORLD-06 |
 | `Game_POE2_MAP_PER_INSTANCE` | on (1.0.1 only) | each character and instance gets its own world-map seed in `0x1e` (`Poe2MapChecks`), so a new one starts with the map hidden and a rejoin finds it as it was (a town goes by the character alone); the numbers handed out are kept in `data/poe2-map-numbers.json`. `0` sends 0 to everyone again: the client then shows the map explored last in that area | explored map |
 | `Game_POE2_MILLER_ROOM_CLEAR` | on | no pack stands in the Miller's room until he raises his Drowned |
+| `Game_POE2_EXECUTIONER_RECORDED` | on | the Executioner as recorded on the official server: one phase, soldiers by his life on the walls; `0`: the script from the guides |
+| `Game_POE2_BOSS_REPICKS` | on | a boss whose script says so chooses his move anew every 6 frames on his way |
+| `Game_POE2_STANCE_MESSAGE` | on | a monster is told its stance by S→C 0x1da; `0`: it stays in the one it was created in |
+| `Game_POE2_PART_EVENT` | on | a boss's part goes out with the clip event that set it off (0x1fa); `0`: the plain 0x1f9 |
+| `Game_POE2_ARENA_DOORS_BLOCK` | on | a boss arena's force field closes the ground (0x1f1 and the server's walk map) during the fight, and StageBlocking the way behind the Executioner until he falls; `0`: a picture only |
 | `Game_POE2_QUEST_KILLS` | off | `1` (with `Game_POE2_BOSSES` off) sets an Act 1 boss's seen and kill flags and drops its quest item when the player reaches its spot | 102 |
 | `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; with `Game_POE2_LATER_ACTS=1` also the Act 2 caravan's side ramp, which the client blocks itself (held, never sent); `0` sends and holds none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
 | `Game_POE2_MENTOR_CONTROLLER` | on | the fallen Hooded One's HoodedMentorController is placed by him and linked (`0x2fe`, object values); `0` leaves it out | 2026-12-04 |

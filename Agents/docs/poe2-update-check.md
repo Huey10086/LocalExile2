@@ -44,7 +44,7 @@ compared without them. `--no-offence` skips the damage calculators.
 |---|---|
 | `Poe2WireIds.proposed.cs.txt` | `Poe2WireIds.cs`: a new table and its unpinned ranges |
 | `Poe2ClientLayouts.proposed.cs.txt` | the layouts of the client messages |
-| `StatKeys.proposed.txt` | `Poe2SkillStatKeys100.cs` and the inline keys it lists |
+| `StatKeys.proposed.txt` | `Poe2SkillStatKeys.cs` and the inline keys it lists (a number is found by its stat's name beside it, and only against 1.0.1's own reference) |
 | `report.json` | everything, including the evidence of each pair |
 
 `Game_POE2_ID_SHIFTS` takes the table's text form, so the ids can be tried before the source is changed. The data

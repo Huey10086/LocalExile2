@@ -45,6 +45,13 @@ So:
 The Gateway ended a frame every 33 ms (a `PeriodicTimer`, 1 ms system timer: the trace shows the beat's messages
 31–34 ms apart), after the session's `Tick` for that beat.
 
+What has to come after something of the client's own (a clip's end, a projectile's release, a creation) goes into a frame
+that begins at or after it, never "a little later": `InstanceSessionPoe2.ClientFrames.cs` (`FrameBegins`,
+`ScheduleBehind`, `ScheduleBehindThis`). With `Game_POE2_PRECISE_FRAMES=0` the last tick's time counts in its place.
+
+A client that hangs stops sending altogether, its latency ticks (C>S 0x21) too, which come at most 1.5 s apart otherwise. After 5 s without a byte
+the Gateway writes one line, "CLIENT HANGS?", with the last messages it sent before (`Poe2ClientSilence.cs`); it does nothing else.
+
 ## 2. Measured: where the time went (before)
 
 **Server → client** (Gateway write to the client applying it; `hit_latency.py` §1):
@@ -95,6 +102,11 @@ Both are server-side.
 
 Both are behind `Game_POE2_PRECISE_FRAMES` (on; `0` brings back the fixed 33 ms beat and everything with it).
 
+- **Whole frames, numbered** (`Game_POE2_WHOLE_FRAMES`, off; `Game_POE2_FRAME_COUNT`, on). Recorded on the official server (28 Dec 2026, 1.0.1): in 194,971 frames
+  no `0x2f5`, one `0x2f4` every 33.00 ms, its number one higher each time (a fresh area's first is 11 to 24, a return goes on). An answer to a client message goes out at once and is
+  played with the frame under way. *Seen in the client* (29 Dec, one start): without the `0x2f5` at the entry its world stood still in
+  three entries of three, fog and nothing else, though the frame ends came. The official server's first frame end comes before "enter area", ours 0.1 s after it. The length is told again; whole
+  frames have not been in the client since and stay off. The two points below hold without them.
 - **Frames as long as they last** (`Poe2FrameClock`, Core). Each frame end carries the whole milliseconds since the last
   (a `0x2f5` before the `0x2f4` when that differs from the client's `+0x124`); the lengths add up to the real time, so
   the client's world keeps the server's clock. After a frame shorter than the beat a `0x2f5` 33 goes back, so a client
@@ -172,6 +184,44 @@ a cell, is up to 1.7 ms).
 
 What stands in an arrow's way (a rod, ice, a crystal, a tornado, a conduit, a tempest) is found the same way (`MeetsAnObject`, the same tests as
 `ProjectilesTick`'s own; `ArrowMeetsObjectPoe2Tests`).
+
+`Game_POE2_ARROWS_ON_BEATS` (on) takes that back for the player's arrows: they leave her hand at their time, start to fly on the next beat and meet things on beats. Recorded on the official
+server (28 Dec, 1.0.1; 633 arrows): when the arrow's start is the frame end 6 to 9 ms before its first drawing, 509 hits come with exactly the first beat after the touch, 70 and 46 one beat to
+either side (the drawing is looked at every 12 ms). So the hit message is up to a beat behind the drawn touch, by how the flight fits the beats; 11 ms (-7 to 26) over all flights. A single
+distance shows only its own part of that.
+
+Which beat the arrow starts with is decided by the lengths of the frames the client was sent, the action's own counted. An action sent at once (a key press, a held key) has a frame of its own (1 ms); a
+press that waited for the last attack to end goes out with a beat, into the frame that beat ends, and the client plays the whole 33 ms with it. Seen in our client (29 Dec, 173 arrows), counted from the frame end at which these lengths reach the release (208.3 ms here): each is drawn 10 to 30 ms after it, but two at 38 and 39 ms. So one that waited comes a beat before the server's time. `PlayedAhead` takes that off the release (`An_arrow_leaves_as_long_after_the_frame_its_action_goes_into_pressed_or_waited`);
+without it hits of such shots came up to 63 ms after the touch; with it 23 to 29 ms (9 shots in our client, 29 Dec). Where the lengths fall a millisecond or two short of the release (206 or 207 ms), the arrow comes a frame later:
+that is no delay of its own. With the answers in the beat every action goes into the frame under way: her clip began
+0 to 20 ms before the start went out (24 presses in our client, 29 Dec), and 37 contacts read from it had the arrow 0 to 18 ms after the drawn contact, but a pressed Fireball 40 to 63 and
+a Boneshatter 28 to 41. So each contact of the player's actions gets its time in one place (`PlayerContacts`, `Game_POE2_CONTACTS_AHEAD`, on): from the start of the frame the action goes
+into. An action that waited for its turn (held) has a start of its own in that frame, up to a beat before it goes out, and only the rest is taken off; the whole beat would bring it a beat
+early (`Held_in_the_beat_the_next_action_comes_as_long_after_its_start_as_the_first`). Seen in our client with it (29 Dec, 61
+contacts): median 8 and 15 ms after the drawn contact for the arrow (pressed, held), 13 and 16 for Fireball, 2 and 3 for Boneshatter; all between -8 and 23.
+An aim told in the beat is taken back alike, so a shot turns as far as before
+(24 turned Ball Lightnings, 21 within 0.2 degrees of the server's way and 3 at 32 cells within 1.6, less than the 1.8 a cell is there).
+
+An arrow passing a target of size 4 at 4.98 cells hit on the server and flew on in the client (4 of 4, 29 Dec): the server started it a cell too far from her. The clip's contact lies as far out as the
+class's `contact_position_scale` puts it (`Game_POE2_CONTACT_SCALE`, on; `An_arrow_starts_where_her_class_holds_the_bow`): a Ranger's arrow starts 6 cells ahead, not 7. And it meets things in the cells
+the client steps it through, one a step along the longer axis, as the spells' projectiles already did (`Game_POE2_ARROW_CELLS`, on; `An_arrow_strikes_only_what_the_cells_of_its_way_touch`):
+the rounded points of the straight way touched other cells in 7 of 100 lines that pass 4 to 6 cells beside such a target (reckoned), mostly as hits by an arrow that flies on. The start is seen in the client (29 Dec, 1.0.1): of 33 arrows 15 were caught in the
+first cell they are drawn in, and it was the server's in all 15. All 17 that the server let pass a target flew on (59 cells and more), all 16 that it let hit ended -4 to 18 ms after its hit,
+four of them 14 to 18 cells past the target. The cells of the way are not proven by that: the half-cell points would have given the same for all 33.
+An action turned to a new aim turns less in the client than its windows give from the message to the contact: it begins later. Recorded on the official server (28 Dec, 1.0.1), 22 Lightning Arrows
+without a target turned by more than 8 degrees: their drawn way fits a delay of 16 ms best (10 to 26 in 90 of 100 redrawn samples; the contact reckoned from the clip). In our client 6 of the 8 casts
+that turned were 3 to 7 degrees behind the server (29 Dec, Ball Lightning), which fits about 11 ms. So the server turns 16 ms after it tells the aim (`Game_POE2_TURN_DELAY`, on;
+`A_shot_begins_to_turn_as_late_as_the_clients`). Seen in our client with
+the answers in the beat (29 Dec, 21 turned Ball Lightnings): with this delay 11 of 11 flew within 0.2 degrees of the server's way. The other reading, the client played in the server's
+frames of 33 ms with an aim followed from the start of the frame it goes into, fits those 22 arrows as well (median error 1.9 degrees against 1.8), but in the same start the client
+turned 2 to 7 degrees less than it says in 10 of 10: `Game_POE2_TURN_FRAMES` stays off (`In_frames_a_shot_turns_by_whole_frames`).
+
+`Game_POE2_ANSWERS_IN_BEAT` (on) goes back to the beat for all of it: what the client sends waits for the next beat, is answered there in its order, before the
+tick, and goes out with the tick's messages directly before the frame's end; the player's due work runs on the beat too. Recorded on the official server (28 Dec,
+1.0.1): 9,810 echoes of a start, a turn or a stop and 1,974 actions, all directly before a frame's end, 30.1 frame ends a second and none in between. The client goes on walking for
+one frame after a stop: her way there is the time between the two echoes plus 0.99 beats (54 walks), while in the lab, with a frame of 1 ms for each answer, it was
+plus 0.01 (21 walks), and she stood a cell short of the server. An answer comes 17 ms later on average, 33 at most. The frame length the server sends on
+entering an area stays, and an area change does not wait for a beat.
 
 `Game_POE2_RELEASE_FRAMES` (off) also ends the client's frame at a release that sends nothing (`Poe2FrameClock.Mark`), so that
 the client reaches its clip's contact, and makes the projectile, then and not with the beat's frame. That it is late without

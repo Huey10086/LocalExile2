@@ -33,9 +33,9 @@ Tools (`scripts/re/poe2/`):
 - `calc_emu.py` runs a calculator on a stat table of our choosing (`run`, `reads`) or a plain client function (`call`).
 - `offence_calcs.py --registry calcs.json --cs … --vectors …` sorts the offence closure into sums, "_final" combiners
   and custom calculators by running them, and writes `Poe2StatCalculatorTable.cs` and
-  `Data/poe2-stat-sum-vectors.json` (about five minutes).
+  `Data/poe2-stat-sum-vectors-100.json` (about five minutes).
 - `offence_models.py --registry calcs.json --check N --cs … --vectors …` checks the Python models of the custom
-  formulas against the client's code and writes `Poe2OffenceLayouts.cs` and `Data/poe2-offence-vectors.json`.
+  formulas against the client's code and writes `Poe2OffenceLayouts.cs` and `Data/poe2-offence-vectors-100.json`.
 
 ### Sums and combiners (generated)
 
@@ -112,7 +112,8 @@ So "gain as extra" is part of the same share: the source keeps 100 − lost, the
 - Spell chance (**0x1422f01e0**): the same from `base_spell_critical_strike_chance` (+ `spell_additional_…`), the
   increase `virtual_spell_critical_strike_chance_+%` + `combined_critical_strike_chance_+%`.
   The base is the gem level's own (GESSPL SpellCritChance, written by the 1.0 client at 0x1421cb723; gems.json
-  `spellCritical`). The server rolls it for every hit of a spell (`SpellCriticalFactor`). A further stat set's
+  `spellCritical`). Its neighbour AttackCritChance (+0x18) goes to `active_skill_attack_base_critical_strike_chance_override` (1.0.1: 0x1421d8453
+  and 0x1421d846d, again at 0x1422b88a7), so a spell with a value there alone, as a Living Lightning's bolt, has no base chance. The server rolls it for every hit of a spell (`SpellCriticalFactor`). A further stat set's
   value is added to the main set's (0x1421cb71e hands the row's to 0x142b74d50, which adds to what the stat has), so it may be negative:
   Snap 13 %, its lightning blast 11 %, its fire blast 8 %. The set's `IgnoredStats` do not take the main one's away, though Snap's name
   `base_spell_critical_strike_chance`: 0x142b49be0 looks for them among the stats and constants only, not in this column.

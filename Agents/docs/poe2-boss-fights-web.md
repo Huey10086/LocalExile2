@@ -41,7 +41,7 @@ was, marked unconfirmed.
 | Count Geonor → Geonor, the Putrid Wolf (BaronBossHumanForm) | "After being reduced to 50% life, Count Geonor transforms … Phase 2 begins with Geonor restored to full life" (Count_Geonor) | 33 % ("poe2wiki", an older revision) | 50 % | built; footage: 50 %, and on the first fight a dialogue of 24 s comes before the transform ("Footage") |
 | Geonor, the Putrid Wolf: Blood Moonbeam (BaronBossCorruptedWolfForm) | Moonbeam "Used when above 25% life"; Blood Moonbeam "Used only once when reduced to 25% life … beams will continue to fall in waves periodically" | 50 % (a guide's), pale beams kept | 25 %: the red beams open the phase (EnterEffect EASBaronCorruptWolfMoonbeamsRed) and repeat on their cooldown; the pale ones stop | built; footage (one sample): the red beams came 17 s after 25 %, when the moonbeam cooldown ended ("Footage") |
 | Count Geonor: wolf form (Phase 1B) | "After being reduced to 75% life, Count Geonor will periodically plunge his sword Agnar … then shapeshift into the form of a wolf" | not built | not built | gap: MonsterShapeShift through the Transform action (factory `0x1414e9b20`) is not decoded; footage: planted at 75 % and at 78 %, held 28–30 s ("Footage") |
-| The Crowbell: the bell (CrowBellBoss_) | "At about half health, the Crowbell will rip out a bell" (The_Crowbell) | 50 % (ours) | 50 % | built, now web-confirmed |
+| The Crowbell: the bell (CrowBellBoss_) | "At about half health, the Crowbell will rip out a bell" (The_Crowbell) | 50 % (ours) | 45 % in his arenas (recorded, 28 Dec, 1.0.1), 50 % for a map copy | built |
 | Jamanra, the Risen King: sandstorm (PerennialKingHumanBoss) | "Once Jamanra reaches 30% life, he will conjure a screen-wide sandstorm" | 25 % (a guide's) | 30 % | built |
 | Jamanra, the Abomination: phase 2 (PerennialKing) | "At 66% life, he severs the Dreadnought, teleporting the player to a new arena and enters phase 2" | 50 % (a guide's) | 66 %; the 25 % after it unconfirmed | built |
 | Doryani, Royal Thaumaturge → Doryani's Triumph | "At 50% life, he enters Phase 2 … restoring to full life" | 50 % (a guide's) | 50 % | built, now web-confirmed: one mech, a unique boss; Doryani takes no damage and does nothing from then on, and a player's death starts the fight with him again. That he is hidden at once (`bb_visible`, `bb_collidable` 0) is inferred, and no clip of the change is played: not seen in the client |
@@ -69,7 +69,8 @@ was, marked unconfirmed.
   (`BossPhasePoe2.RealChange`) where a page names the change and the server plays nothing of it yet. Which thresholds are real changes is our reading, one by one,
   after the 0.2.0 notes ("a boss that must do something at a life threshold becomes immune until it has done it").
 - **Step.** The phase only adds or takes away moves. It holds nobody; he finishes what he does. `Game_POE2_BOSS_PHASE_FLOW=0` holds at every threshold until his
-  action is over, as before.
+  action is over, as before. His next action follows at once
+  (`Game_POE2_PHASE_NO_TURN=0`: only at his next turn, 0.13 to 0.38 s later; officially 0.00 to 0.03 s).
 - **Attack step.** In the campaign a guide (poe-vault, read 2026-12-26) names the share of life at which an attack is added. `BossAttackStepsPoe2` has the list; the
   shares are the guide's, which move a name means is ours, and names that fit no single move are left out and listed there. `Game_POE2_BOSS_ATTACK_STEPS=0`: all
   moves from the start.
@@ -79,8 +80,8 @@ was, marked unconfirmed.
   same skills, stances and clips: no page describes their fights. The attack steps stay the campaign's.
 - **The Elemental Cocoon** of the Beast's second form (`BeastCocoon.cs`): the shapes, the clip and the eleven lines of the burst are the client's; "about halfway"
   and the order of the rings are guides'; 50 %, 2.5 s from ring to ring and the even spread of the lines are ours.
-- **The Crowbell** rages from 85 % with the client's own enraged skills until he takes the bell at 50 % (a guide has the end at 45 %). His runs to the next parts of
-  the arena are open. **The Blind Beast** plays his enrage at 50 %; his haste is open (no page says how much).
+- **The Crowbell** runs through his three arenas at 85 % and 45 % as recorded on the official server ([his table](poe2-act1-bosses.md)); a map copy, which has no
+  such arena, rages from 85 % and takes the bell at 50 %. **The Blind Beast** plays his enrage at 50 %; his haste is open (no page says how much).
 - **Balbala** hides from 90 % on (`BalbalaHides.cs`): she fades, stands at the edge (state hiding fades her by the player's distance) and slams as the player is within 14 cells or after 25 s (both ours). The poison gas is open.
 - **Kabala** dives as she reaches 70 % (submerge_01, emerge_01; two seconds under the sand are ours). The bone walls are open.
 

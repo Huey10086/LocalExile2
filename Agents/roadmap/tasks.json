@@ -7203,7 +7203,7 @@
     "title": "Pin the 1.0 message ID boundaries",
     "priority": "P0",
     "kind": "Investigation",
-    "evidence": "Client100 marks four shift boundaries as estimates. The reward picker and two removed IDs already need special handling.",
+    "evidence": "Poe2WireIds.Client marks four shift boundaries as estimates. The reward picker and two removed IDs already need special handling.",
     "task": "List supported messages adjacent to 0x10b, 0x230, 0x2bb and 0x340. Distinguish verified pairs from holes using existing local evidence. Add a synthetic regression per confirmed boundary.",
     "verify": "Check both directions and reject unmapped IDs. Run the reward and purchase regression too. Leave any unobserved boundary labelled uncertain.",
     "files": [
@@ -7832,11 +7832,11 @@
     "title": "Find the server messages that show a party invite",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Poe2ClientLayouts100 frames PartyInvite, PartyInviteAccept, PartyLeave and PartyKick, and the message table marks each as ignored without a handler. No server message for a party is named anywhere in src.",
+    "evidence": "Poe2ClientLayouts frames PartyInvite, PartyInviteAccept, PartyLeave and PartyKick, and the message table marks each as ignored without a handler. No server message for a party is named anywhere in src.",
     "task": "Find in the 1.0.1 client the readers that open the invite and fill the party panel. Write down each message id, its fields and the address it was read at.",
     "verify": "The message table lists at least the invite and the member list with id, field order and reader address. A test encodes one of each and reads the same fields back.",
     "files": [
-      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts100.g.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts.g.cs",
       "Agents/docs/poe2-client-messages.md"
     ],
     "test": "ClientMessageCatalogPoe2Tests",
@@ -8119,7 +8119,7 @@
     "verify": "The message table has both directions with field order and reader address. A test encodes a list of two missions and checks every length field.",
     "files": [
       "Agents/docs/poe2-client-messages.md",
-      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts100.g.cs"
+      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts.g.cs"
     ],
     "test": "ClientMessageCatalogPoe2Tests",
     "suite": "Core",
@@ -8184,7 +8184,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "RoomMonstersPoe2Tests.A_spawners_monster_is_not_in_the_world_until_she_is_near_and_comes_out_once and One_killed_stays_dead_on_the_next_entry_and_one_that_waited_waits_again passed; Act1BossPlacesPoe2Tests.A_boar_and_two_scarabs_wait_at_each_of_their_spawners passed on generated G1_13_2, seeds 1 to 3 (33, 25 and 28 boars). Not seen in the real client."
+    "proof": "Act1BossPlacesPoe2Tests.Ogham_village_has_its_burning_pigs passed on generated G1_13_2, seed 1: one boar for each spawner, at its own cell (seeds 1 to 3 have 33, 25 and 28 spawners). The distance it comes at is recorded once on the official server (28 Dec 2026, build 1.0.1)."
   },
   {
     "id": "WORLD-43",
@@ -8203,7 +8203,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "RoomMonstersPoe2Tests.A_spawners_monster_is_not_in_the_world_until_she_is_near_and_comes_out_once and A_spawners_two_scarabs_come_one_after_the_other passed; Act1BossPlacesPoe2Tests.A_boar_and_two_scarabs_wait_at_each_of_their_spawners passed on generated G2_4_1, G2_4_2 and G2_4_3, seeds 1 to 3, two scarabs a spawner as the client's table has it. Not seen in the real client."
+    "proof": "RoomMonstersPoe2Tests.A_spawners_monster_is_not_in_the_world_until_she_is_near_and_comes_out_once and A_spawners_two_scarabs_come_one_after_the_other passed; Act1BossPlacesPoe2Tests.Two_scarabs_wait_at_each_of_their_spawners passed on generated G2_4_1, G2_4_2 and G2_4_3, seeds 1 to 3, two scarabs a spawner as the client's table has it. Not seen in the real client."
   },
   {
     "id": "WORLD-44",
@@ -8347,6 +8347,25 @@
     ],
     "test": "LevelGenerationPoe2Tests",
     "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-52",
+    "title": "See monsters come and go with the player's distance in the real client",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "Recorded on the official server (28 Dec 2026, 1.0.1): the client has only the monsters on the tiles round the player; those that come back have the life and the place they left with. The server does it with Game_POE2_SIGHT_RANGE; our client has not shown it yet. A returned monster keeps its object id, and the client has not been seen to follow the orders of such an object.",
+    "task": "Play one start of the client: a hurt monster left behind and met again, bodies left and met again, a walk over many tiles and back. Then let chests, items and NPCs come and go by the same tiles, and put the buffs of a returning monster into its creation record.",
+    "verify": "The film and the client's positions show the returned monster walking to the player and striking. If it stands still, Game_POE2_SIGHT_RANGE goes off by default.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/SightPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sight.cs",
+      "Agents/docs/poe2-client-messages.md"
+    ],
+    "test": "SightPoe2Tests",
+    "suite": "Core",
     "needs": [],
     "done": false,
     "proof": ""
@@ -8712,7 +8731,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "ChestsPoe2Tests.An_area_scatters_the_kinds_of_its_own_chest_file_by_their_weights, A_chest_that_is_a_wall_is_not_scattered and A_magic_twin_the_area_names_itself_has_only_the_weight_it_has_there passed. The kinds come from the .cht each area's master file names; the table for all of Act 1, with the counts on seeds 1 to 3, is in PORTING-POE2.md, wave 68 (The kinds of an area). The densities have no source and stay marked as chosen. Not seen in the real client."
+    "proof": "ChestsPoe2Tests.An_area_scatters_the_kinds_of_its_own_chest_file_by_their_weights, A_chest_that_is_a_wall_is_not_scattered and A_magic_twin_the_area_names_itself_has_only_the_weight_it_has_there passed. The kinds come from the .cht each area's master file names; the table for all of Act 1, with the counts on seeds 1 to 3, is in PORTING-POE2.md, wave 68 (The kinds of an area). The counts are as recorded on the official server (Poe2Chests.Seen); in G1_10, G1_14 and G1_15 they stay marked as chosen. Not seen in the real client."
   },
   {
     "id": "CLIENT-33",
@@ -8838,8 +8857,8 @@
     "test": "BindSpectrePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BindSpectrePoe2Tests.It_casts_its_projectile_spell_at_its_cooldown, Taking_the_gem_out_ends_a_cast_in_progress and A_monster_without_such_a_spell_has_its_attack_alone passed on ee5f31306 in the full run of the Core suite, client build 27643583, played on the server alone. Other kinds of monster skill stay unused; the real client has not shown a spectre’s spell yet."
   },
   {
     "id": "SKILL-37",
@@ -8855,8 +8874,8 @@
     "test": "CompanionsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CompanionMovesPoe2Tests.A_manifested_weapon_has_the_attack_of_its_type and CompanionStatsPoe2Tests.Another_weapon_changes_the_attack_it_has passed on ee5f31306 in the full run of the Core suite, client build 27643583, played on the server alone. The attack is built for five weapon types, not only for two-handed maces; the real client has not shown it yet."
   },
   {
     "id": "SKILL-38",
@@ -8872,8 +8891,8 @@
     "test": "OvergrownPlantsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "OvergrownPlantsPoe2Tests.A_plant_overgrows_as_it_enters_the_presence passed on ee5f31306 in the full run of the Core suite, client build 27643583, played on the server alone. The real client has not shown it yet."
   },
   {
     "id": "SKILL-39",
@@ -8890,8 +8909,8 @@
     "test": "ReadyStancePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ReadyStancePoe2Tests.A_consumed_parry_or_a_heavy_stun_makes_it_the_blood_or_sand_stance passed on ee5f31306 in the full run of the Core suite, client build 27643583, played on the server alone. Sand Stance by the Heavy Stun of a primed enemy is built with it. The real client has not shown it yet."
   },
   {
     "id": "ATLAS-31",
@@ -8946,6 +8965,29 @@
       "tests/GameServer.Core.Tests/GuildPoe2TestsSpecial.cs"
     ],
     "test": "GuildPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-36",
+    "title": "Play the Trial of the Sekhemas and the Trial of Chaos through in the client",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "Both trials are on by default and local: the order of the rooms, their goals, times, guards, honour and prizes are this server's own and were never compared with a recording of the official game. A simulated session enters the first floor by the lobby's altar and the foyer, and the Trial of Chaos by its lobby, clears one room of each and leaves. Nobody has played either in a real client. The first floor used to end in its first room without a word, since the crystals of the second room close the ground they stand in; the Gateway now moves such places to open ground (WithTrialRoomsOnOpenGround) and logs a floor it refuses as \"trial: ... REFUSED\". On some seeds the generated first floor has no way to the exit of the guardian's room, and that floor is not served.",
+    "task": "Play every room of the first floor, its guardian, the altar and the way out in the client, then one run of the Trial of Chaos. \"/trial next\" walks to the room's goal, \"/trial status\" names it, \"/trial leave\" ends the run. Note what the client shows for the crystals, levers and chalices, which only the server knows. Then follow the seeds whose guardian's room has no way to its exit.",
+    "verify": "Both trials can be entered, finished and left without the client ending, and the Gateway's log has no line with REFUSED. What was not seen in the client is listed. The staged test finds a trial on every seed it tries, or names what is wrong with the seed.",
+    "files": [
+      "Agents/docs/poe2-trials-local.md",
+      "src/GameServer.Gateway/Program.TrialRoutes.cs",
+      "src/GameServer.Gateway/Program.TrialRoomGround.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TrialRooms.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2TrialTerrain.cs",
+      "tests/GameServer.Core.Tests/TrialPathTests.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.TrialRoomGround.cs"
+    ],
+    "test": "TrialPathTests",
     "suite": "Core",
     "needs": [],
     "done": false,

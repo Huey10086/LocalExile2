@@ -108,13 +108,17 @@ Code: `InstanceSessionPoe2.Shocks.cs`, `SpellAddDot`, `LayDot`. Tests: `HitRevie
 
 "Critical Hits ignore ..." goes by the attack's own outcome, whichever roll made it critical; what brings a roll of its own (a flask's
 burst, a reflection) is no critical hit because the one before it was. An attack's hit is melee by its skill (`IsMelee`): a grenade's or a
-rain of arrows' is not, a slam's later fall is.
+rain of arrows' is not, a slam's later fall is. So is every area of an attack that the client's `attack_is_melee` (0x142707ab0, `Poe2SkillFlags`) counts, for Rage on
+Melee Hit and the stun of melee hits (`Game_POE2_AREA_MELEE`; test `DevourPoe2Tests`).
 
 What removes or consumes an ignite does the same to the target's Flammability, and who is immune to ignite gets none: the official patch
 notes of 0.3.0 (web; no later change found, the client's texts do not say it). Code: `EndFlammability`.
 
 Flammability stays on a monster or minion for 8 s and on a player for 4 (GameConstants rows 105 and 106): by the constant's name and its three
 neighbours (bleeding 5, chill 2 and shock 4 s on a player), not read by the client; the help text says 8 seconds "by default".
+A chill on the player does not stop at the 50 % of a chill on a monster: recorded 35, 47 and 75 % for 18 of 51, 48 of 101 and 76 of 101
+(cold damage of the ailment threshold), cut to whole numbers (official server, 28 Dec, 1.0.1; `Game_POE2_CHILL_BEYOND_50`). All slows
+together stop at 75 % (client).
 
 ## A monster's resistance
 
@@ -227,6 +231,7 @@ Before and after (life alone -> life + shield):
 | Step | Rule | Proven by |
 |---|---|---|
 | evaded, else blocked | the hit deals nothing: hit chance by accuracy against evasion; the shield's block, raised, at most 50 % and additions, never over 90 | client `0x1426fe260`; `0x14263b4f0`, `0x14263ca90` |
+| a monster's block | its type's own modifiers (`monster_base_block_%`, `base_block_%_damage_taken`, `additional_maximum_block_%`), cap 50 % and additions: a shield skeleton 20 %, a tenth passes, a Skeletal Knight 75 %, nothing passes; the stun builds up in full. A normal monster has no roll, so its values come from the table by its type | MonsterVarieties Mods; recorded on the official server, 28 Dec, 1.0.1 (64 of 313, 56 of 74); `Game_POE2_MONSTER_BLOCK` |
 | taken as another type | a share of the damage before mitigation, at most 100 % | client (the two physical to chaos stats add up: `0x1427baf70`); the place: PoB |
 | armour | A / (A + 10 x the physical part) | client `0x1426fe100` |
 | resistance | the sum, at least -200, at most 75 + the maximum's additions, never over 90 | client `0x14271f8f0` |

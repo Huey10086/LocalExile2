@@ -1,8 +1,8 @@
 # Skill gem requirements
 
 What level and attributes a skill gem asks for, where the client checks them, and what the server refuses while they are
-short (SKILL-05). Read from the Steam client of build 27491293 without running it, and from its tables. Nothing here has
-been tried with a live client.
+short (SKILL-05). Read from the Steam client of build 27491293 without running it, and from its tables; what was seen since is
+named where it stands.
 
 ## What a gem asks for
 
@@ -74,6 +74,13 @@ from the client, which keeps such a gem in its slot and marks it. How the game t
 on was not found: switching it off like one whose Spirit no longer fits is this server's choice.
 
 A `gems.json` written before `requiredLevels` refuses nothing. Run `scripts/re/poe2/gems.py` again to have the check.
+
+The server's log says so, one line a second for each skill (`InstanceSessionPoe2.RefusedUses.cs`):
+`refused: Lightning Arrow level 5 0x86000000: attribute needs 0 Str 28 Dex 0 Int, has 7 Str 15 Dex 7 Int`. A press that gets no answer
+and that no known requirement explains is there as `unanswered: <skill>: none of the known requirements is short`.
+
+Compared with the official server, 28 Dec, 1.0.1: all 2106 uses of her skill gems came with the level and the attributes this formula asks
+for, none with less. What that server answers to a use with too little was therefore not recorded. The 1.0.1 client does send such a use.
 
 ## Not done
 

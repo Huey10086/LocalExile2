@@ -176,6 +176,20 @@ A support's "+N to Level of Supported Fire Skills" (the five Masteries, Esh's Pr
 other / exactly one / exactly two other Supports are modifying them") raise the skill's level itself (`SupportsPoe2.GemLevels`, in
 `EquippedLevel`), so its record names that level's row. Only supports that can modify the skill are counted.
 
+## A gem's own quality on areas, and what takes a skill's further numbers
+
+- A gem's quality may give `active_skill_area_of_effect_+%_final` (the curses among them: 20 % quality is 10 % more area on Elemental
+  Weakness and Vulnerability). `SupportsPoe2.OwnArea` counts it for every area the skill has, its banner too; what only a further set has (`Game_POE2_SET_AREA`) is that set's (switch
+  `Game_POE2_QUALITY_AREA`, on).
+- A part a gem triggers (the ground of Freezing Trap, the Darkness of Blade of Night) has the gem's further quality as well
+  (`Game_POE2_TRIGGERED_QUALITY`, on).
+- Detonate Dead's burst takes the supports' area (Magnified Area, Concentrated Area); Quench's ground takes Persistent Ground's duration.
+- Quench gives its cold to "the Triggering Skill" (GemEffects) also when that skill is channelled: Blade Plunge's strike and blast
+  (`Game_POE2_QUENCH_TRIGGERING`, on).
+- A cascade of a curse looks for its place from where she stands at that time without moving her there (`DirectionWalk.Look`): she may
+  walk while the curse is cast.
+- A minion's Toxic Residue cloud bites with Cloud of Vipers when the support is on the minion's skill.
+
 ## Ailments
 
 `SupportMechanicsPoe2.Ailments` (switch `Game_POE2_SUPPORT_AILMENTS`, on), in `SpellApplyAilments` and the attacks' hits:
@@ -207,7 +221,7 @@ rules are the client's texts (`gem_stat_descriptions.csd`), a metre is 10 radius
 
 | Supports | Condition |
 |---|---|
-| Zenith | mana above 90 % of the maximum when the hit lands |
+| Zenith | mana above 90 % of the maximum when the hit lands; a spell's damage over time takes it when it is inflicted, if its set has `spell_damage_modifiers_apply_to_skill_dot` (0x1426dd22d; Contagion, Essence Drain, not Flame Wall). So with every "more" of a spell: projectile damage counts over time by `projectile_damage_modifiers_apply_to_skill_dot`, area damage for a hit and over time by the set's `is_area_damage` (Fireball's burst, not its bolt) |
 | Pursuit, Retreat | the player damaged an enemy with a Projectile Attack / a Melee Hit in the past 8 s (the third tier: 4 s); not the mirage, a totem or a minion |
 | Clash | the enemy's share of its life above or below the player's; at the same share neither |
 | Elemental Confluence | once for each elemental ailment on the enemy |
@@ -235,12 +249,12 @@ Each buff lasts its own seconds times the skill's duration.
 |---|---|---|
 | Ice Bite | freezes a target | a share of the damage gained as cold; 50 % longer from a unique one |
 | Innervate | shocks or electrocutes a target | a share gained as lightning |
-| Thrill of the Kill | culls a shocked or electrocuted target | a share gained as lightning, and shock chance (II) |
+| Thrill of the Kill | culls a shocked or electrocuted target, whatever gives the Culling Strike (a support, the skill itself, the weapon, the player) | a share gained as lightning, and shock chance (II) |
 | Arcane Surge | has cost its share of the maximum mana, each skill counted for itself | 15 % cast speed, 20 % more mana regeneration (`KeywordPopups` ArcaneSurge), times `arcane_surge_effect_on_self_+%` |
-| Charge Profusion | generates charges | a chance of one more, and of one of a random type (II), once for each gain |
+| Charge Profusion | generates charges | a chance of one more, and of one of a random type (II), once for each gain; also for the charge of a mark, of a hit on a debuffed enemy and of Blood Rage (`GainSkillCharges`, `Game_POE2_SKILL_CHARGES`) |
 | Perpetual Charge | consumes charges | each has a chance to stay and still counts |
 | Culling Strike II | culls (rare and unique targets too) | 20 % increased culling threshold for 20 s |
-| Charged Shots | is used the third time | that shot's share gained as lightning, II gives its mana back; ours: one use is one shot |
+| Charged Shots | is used the third time | that shot's share gained as lightning (I 30 %, II 60 %), I gives its whole mana cost back (`support_charged_shots_recover_%_mana_cost_on_use` 100 stands in I alone); ours: one use is one shot |
 | Mysticism | (persistent) on full energy shield, and 250 ms after | 15 % more spell damage (KeywordPopups; II 20), the spells' mana cost is paid by the energy shield |
 | Overamplification | shocks | the same shock on the player; ours: the same magnitude and time |
 
@@ -260,7 +274,7 @@ a second buff of the same kind takes the place of the first, also when the first
 | Compound Fracture | a hit on an enemy already heavily stunned aggravates every bleeding on it: it deals as if the enemy moved, to its end. A later bleeding is not aggravated and stands beside it; only the stronger deals damage. The bleeding of that same hit is a later one (inferred) | KeywordPopups Aggravate |
 | Stunforged | an enemy a supported strike stuns heavily grants 1 Forged in Flame (rare 2, unique 3), and again to each strike that hits it while that stun lasts, once per strike and 0.5 s. A slam spends one for 25 % of its damage as extra fire; at most 10, kept until spent (no duration in the data: inferred). The Molten Forge's own stacks are not built | KeywordPopups ForgedInFlame; the client marks a slam's action when it has a stack (0x141d7ed9b) |
 | Punch Through | a supported melee attack that knocks back puts Easy Target on the enemy: the next projectile attack hit deals 15 % more to it (added to a shock's and Intimidate's increase) and takes it. No duration in texts or data: it waits for that hit (inferred) | KeywordPopups EasyTargetDebuff, buff `attack_projectile_weakness` |
-| Bone Shrapnel | not built: the explosion (TriggeredBoneShrapnelPlayer, radius 20) deals damage "based off of the maximum Life" of the slain, and no row of the client says what share | GrantedEffects 1346, its stat set has no damage stat |
+| Bone Shrapnel | not built: the explosion (TriggeredBoneShrapnelPlayer, radius 20) deals damage "based off of the maximum Life" of the slain, and the share is not in the client: no row, no text, and no code that loads its two stats (searched in 1.0.1). It needs a measurement on the official server: a pinned enemy of known life slain beside a second one | GrantedEffects 1346, its stat set has no damage stat |
 | Vanguard | Guard on a stun, more on a heavy one; the player's part per 10 strength is in the same sum | client 0x1427784c0; its buff's list holds the amount (0x14245c460), empty it ended the client; withheld until the lab has tried it (`Game_POE2_UNTRIED=guard_flask_damage_absorption`) |
 | Steadfast | more stun (and with II ailment) threshold while the supported skill is held | text |
 | Withering Touch | chance = 175 % × chaos damage / ailment threshold (the text shows 100 / 175); above 100 % one for each whole 100 and the rest as a chance | `one_hundred_divide_by_value` in gem_stat_descriptions.csd; "Surpassing" in KeywordPopups |
@@ -279,19 +293,19 @@ and for damage over time (`StateConditions`). Each proved in a fight (`SupportSt
 | Support | What the server does | Source |
 |---|---|---|
 | Burgeon | more per whole second of the channel, running or just ended, up to `support_channelling_damage_cap` | client 0x1426b9a40: the larger of `channelling_seconds` and `was_channelled_for_seconds`, whole numbers |
-| Charge Inhibitor | more with at least one charge of any type; the skill consumes none | client 0x1426b88e9 |
+| Charge Inhibitor | more with at least one charge of any type; the skill consumes none, also where its use, its shots or its shout take them (`Game_POE2_CHARGES_KEPT`) | client 0x1426b88e9 |
 | Infusion, Fire, Cold and Lightning Inhibitor | more while an infusion (of any kind; of the element) is held; the skill consumes none | the stats' texts |
 | Arakaali's Lust | more with hits for each Poison on the enemy, up to its most | the stats' text |
 | Window of Opportunity I, II; Perfected Endurance | more damage, and a chance of an Endurance Charge on hit, for a use let go with Perfect Timing | the stats' texts |
 | Rageforged I and II | more for a use that spends its Rage, II sometimes without spending it; nothing without enough Rage | the stats' texts |
-| Combo Finisher, Culmination, Vruun's Inevitability, Ailith's Chimes | the supported skill gathers Combo from hits of other strikes; a use expends it all for more damage, area or Power Charges; Combo Finisher refuses a use without enough | the stats' texts; the client is shown no count (no tracker buff in BuffDefinitions but the bell's) |
+| Combo Finisher, Culmination, Vruun's Inevitability, Ailith's Chimes | the supported skill gathers Combo from hits of other strikes; a use expends it all for more damage, area or Power Charges; Combo Finisher refuses a use without enough; Mantra of Destruction expends its own the same way (`Game_POE2_MANTRA_COMBO`) | the stats' texts; the client is shown no count (no tracker buff in BuffDefinitions but the bell's) |
 | Bloodthirst | Rage for a hit on a Bleeding enemy; at most each half second like all Rage from hits: inferred | the stat's text |
 | Double Barrel I to III, Streamlined Rounds; Ammo Conservation | bolts of a load, added before the player's increase (that order is inferred); a chance to keep the bolt | the stats' texts |
 | Stoicism | more per whole second since the last dodge roll or Travel skill (at first since the session's start: inferred), up to 20 % | text "up to 20%"; the stat is named `..._up_to_30%`. The two disagree and the client's own limit was not found, so the text's is used |
 | Rising Tempest | more per element (fire, cold, lightning) among the skills used in 8 s; the use itself counts (inferred) | client 0x1426cd7e0 |
 | Fresh Clip, Rapid Clip | more per bolt that skill reloaded in the last 8 or 4 s, counted from the end of the reload (inferred) | text; buffs ActionRecentlyCounterBuff, support_fresh_clip |
 | Profanity, Pervasive Profanity | a use consumes up to 1 or 3 corpses within 5 m, the nearest first (inferred); a channel consumes once (inferred) | text; client 0x1426d5672 |
-| Shifting Rapid Casting | 10 % increased cast speed per different spell cast in the last 8 s, the casts before this one (inferred) | text |
+| Shifting Rapid Casting | 10 % increased cast speed per different spell cast in the last 8 s, the casts before this one (inferred); the record's `combined_cast_speed_+%` follows the count, which the client times the cast by | text |
 | Find Weakness | 5 Critical Weakness on a hit against a full-life monster: 1 % critical chance each, added after the increases, at most 10, 8 s each | text; KeywordPopups CriticalWeakness |
 
 Charges that a support asks for (`ConsumeSupportCharges`) are taken with the cost of every use, an attack's as well as a
@@ -306,7 +320,7 @@ client's fan; before, more projectiles changed nothing but the damage. An arrow 
 
 A nova (`virtual_projectiles_nova`, stat 0x4e91; action method 0x141d08996 to 0x141d13b10) gives each of its n projectiles
 1/n of a full turn, the first along the aim, 150 cells away like a fan. Nova Projectiles and Burst Nova do this to attacks and
-spells. Not built: Burst Nova's cooldown (its text names one, supports.json has no value). Wildshards rolls once per cast with the
+spells (the record says `virtual_projectiles_nova`). Not built: Burst Nova's cooldown (its text names one, supports.json has no value). Wildshards rolls once per cast with the
 action's sequence and the player's id (`0x141d17a60`): 8 projectiles more and the whole volley all round (`0x141cf3390`, `0x141d0b1b0`).
 
 Infinite Incantation counts actual echoes for four seconds and caps the speed increase at 30%. Side cascades
@@ -348,7 +362,8 @@ them as physical.
 - `SupportWeaponRestrictions`: the skill must be one that the weapons named there can use (Wind Blades, Sharpened Blades, Stomping Ground).
 - 5 points of its attribute for each support of that attribute (`0x14290c070`); a lineage support once per character and
   `lineage_support_gem_limit_+` more; Kalguuran supports by `KalguuranSupportGemLimitPerLevel`; one support of a family per skill (`0x140536080`).
-- Dialla's Desire and Uhtred's supports add levels to the skill, a meta gem's too. Not known: what a support in its socket does once the
+- Dialla's Desire and Uhtred's supports add levels to the skill, a meta gem's too; the quality Dialla's Desire adds counts in the hits of an attack
+  as well (`WithSupportQuality`). Not known: what a support in its socket does once the
   attribute falls. Not built: a higher tier taking the place of a lower one in its socket.
 
 ## Supports that trigger a skill, arm the player or act round something that stands
@@ -467,6 +482,7 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   a source says whether it changes them in place. With fewer minions wanted, those not risen yet go first, then the dead, the living last
   (ours). A minion skill whose type the data lacks stays off or is refused, without Spirit or mana. Living Lightning's type is made at
   the first hit, at the player's level then and with the bolt of its gem's level (`MinionGemChangesPoe2Tests`).
+  The same holds for a slot whose skill stays and whose supports, level or quality differ (`MinionSupportScenesPoe2Tests`).
 - **Supports that depend on the fight** (`InstanceSessionPoe2.MinionSupports.cs`): Muster counts the varieties of living
   reviving minions whose gem has the type `CreatesUndeadMinion`; Crazed Minions act for 4 s after a revival, not after the first
   summoning; Deathmarch heals the player's minions within `minion_on_death_heal_radius` and removes their ailments;
@@ -573,6 +589,22 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   `base_limit_+` and `number_of_totems_allowed_is_1`. Escalating Totems add their speed to
   the increases for each whole second the totem has stood, up to the cap. No minion damage support fits a totem gem. Not done: Hardy Totems' explosion, the per-totem effects (Greatwood), Mhacha's Guidance, the Fonts (Blood, Mana, Rage, Anger), and the passive tree's and items'
   `totem_damage_+%`, `totem_life_+%`, `totem_skill_area_of_effect_+%` and additional totems.
+- **The totem notables** (`InstanceSessionPoe2.TotemNodes.cs`; numbers of the texts and KeywordPopups, the client reads the last one alone):
+  any totem's hit makes Ravenous (life leeched from it doubled, the `ravenous` buff); every Rage adds stun build-up to totem hits; a totem that
+  stood 4 s gives Onslaught to the allies within 4 metres, anew each second for 4 s (inferred); a totem's action speed is not chilled below its
+  base; a melee totem can be Overgrown by what overgrows a standing plant (inferred; `0x1427df9b0`, `0x1427df970`): its slam has 25 % chance
+  of one more Aftershock, its ancestors' strikes splash and their fissures branch once more. An ancestor's Earthshatter and Volcanic Fissure
+  make their fissures from where it strikes. Buff `overgrown_totem_visual` is unseen in the client.
+- **Nodes of Necrotic Poison, and the stances' champions** (`InstanceSessionPoe2.NecroticNodes.cs`): a hit counts the Necrotic Poisons on its target
+  for Impale's magnitude and for Withered, a kill asks whether there is one. Entering the Blood or the Sand Stance gives its champion's buff,
+  both together Master of the Arena.
+- **Nodes with a condition** (`InstanceSessionPoe2.ConditionNodes.cs`). By the client's calculators: a quarterstaff skill's additional Power Charge is
+  added to a number that is not 0, before that is doubled (`0x1427a0450`, `0x1420db7a5`); Fragment skills fire more when none was triggered for 4 s
+  (`0x1427a2d59`) and their area grows per whole second of Detonation Time (`0x14274af8e`); Ice Fragments alone detonate twice (`0x14282b5f0`); Kaom's Blessing
+  starts with the warcry (`0x141d95d67`); auras and banners stop at the player (`0x1428015d0`). By the texts: further consumptions of a freeze or a hazard's
+  electrocution, lightning electrocuting on Shocked Ground, pin by physical spell criticals, no recharge for the cursed, trap uses per ailment on a kill.
+  Inferred: an arrow's critical bonus grows evenly from the release to 7 metres; the second detonation comes half a second later, as a grenade's; the
+  permanent fire damage taken counts whole seconds; "Ground Surfaces" are the kinds of the client's GroundEffectTypes.
 - **Companions** (`InstanceSessionPoe2.Companions.cs`) are persistent minions: Spirit, Reviving and following are the same. With a monster
   of their own, and so on the server: Azmerian Wolf, Mist Raven, Wolf Pack, Cackling Companions, Werewolf Pack, Wild Protector. The
   variety is the one named as the skill or its MinionType. The Azmerian Wolf (component Preload) and
@@ -641,15 +673,23 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   - *Manifest Weapon* (`InstanceSessionPoe2.ManifestWeapon.cs`): a copy of the melee weapon in the main hand, sent as what its monster holds; it is
     gone without one and new with another. 1 % increased damage per Strength (`0x142783050`) and attack speed per 3 Dexterity (`0x142783290`),
     whole points. It cannot be damaged. Its object type has `monster_gets_item_stats`, which the client never reads, so how the weapon's
-    damage joins the monster's own is not known: it hits with the monster's own. Its additional attacks (Mace Slam, Spear Dash Stab,
-    Quarterstaff Sweep, Talisman Rake, sword and dagger swings) are not built: when it uses them is in its AI file
-    (`AnimatedWeaponPlayer.ais`), which the client does not have. Not seen in the client yet.
+    damage joins the monster's own is not known: it hits with the monster's own. Its additional attack by weapon type (`Poe2CompanionMoves`):
+    two-hand mace, spear, quarterstaff, talisman, dagger; `AnimatedWeaponPlayer.act` has each animation only in that weapon's stance, so a one-hand
+    mace has none. Damage, cooldown and shape are the data's, the contact's time and place the stance's timeline's (`Timelines/*.atl`); the
+    sweep's shape is its clip's circle of 196 world units. When it uses them is in its AI file (`AnimatedWeaponPlayer.ais`), which the client
+    does not have: as soon as one is ready and reaches (inferred, as the other companions), and the sweep hits once though its clip has two
+    contacts (inferred). A sword's is instant (`GTManifestWeaponSwordEchoSwipe1H` / `2H`, every 6 s): after 1 s three clones on a ring of 28 to 30
+    round the target, each swinging a rectangle of 54 by 8 at it at 1.3 s of its clip (`AnimatedWeaponPlayerCloneSwing1H.ao`, `2H.ao`, EffectDrivenEvent)
+    with 20 % more damage, and rupturing a bleeding by 140 % of the physical damage. Where a clone stands and turns is `EffectDrivenSkill` rows
+    175 and 176, read at `0x141eaa1d0` with the point numbers of the geometry skills. Each clone is a triggered action, sent as a boss's part is;
+    the instant trigger itself draws nothing and is not sent. Not seen in the client yet.
   - *Rhoa Mount*: only what its text says of it unmounted: it fights beside the player with its beak and can be damaged. Riding (`is_mounted`,
     with a Bow or Spear) is built behind `Game_POE2_RHOA_RIDE` (`1`: mounting and dismounting; `arrive`: he also enters an area on its back),
     off until the client has been seen to take all of it: arriving on it, riding, shooting and being thrown off are seen, a click on it is not yet (PORTING-POE2.md, "riding a mount"). *Open:* that the server itself refuses the skills not allowed on its back (the client does),
     a speed of its own (no table has a value), Blink's dismount, `ToggleMountMinion`.
   - *The Squire* (`SquireCompanionPlayer`, monster `Companions/SquirePlayerSummoned`; `Poe2Squire`, `InstanceSessionPoe2.Squire.cs`), behind
-    `Game_POE2_SQUIRE=1`, off until the real client has been seen with his object type and inventories. Built: he is summoned, follows,
+    `Game_POE2_SQUIRE=1`, off until more of him has been seen in the real client (his object ended it with a buffer underflow until 2026-12-26: the longer
+    Stats and Life of a type with weapon sets). Built: he is summoned, follows,
     dies and comes back, wears equipment, fights with it, uses what is socketed in his gem and obeys his three commands. Seen in the client
     (1.0.1, 2026-12-29): his basic attack with a mace, beside the player, also after his weapon was changed for a two-handed mace, a spear or nothing; the rest not yet.
     - His hands: the client starts none of his attacks whose weapon requirement his Actor's hand records do not meet, and says nothing of it: he
@@ -726,7 +766,8 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   enemy in sight, several skills in turn, Power before Endurance Charges. Not built: Earthquake's aftershock there, a conjured warrior as an object of its own. Not seen in the real client.
   The client fades the Ancestral Warrior Totem's look in only when `0x1fb` names the totem's object and its row of SkillTotemVariations
   (action `0x6feb`, reader `0x141780e00`); it is sent right after the totem. Boneshatter's shockwave is drawn the same way (action `0xb52`,
-  reader `0x141c9a9a0`: place, enemy, one number nothing in the class reads). Fissures need no message: the client lays their course itself
+  reader `0x141c9a9a0`: place, enemy, one number nothing in the class reads). "Spells Cast by Totems have increased Cast Speed" and the like of
+  attacks join the skill's own increases in one sum (`skill_used_by_totem` in the client's `intermediary_combined_cast_speed_+%`); the Effigies' too. Fissures need no message: the client lays their course itself
   at the contact (`0x141fe7230`, `0x141edab90`), and the points of `0x30e` would only be appended to it.
   Withheld until the lab has seen them, each opened by its name in `Game_POE2_UNTRIED` (InstanceSessionPoe2.Untried.cs): these two
   (`boneshatter_shockwave`, `ancestral_totem_look`), Slicing Winds' wave
@@ -744,6 +785,12 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
 - **Sorcery Ward's impact**: action Aegis (57439), `0x1fb` without data, then `0x30e` (`0x14174c3f0`): u8 1, u8 which effect of its AegisVariations row
   (physical, cold, fire, lightning, chaos), f32 the angle, to which the client adds pi; a u8 0 alone ends it. Inferred: the effect is that of the
   greatest part of the hit, the angle the hit's way.
+- **Pounce** (`InstanceSessionPoe2.PredatorsMark.cs`): the highest-rarity enemy hit gets Predator's Mark, or the mark in Pounce's
+  socket instead. The marked takes 3 % increased damage for each of its enemies (the player and her minions) within 6 metres, up to 45 %
+  (`0x142783ce7`: `damage_taken_+%_per_nearby_enemy_from_wolf_mark` times `number_of_nearby_enemies`, capped). When it dies the mark calls
+  a wolf, two for a unique one, up to `number_of_wolves_allowed`; they stay until they die. Each use makes the wolves' leap ready.
+  Inferred: laid `wolf_pounce_mark_shockwave_delay_ms` after the landing, the wolf rises where the marked died and is Wolf Pack's variety,
+  a socketed mark pays and cools down as Hand of Chayula's. Not sent: the hidden `cross_slash_mark_nearby`, whose attack speed no gem has.
 - **Hand of Chayula** (`InstanceSessionPoe2.HandOfChayula.cs`): a dash and a strike. Its hit puts the socketed curses on the
   struck enemy at once, with base_curse_duration_+% (100) as further increased duration, and triggers the socketed marks with
   mark_effect_+% (20 to 29) more effect. Inferred: a mark costs its mana and has its cooldown, a curse is free and on that enemy alone.
@@ -895,6 +942,8 @@ of the player's stats a skill stat becomes is in `Stats` of its buff's row (Buff
   (`InstanceSessionPoe2.Wither`; `withered_magnitude_+%` counts). Other sources of Withered do not use it yet.
 - **Overwhelming Presence** (`overwhelming_pressure_aura`, the row that names the skill): enemies in the presence have 15 to 25 %
   less stun threshold and 15 to 24 % less ailment threshold, the last also for freeze and electrocution. The debuff is not shown on them.
+  The client is told both on each monster (`stun_threshold_` and `ailment_threshold_+%_final_from_overwhelming_presence`): its own stun,
+  freeze and electrocute bars take them in (`0x1427f50b0`, `0x142657ee0`), so the build-up bytes are without them. Pin takes neither.
 - **Combat Frenzy** (`combat_frenzy_reservation`): a frenzy charge when the player freezes, electrocutes or pins an enemy, once
   every 8 to 6.1 s.
 - **Time of Need** (`time_of_need_reservation`): every 10 to 8.1 s (cooldown recovery shortens it) 17 to 628 life, and freeze,
@@ -921,11 +970,12 @@ of the player's stats a skill stat becomes is in `Stats` of its buff's row (Buff
 - **Iron Ward** (`warding_steel_reservation`; second skill `IronWardNovaPlayer`): stores 100 to 480 % of the physical damage that
   armour and damage reductions take off the hits on the player, at most 65 to 22886. The release deals it at its clip's contact
   within 60 units, with 2 % more area per percent of the most it can store, and 200 % more stun; increases for area and physical
-  damage count, accuracy and critical hits do not. The visible `warding_steel_buff` (what the client writes on it is not decoded)
-  is not sent, so the stored amount is not shown.
+  damage count, accuracy and critical hits do not. The client's nova (1.0.1: `0x141dd2560`, `0x141dd2b50`) looks through her buffs for the
+  visible `warding_steel_buff` whose list has the gem's skill at [3], and starts only with [0], what is stored, above 0. The server sends both and
+  refuses the nova with nothing stored.
 - **Plague Bearer** (`plague_bearer_reservation`; second skill `PlagueBearerNovaPlayer`): stores 6 % of what the player's poisons
   deal, before the monster's resistance, at most 65 to 22886, and releases it as Iron Ward does: physical, 80 % less stun, always
-  poisoning with Necrotic Poison, which is not stored again. The visible `plague_bearer_buff` is not sent (as Iron Ward's).
+  poisoning with Necrotic Poison, which is not stored again. Its nova finds `plague_bearer_buff` the same way (`0x141c95640`, `0x141c960a0`).
 - **Convalescence** (`convalescence_reservation`; second skill `ConvalescenceActivePlayer`): the energy shield starts to recharge at
   once and no loss interrupts it while `convalescence_energy_shield` lasts, until the shield is full; not usable with a full one.
   Its 30 s cooldown starts when that ends (`display_this_skill_cooldown_does_not_recover_during_buff`); the client is told by
@@ -945,6 +995,7 @@ of the player's stats a skill stat becomes is in `Stats` of its buff's row (Buff
   multipliers (`0x1427cece0`). A spell without a mana cost stays free: inferred.
 - **Ghost Dance** (`ghost_dance_stacks`, `ghost_dance_shroud_lost_recently`): a shroud every 12 to 10.1 s (cooldown recovery shortens
   it), three at most; a hit takes one, and for 4 s after a lost one the energy shield regenerates 2 % of the evasion rating a second.
+  While it is on she has the buff `ghost_dance_reserve`, whose stats are the skill's own (Herald of Plague: `herald_of_agony_reservation`).
 
 - **Blink** (`InstanceSessionPoe2.Blink.cs`): its buff has the flag `dodge_roll_is_replaced_by_blink` (0x481c), with which the client's
   dodge key (`0x1401ae5a0`) uses the player's skill of the effect `BlinkPlayer` (ActionTypes id 0x56d7) in the roll's place: the gem's
@@ -1059,7 +1110,7 @@ of the player's stats a skill stat becomes is in `Stats` of its buff's row (Buff
   pays for none. Inferred: it uses up the whole store. The others go on waiting for the Reviving timer.
 - **Mana Remnants, Siphon Elements** (`InstanceSessionPoe2.RemnantGems.cs`): a mana remnant (28 to 281 mana, 8 s) for 25 % of the kills of
   enemies with an elemental ailment and for a critical hit on one, at most every 2 s; its mana overflows up to 1.5 times the maximum
-  (KeywordPopups Overflow). An infusion's remnant for 5 % of the shocks and ignites
+  (KeywordPopups Overflow). Its second quality raises her mana regeneration rate by 2 % for each 1 % while it is on. An infusion's remnant for 5 % of the shocks and ignites
   of a target that did not have that ailment, and 5 % for each Power of a target frozen.
 - **Remnants in the client** (`InstanceSessionPoe2.RemnantsShown.cs`, `InstanceTasksPoe2.AddRemnant`; env `Game_POE2_REMNANTS`, on since the real
   client laid, took and ended 13 kinds of them on 2026-12-27, `0` turns it off; Grim Feast's, not seen there yet, only with `1`): a remnant is no object but an entry in a task on the player, one task a kind: 0xc1a0 mana, 0xba97 life,
@@ -1069,12 +1120,20 @@ of the player's stats a skill stat becomes is in `Stats` of its buff's row (Buff
   entry, 1 (collected) or 2 (gone) with a u16 index, whose place the last entry takes; 3 puts new data at an index and collects it (not
   sent). The client checks no index and has neither a time nor a distance: both are the server's, and the 4 cells of the pick-up are ours.
   Not known: Rip's Blood Remnant (not shown); 0x6e74, 0x70cf and 0x57c1 are of the same family and unused.
+- **Into the Breach's Flames of Chayula in the client** (`FlamesTick`): the task 0xd0fe (class `0x143971670`, factory `0x141955340`). Its attach data have one more
+  u32 after the entries, the cells within which flames are revealed (5 m: `breach_walk_base_visibility_range`); an entry has u32 art (0 blue, 1 red, 2 purple:
+  SkillArtVariations into_the_breach) and u32 collector (0: the player). It draws them only for one with the stat `can_consume_breach_flames` (`0x141afbe40`), which
+  the server sends while the skill is on; as it goes off, the flames that lie there go. Not seen in the client yet. Open: the flames appear within
+  `breach_flame_spawn_radius` (3.5 m); the text of a skill with the same two values, Wildwood's Gifts, says 8.5 m, both together, and this one's names no distance.
 - **Persistent skills of ascendancy nodes** (`InstanceSessionPoe2.NodeSpiritGems.cs`, its header has the rules and what is inferred): Life
   Remnants, Sorcery Ward, Virtuous Barrier, Pyromantic Pact; Fire Spell on Hit and Spellslinger in `InstanceSessionPoe2.TriggerGems.cs`.
 - **Shard Scavenger** (`InstanceSessionPoe2.ShardScavenger.cs`): a consumed freeze, shock or ignite loads the crossbow, gives each grenade
   one use back and keeps the bolts for 3 s, at most every 7 to 6.05 s.
 - **Cooldowns of attacks** (`InstanceSessionPoe2.Cooldowns.cs`, AttackCoolsDown): a gem's attack (grenades, traps, Disengage: 61 have one in
   the data) is refused inside its cooldown, and a held key waits for it; before, the server swung on as long as the key was held.
+- **What empowers the next attacks** (a warcry, Temper Weapon, Viper Strike; `NoteSkillUse`) is spent by each swing of a held key as by a
+  press (`HeldTick`, `Game_POE2_HELD_SWINGS_SPEND`): before, only the press spent one and every later swing kept it. By the texts and our own
+  presses, not from a recording. Resonating Shield's beats are one channel and spend one (inferred).
 - **Berserk** (`InstanceSessionPoe2.RageGems.cs`): 40 to 59 % increased effect of Rage; and each minute, 6 % of the maximum life for each
   Rage held (client `0x1427bf240`) while the loss of Rage is held off or there is none (`virtual_not_losing_rage`, `0x1427d6be0`).
 - **Eternal Rage**: 15 to 300 Rage regenerated a minute. A point regenerated holds the loss off as any gain does (inferred: level 1
@@ -1174,6 +1233,18 @@ the client's action (`SpikeSlam`, update `0x141e7e8c0`) goes on while it opens f
 walking ends it. When exactly it ends was not found. The client could also hold one record per set (skill id | 0x40 | set; the lookup takes a record without
 a set before any other): whether the official server sends those is not known. This server does for crossbow ammunition, with the switch below.
 
+**The CrossbowManager** (1.0.1, static). The bolts live in an object task (`0x873`) that the client looks up and never makes itself. Until
+2026-12-28 the server did not send it, and none of 80 shots of any ammunition gem was played: the shot's cost check (`0x141cf23a0`) answers 7 without the
+task. The loading action always played, as its check (`0x141c8e6f0`) refuses a full clip only when the task is there. The server now adds it
+once the player has an ammunition's record (`InstanceTasksPoe2.AddCrossbow`, `Game_POE2_CROSSBOW_MANAGER`, on), with nothing loaded, as a character
+enters an area here. The client takes the bolts of its shots by itself, at their contact. A reload it plays does not fill its clip: the first
+loading of a slot's ammunition stays with the character as an action (state `+0x510`), a later one finds it and, being a reload, ends before the filling
+(`0x141c8eeb8`-`0x141c8f1c9`), and the filling itself (`0x142287320`) asks not to be a client. Seen in the lab on 2026-12-28: Armour Piercing shot its first
+clip and Hailstorm and Stormblast, which gain bolts by themselves, went on, while every shot after a played reload was accepted and dropped at once (animation
+0). The server tells the count by the manager's updates (`0x141950610`): kind 10 sets a shot's bolts, sent at each load's contact, for each bolt gained and for a
+bolt a shot kept, never between a shot's start and its contact (`BoltsTick`); kind 2 takes a clip away when another gem comes into the slot, whose shot has
+the same id. Kind 3 fills all, 6 adds to all, 11 switches; those are not used. The updates are not seen in the client yet.
+
 **Ammunition per weapon set** (static, 1.0). The CrossbowManager keeps an active and a previous ammunition for each set, by the low six bits of
 the skill's id (`0x14211e350`), and the clips by the whole id. With `Game_POE2_AMMO_PER_SET` (on; its repair of 2026-12-27 has not been seen in the client) the server sends an
 ammunition gem and its shot once for each set that holds a crossbow, with that set's values and source byte, and no plain record, which the
@@ -1193,19 +1264,19 @@ What the tests' preset (`tests/GameServer.Core.Tests/Data/Presets/lightning-dead
 | Skill | On the server | Not there, or ours |
 |---|---|---|
 | Lightning Arrow | the arrow, then beams from the monster hit to those near it, rods first | the nearest target first is ours; the beams' chains are in the record as `unscaled_number_of_chains_for_beams_from_modifiers` (`0x4ebd`, client `0x141d78c70`; `Game_POE2_BEAM_CHAINS=0` leaves them out), not seen in the client yet; see "Lightning Arrow's beams in the client" below |
-| Lightning Rod | rods that stay, up to their limit, and burst again when a beam or a chaining-lightning arrow strikes them (`LightningRod.ot`: other projectiles fly through; `Game_POE2_ROD_STOPS_ARROWS=0`: all do); an arrow that strikes a rod can fork and chain there as from a monster (client `0x141d04b70` asks a fork only for a struck object; that chaining does the same is ours); each rod's object carries the task `0xac4e` that attaches the quiver's arrow (`SkillObjectPoe2`), not seen in the client yet | where the arrows after the first land within the radius is ours |
+| Lightning Rod | rods that stay, up to their limit, and burst again when a beam or a chaining-lightning arrow strikes them (`LightningRod.ot`: other projectiles fly through; `Game_POE2_ROD_STOPS_ARROWS=0`: all do); an arrow that strikes a rod can fork and chain there as from a monster (client `0x141d04b70` asks a fork only for a struck object; that chaining does the same is ours); a struck rod shows the hit, charges and bursts 4 frames after the strike with an effect of its own, and nothing strikes it while it charges (recorded on the official server, 28 Dec, 1.0.1: 1,218 strikes on 210 rods; `Game_POE2_ROD_STRIKES`); each rod's object carries the task `0xac4e` that attaches the quiver's arrow (`SkillObjectPoe2`), not seen in the client yet | where the arrows after the first land within the radius is ours |
 | Tornado Shot | the tornado (more projectiles, added or rolled, come down on the spiral of the secondary radius as Blazing Vortex's do, `0x141d78a10`, `0x141d77ad0`), its copies of projectiles that hit it, Hinder; the client draws the copies itself when the object has the stats `0x4c91`-`0x4c94`, and the server turns its ring by the same roll (`TornadoTurn`); not seen in the client yet | its damage interval, 0.2 s, is ours; a shot at the ground (Electrocuting Arrow, Freezing Salvo) is an area where it lands and is not taken in, not compared with the client |
 | Bow Shot | the bow's own attack (`WeaponAttackId`), not a gem in a slot; it has its gem's effects (`GemOf`: the mirage, tailwind, the hits' triggers), at the level of the record the bow grants, and no supports | the chance for an additional projectile is not in its record, so neither side rolls it |
 | Electrocuting Arrow | the debuff with 20 % extra lightning for every attack's hit on that monster (before the increases), taken off when the monster is electrocuted | |
 | Voltaic Mark | needs a monster; more electrocution build-up; when the monster is electrocuted, extra lightning damage for a time; marking another monster takes that away, marking the same one does not (the text's "another target") | |
-| Herald of Thunder | killing a shocked monster makes the next attack hits release bolts | |
-| Living Lightning (support) | lightning hits of the supported skill summon it, by its cooldown, stored uses, limit and duration; three Living Bolts, chaining, with the player's weapon at the skill's level; then it is gone | it appears at the monster struck, and starts after 0.3 s: ours |
+| Herald of Thunder | killing a shocked monster makes the next attack hits release bolts, one for each release, at the monster struck, with the sounds of arming, turning on and off (recorded on the official server, 28 Dec, 1.0.1; `Game_POE2_ONE_THUNDER_BOLT`) | when exactly the sound of turning off comes |
+| Living Lightning (support) | lightning hits of the supported skill summon it, by its cooldown, stored uses, limit and duration; three Living Bolts, chaining, at the skill's level: an attack's with the player's weapon (`LivingLightningZapAttack`), a spell's a spell of its own damage that has no critical chance (`LivingLightningZapSpell`); then it is gone | it appears at the monster struck, and starts after 0.3 s: ours |
 | Mirage Deadeye | the mirage fires its own socketed attack | shown as a copy of the player, not `RangerFourMirage`; it stands where the arrow was fired and takes the nearest monster: both ours. Its rate is the socketed attack's (preset: 0.327 s), and one Lightning Arrow of it reaches up to 13 monsters (4 beams, 2 chains each) |
 | War Banner | its Glory, the client's holder of it, and the gem's second skill, which places the banner ("Glory" below); its standard, buff and Glory seen in the client (2026-12-26) | monster Power by type; the banner stands from the use's start, not from its action's contact |
 | Tailwind, Wind Dancer | stages, their stats | |
 | Gale Force | the hit that spends Wind Dancer's stages deals its area damage, with more damage, area and knockback for each stage | the client is told to run its action (0x1f9 with the stages as data, `0x141fe1250`), which draws the wave; `Game_POE2_GALE_ACTION=0` leaves it out; not seen in the client yet |
 | Maim, Knockback | 30 % slower and 15 % less evasion for 4 s; the client pushes by the hit message, the server's monster goes to the same place (`Poe2Knockback`, client `0x14222f400`), of attacks and spells; with `generic_knockback_+%_final_at_min/max_distance` (Ice Nova, Wind Blast, Whirling Slash) it changes by the squared distance over the squared `generic_knockback_distance_limit` (`0x141c139e0`), and without those two the limit does nothing | a wall ends the push: ours |
-| Gem quality | its stats (`GrantedEffectQualityStats`) on the skill, saved, on the gem item | whether the client's tooltip counts it; no support gem has a quality stat in 1.0 |
+| Gem quality | its stats (`GrantedEffectQualityStats`) on the skill, saved, on the gem item; area that a quality gives counts for the gem's own radius (`SupportsPoe2.OwnArea`, `Game_POE2_QUALITY_AREA`), a further use for its cooldown, and what it gives the player as long as the gem is on goes to her, and life to the Shades its skill makes (`InstanceSessionPoe2.QualityGifts.cs`, `Game_POE2_QUALITY_GIFTS`) | whether the client's tooltip counts it; no support gem has a quality stat in 1.0 |
 
 Rods and tornados are client objects (`SkillObjectPoe2.cs`), sent as the client's reader wants them but not yet
 seen in a real client. `Game_POE2_SKILL_OBJECTS=0` leaves them out, `Game_POE2_HIT_TRIGGERS=0` Living Lightning, Gale Force, Knockback and Maim.
@@ -1287,6 +1358,13 @@ bow skill's record and the bow's own attack carry both (`Poe2SkillRecordStats.Ar
   type CrossbowSkill), which their records carry too (`InstanceSessionPoe2.Ammunition.cs`; not seen in the client yet).
 - A whole number division by a stat, in two: Temper Weapon by `imbue_weapon_max_exerts` (`0x1417015ef`) and Thrashing Vines
   by `awakened_forest_spawn_vines_per_X%_cast_time` (`0x1417473e5`). Both are in the records (`Divisors`).
+- A loop that adds a stat to a timer until the timer is above 0: with 0 in the record it never ends (the client's log: "Deadlock detected with
+  timeout 15000ms; running graph nodes: Simulation"). Storm Lance's lodged spear by `overcharged_spear_base_frequency_ms` (1.0.1: `0x141fa92b0`)
+  and `overcharged_spear_detonated_duration_ms` over `overcharged_spear_detonate_number_of_beams` (`0x141fa81f0`); its record lacked them, so
+  it hung whoever threw it, player or mirage. Firestorm and Icestorm (`fire_storm_fireball_delay_ms`, `0x141e2b410`) and Byrnabas' tornadoes
+  (`archon_of_chayula_tornado_attack_interval_ms`, `0x141e64c20`) have theirs. The other loops of this form also end by a count. The rogue
+  exiles' Storm Lance and Firestorm, which the server does not send, would need the same
+  (`SkillLimitStatsPoe2Tests.A_record_tells_the_step_its_actions_loop_waits_for`).
 - Not covered: 55 passive and meta actions whose code was not resolved, and calls more than three deep. Nothing but Tornado
   Shot has been seen in the client.
 
@@ -1316,6 +1394,13 @@ Banner have the same two effects.
   each skill whose record has `virtual_amount_of_glory_required`. A new record sets its entry to 0, so the server sends the
   amount again after every change of the skills. Its check of the skill (`0x141c1a7e0`) then
   darkens the icon. The client still sends the use; the server ignores it ("A use that is refused" below).
+- **An action's own frame** (2026-12-28): the client asks for the Glory again once it has read the action's whole frame (`0x141c2b490`)
+  and drops the action without a word when it has not enough. So that frame never tells what the action spent; that comes with the next one,
+  as a cost does. If the last gain has not been told yet, it goes out before the action. Seen: none of 16 uses was
+  played, 15 whose Glory was filled 4 to 25 ms before and not told, one whose spending went out in the action's own batch. The same holds for
+  the skill's record: a new one empties the client's holder, so a frame that brings the banner's own record tells its Glory once more behind
+  it (`GloryEmptied`), and a record that did not change is not sent. Seen: 19 of 21 banners placed with their record in the frame had no
+  animation. Neither repair is seen in the client yet.
 - **Open**: the Power of single monster types (0.5 to 3; every type counts as 1), the passives on using or losing Glory.
 
 ## A use that is refused
@@ -1330,6 +1415,34 @@ line (CharacterAudioEvents):
 | Not enough life (codes 2 and 9) | `NoLife` |
 | On cooldown (from the record's cooldown, `SkillCooldownPoe2.RecordStats`) | `Cooldown` |
 | Any other code: Glory, charges, conditions | nothing |
+
+The server's log has one line a second for such a use (`InstanceSessionPoe2.RefusedUses.cs`), and one for a persistent skill that cannot be on:
+`refused: Contagion level 20 0x86000000: level needs 90, has 88`. Before "needs" stands what is short: level, support, attribute, form, glory,
+charges, combo, weapon, cooldown, cost or spirit. A use refused for another reason has no line.
+
+The client also drops an action the server starts when the action's own start check fails (build 27643583: the queue `0x14221f0c0` asks the
+action's virtual +0x230): Raise Zombie (`0x141d99a60`) and Profane Ritual (`0x141c82290`) without a corpse at the aim (a Power Charge will do for
+the zombie), an ammunition gem's shot without bolts ("Ammunition per weapon set"), a command without a minion that can obey (`0x141c8d020`). The server refuses such a use of the first two, of an offering without a
+skeleton and of Bind Spectre without a fitting corpse: no cast, no cost. **Open**: the client was seen to drop the offerings' action with a
+skeleton there too (2026-12-28; spike and buff come); which part of the check (`0x141c297d0`, `0x141dbe310`) refuses it is not known.
+
+Whether a body can be used is the last byte of its creation's Life (reader `0x1421fa3f0`): bit 0 `corpse_usable`, bit 1
+`prevent_corpse_sinking`, both from the type's `.ot`, bit 2 a state of its own. The check of a corpse (`0x1421fb0b0`) asks bit 0. The server sent 0
+for every monster until 2026-12-28, so the client dropped every Raise Zombie and Profane Ritual at a corpse. Now it sends the type's
+(`corpseUnusable`, `corpseStays` in monster-varieties*.json; a file without them counts as usable), and 0 for unique monsters and the player's
+minions. Not seen in the client yet.
+
+**Open**: the repairs of 2026-12-28 to Eclipse, Weaver's Trap, both novas, Devour and what stood before Contingency Plan are read from the client's
+code and not seen in it yet. Emergency Reload is of type Instant: the client took it (2 of 2) and did not make it the current action, so an animation
+there is not to be expected. It holds for every skill of that type: the type's stat is `base_skill_is_instant` (ActiveSkillType, FlagStat), of which
+the client makes `skill_is_instant` unless the skill is channelled (`0x1427d8d40`), and for such a skill it starts no action at the server's `0x1c8`
+(`0x142547184`). So the server answers one at once during another action, which goes on with its hits, its form and its sequence, and a use that
+waits goes on waiting (`IsInstant`). It is so with Emergency Reload, Unbound Avatar, Pinnacle of Power and Eternal March; not seen in the client
+during another action yet.
+
+**No hand for it** (`HandsRefuse`, `Game_POE2_HANDS_NEEDED`): a cry, a shape or any other skill with a weapon or shield in its data is refused without it, not only an attack.
+Fortifying Cry without a shield does nothing. **No use left** (`SkillCooldownPoe2.NoUses`, `Game_POE2_NO_USES`): Multitrap on a trap with one use
+("This can cause the Skill to become unusable if it has no Cooldown uses"); its record still says one.
 
 So War Banner without the Glory says nothing in this handler; its icon is dark, and the skill's tooltip has the text
 "[Skill can't be used]" (ClientStrings `SkillPopupDoesNotSatisfyUsageConditions`). Read from the client's code, not yet heard
@@ -1355,6 +1468,8 @@ The client works out every skill's time from the record alone, so whatever chang
 - cast speed as the character's only skill stat (`Poe2PassiveStats.ChangesSkills`), and for the spell a weapon grants;
 - a spell without a server behaviour holds the next action for its cast time, not for the weapon's.
 
+A skill that is neither an attack nor a spell has a time of its own in GrantedEffects, which counts and not the weapon's (`Game_POE2_OWN_USE_TIME`).
+
 Open: a crossbow's load takes no speed on the server (the client's scaling is not traced), Pain Offering speeds minions up
 on the server only, minions' own attack speed from supports is read by neither side, and the raised shield is held for its
 shortest channel time.
@@ -1364,7 +1479,10 @@ shortest channel time.
 Mace Strike, Quarterstaff Strike, Punch and the others are skill gems without an item. The client's table
 CharacterMeleeSkills says which one a character has by the wieldable class in the main and in the off hand (0: empty, 30:
 anything else; a row naming the off hand goes first). gems.py writes it as `weaponAttacks`, `Poe2Gems.WeaponAttack` reads it,
-and `Poe2StartingSkills.For` grants the record at level 1:
+and `Poe2StartingSkills.For` grants the record at the highest level whose required character level (`requiredLevels`) is reached
+(1, 2, 3, 4, 5 from character level 1, 3, 6, 10, 14: recorded on the official server, 28 Dec, 1.0.1; `Game_POE2_PLAIN_ATTACK_LEVELS`).
+At level 20 of the skill, from character level 90, they deal 312 % of the weapon (Crossbow Shot 362 %, Spear Throw 390 %); a skill that deals a share
+of the weapon's damage does not take it from there. Tests ask `PlainAttackPoe2` for the share, which reads it from gems.json by itself:
 
 | Hands | Attack | What differs |
 |---|---|---|
@@ -1374,13 +1492,15 @@ and `Poe2StartingSkills.For` grants the record at level 1:
 | Spear alone, with anything in the off hand | `MeleeSpearPlayer`, `MeleeSpearOffHandPlayer` | alone: 4 more range |
 | Two axes, claws, daggers | `MeleeAxeAxePlayer`, `MeleeClawClawPlayer`, `MeleeDaggerDaggerPlayer` | |
 | Quarterstaff, flail | `MeleeQuarterstaffPlayer`, `MeleeFlailPlayer` | |
-| Bare hands, a talisman | `MeleeUnarmedPlayer` | |
+| Bare hands | `MeleeUnarmedPlayer` | |
+| Trap tool | `ShrapnelTrapThrowPlayer` | a throw ("Thrown traps"); the item table has no attack for it |
+| A talisman | `BearMaulPlayer`, `WolfShredPlayer` or `WyvernRendPlayer` | by the form chosen for its weapon set ("Animal forms"); the table itself names `MeleeUnarmedPlayer` |
 
 `GemOf` gives that gem for a melee attack (`DefaultStrike`), so the hits, speed, ailments, Combo, bells and the player's
 modifiers of Strikes and Melee Skills go the way of every other gem; no support is ever in it. A bow's and a crossbow's own
 attack stay on their earlier path. Ours: Default Attack used with a weapon in hand counts as that weapon's attack, because the
-client's own row for it (`MeleePlayer`) is typed as a shot and a strike in one. Open: the level (the record is granted at 1; the
-table's 40 levels deal more; GoldInherentSkillPricesPerLevel has prices for them, and who sells them is not traced), and an attack with the off hand's weapon
+client's own row for it (`MeleePlayer`) is typed as a shot and a strike in one. Open: what GoldInherentSkillPricesPerLevel's prices
+are for (the official server raised the level by itself), and an attack with the off hand's weapon
 alone, for which the table has rows and the server uses Punch. Tests: `DefaultAttackPoe2Tests`.
 
 ## The player's own hit stats
@@ -1441,12 +1561,17 @@ server flags them all alike is inferred). The distance goes out as the hit's per
 
 `InstanceSessionPoe2.Traps.cs`. A trap's gem only throws (`base_deal_no_damage`); a second effect does the rest
 (`ShrapnelTrapThrowPlayer` → `ShrapnelTrapPlayer`, gems.json "triggered"). The trap tool (`TrapTool`) is a two-handed weapon and
-may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flail.
+may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flail. It gives the throw of Shrapnel Trap as its own attack
+(the client's `CharacterMeleeSkills` row for its class; every trap tool has the implicit `TrapImplicitDisplayShrapnelTrap1`), at level 1 as the
+other weapons' attacks do (inferred). Not seen in the real client.
 
 - The client makes the thrown trap itself (`BaseTrap.ot` is `no_serialise`); the server sends what it sets off, a triggered
   action (0x1f9) at the trap's cell. Before the first throw it sends the player's list of traps (object task 0xc9aa, empty),
   which the client's throw reads without a check. Freezing Trap seen live 2026-12-25: drawn in flight and on the ground, then it
   bursts.
+- The 400 ms times one sum of `trap_arming_duration_+%` ("Trap Detonation Time") and the skill's detonation time, in whole ms (`0x142843156`).
+- What the trap sets off is a skill of its own (type `TriggeredByTrap`): the critical chance and bonus with traps count for its hits, not
+  for the throw.
 - The throw (`throw_trap.geal`, motion 0x141c950c0): 120 cells a second under 220 % gravity, at least 2 cells far. Then
   GameConstants: armed after 400 ms, set off by a monster within 16 cells (0x1417bddb8 draws that stat as cells), at most 5
   lie, no expiry. That the 400 ms run from the landing, and that a sixth trap takes the oldest away, are our reading.
@@ -1487,7 +1612,7 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
   decides is inferred). It takes every armed trap, sorts them by the throw's sequence and then the trap's number in it, and sets them off in
   that order in one tick (`0x1423e31d0`, `0x141e362b0`); as an Ambush (`skill_can_ambush`) the first three get the bonuses of "first / second /
   third trap triggered by breaking Stealth" (`0x1423e3ae0`).
-- **Multitrap** gives a throw one trap more, by the same rule as Contingency Plan (below): round the aim, each for a use of the cooldown.
+- **Multitrap** gives a throw two traps more (`base_number_of_additional_traps_to_attempt_to_throw` 2), by the same rule as Contingency Plan (below): round the aim, each for a use of the cooldown.
 - **Skitterbots**: the trap lands 14 cells ahead whatever the aim, and an enemy sets it off within 16 x 40 % = 6 cells (`0x14282eab8`, whole cells). Its
   legs are a monster of their own, Metadata/Monsters/Skitterbots/SkitterbotTrap: 46 cells a second, sight 70 cells (MinAgroRange). Inferred: it runs
   in a straight line at the nearest enemy from its landing on. The Skitterbot is not sent, so the client shows the trap lying where it landed.
@@ -1510,7 +1635,7 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
   count. Who writes the index is not in the client: that the first has 0 ("for each previous Trap"), that the count is one for all
   trap skills and that a trap set off later has none are inferred. The "short delay between each" of the keyword's text is not done: its
   length is not found.
-- Contingency Plan: one trap more a throw, four more may lie, the traps' cooldowns recover by the level's percentage; its own
+- Contingency Plan: two traps more a throw (in the trap skill's record while it lasts, with Multitrap's: the client throws by `virtual_number_of_additional_traps_to_attempt_to_throw` there, 0x141ca3284), four more may lie, the traps' cooldowns recover by the level's percentage; its own
   cooldown begins when the buff ends. A throw of several (0x141c93617) lays them round the aim, evenly spaced from an angle rolled
   from the action's sequence (tinymt32_init), each 8 to 12 cells away, and spends a use for each; with one use left it is a plain
   throw at the aim. The buff's row carries no values, so the server sends its three stats as the player's.
@@ -1518,14 +1643,17 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
   trap's geal) away from the trap, with ignited ground for 4 s. A gas cloud it reaches grows once by half its radius within a second.
   Both are said with S→C `0x30e` (`0x1417b3db0`: u32 kind 2 = embers, 3 = the cloud's gust; the cell, f32 angle, f32 height), not seen in the
   client yet.
-- Open: the client is not told that a gas cloud has grown; Shrapnel's and
-  Cluster Trap's impales, the bounces of its bombs; the Electrified Impale; Null Trap's remnant;
+- Open: the client is not told that a gas cloud has grown; Shrapnel's impales;
+  the bounces of Cluster Trap's bombs; the Electrified Impale;
   whether a trap thrown at a wall lands elsewhere is not read.
 - A trap that would fall on one lying there, or in one of the eight cells round it, lands two cells off (0x1423e3590): at an angle drawn
   from the player's object id alone (tinymt32_init), a quarter turn on up to three times while that is taken too, then at one more angle.
+- With a trap tool in hand her ACT has no blow: the client started the plain attack without a clip, never ended it and played nothing after it
+  (live 2026-12-28; Contingency Plan, tested next, was dropped by that). The server refuses the plain attack with a trap tool.
 - Weaver's Trap (0x141c95460): one trap for each socketed one (and the additional ones), in their order and round again, each from
   that skill's own cooldown uses; one without a use is passed over. It costs 70 % of the socketed gems' mana (cut to whole points:
-  ours) and gives their cooldowns its level's `base_cooldown_speed_+%`. With no use left it plays and throws nothing (ours).
+  ours) and gives their cooldowns its level's `base_cooldown_speed_+%`. The client does not start it when no trap in it has a use left (1.0.1: `0x141ca3eb0`,
+  `0x141ca3030`), and the server refuses it then.
 
 ## Parried, Blind, Daze, and what consumes a state on hit
 
@@ -1533,7 +1661,11 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
 
 - **Parry** (a buckler's skill, held): the blow of a monster is blocked and answered with a hit of the buckler's own damage
   (3 to 4 for each 5 armour and evasion; the skill's level has no weapon damage) which leaves the monster Parried for 2 s: it
-  evades nothing and takes 50 % more attack damage. A shot is only blocked. Not ported: the client's dash at the shooter,
+  evades nothing and takes 50 % more attack damage. The blow is a sweep: all in the damage pattern of the clip the channel ends with
+  (`PerfectParryEnd`, `player-clips.json` "ParryPlayer|end": a quarter circle and a strip ahead) are struck at its contact (145 of 750 ms), the range
+  the hand's distance, `melee_strike_bonus_attack_distance` and 2, times the skill's radius factor (build 27643583 `0x141d6794b`). ActiveSkills' input
+  and output stats make `parry_area_of_effect_+%` the skill's own area increase. Inferred: it goes towards the one parried, who is always struck.
+  A shot is only blocked. Not ported: the dash, which the client makes from Ready Stance alone (`is_readied` without `parry_cant_dash`, `0x141efec60`),
   `light_stun_on_hit_once_every_X_ms`.
 - **Active block** (`InstanceSessionPoe2.ActiveBlock.cs`, client `0x142315bb0`): a raised shield or a parry blocks a hit whose attacker
   stands within half of `base_block_angle_degrees` (210 in the player's `Character.ot`) and 0.1 radian of the way faced. Parry only up
@@ -1548,7 +1680,7 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
 - **Magma Barrier, Arcane Parry** (same file): every 4 s, less with cooldown recovery, the shield or the parry is imbued, and the next
   block with it triggers Magma Spray (157 degrees, and an Endurance Charge) or Arcane Wave (4 m round the player, Parried to all it hits,
   6 to 9 % of the main hand's physical attack damage leeched as mana for 4 s). Magma Barrier gives 25 % increased Block chance always,
-  Arcane Parry 4 m more reach while imbued.
+  Arcane Parry 4 m more reach while imbued. Magma Barrier's second quality raises the most she can block (50 to 55 % at 20).
 - **Consuming Parried**: Disengage (charges and a shockwave) and Fangs of Frost (an explosion and Chilled Ground). The strike
   that consumes it still has the 50 %. The burst's place, at the struck monster, is inferred. A consumed state cannot be put
   on the monster again for 1 s.
@@ -1584,7 +1716,10 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
     near; that it is clear is inferred from the real client: at a place 61 cells away Earthshatter and Volcanic Fissure stepped while their
     record lacked `attack_maximum_action_distance_+` (50) and stand still since it has it, 2026-12-27; since then none of 72 Earthshatters at the
     ground 15 to 51 cells away stepped, 38 pressed with the keys towards the aim, 34 away from it.) It does not begin when the held
-    direction points away (`0x14233435e`).
+    direction points away (`0x14233435e`). The way is laid out once,
+    from the action's cell (`+0x178`) when the event begins (build 27643583: `0x14234ca80`, called by the event's constructors only), and a new
+    aim writes that cell (`0x141c31480`). So a turn moves the end of a step that begins after it, which only the quarterstaff combo's finisher
+    and Rapid Assault's last step do (112 to 999 ms in); every slam steps from its first frame.
   - M by the action's class (slot `+0x278`, `ActionMaximum`): the hands' and the gem's `attack_maximum_action_distance_+`; Earthshatter
     80, Hammer of the Gods 64, Sunder and Landslide ten cells for each `sunder_wave_max_steps` and the gem's own (their area modifier
     is taken as 100). The strikes' (`0x141d553e0`) is the hands' and the gem's own; `use_melee_pattern_range_for_maximum_action_distance`
@@ -1638,10 +1773,20 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
     now goes against it (dot product below 0). Then the action ends, its glide and a hit still to come with it, at once or when its lock
     window is over. A right angle and the same direction leave it; what the player aims at counts only where he stood at the start. After
     such an end no other action is ended so for 0.2 s. Seen on 2026-12-27: Sunder's glide dropped 70 ms in, the server up to 36 cells off.
-    At about a right angle no rule of the server's agrees with the client, whose directions its echoes have bent by up to 15 degrees.
+    At about a right angle no rule of the server's agrees with the client, whose directions its echoes have bent by up to 15 degrees. There,
+    and once the lock window is over, a client that sends walk records decides (`HasLeftTheAction`): when its cell changes twice in
+    turn, each time further along the key, at a walk's pace and off the way of the action, the action ends here too; a single record says nothing.
+    The measures are ours. The same holds under the very key of the start once 0.15 s have gone and the walk leads away from the action's own way
+    (`NeverBegan`): the client can take a use and drop it unplayed (a Sunder pressed while walking, 2026-12-27; which test of its queue pass
+    `0x142210f50` drops it is not known). Its blow then does not fall, and no record is held for longer. The wait lets a client start late.
   - A slam's own step at the ground (`0x14233435e`) is made when the way held does not go against the aim: in 470 Earthshatters of the real
     client (2026-12-27, before its record had the 50 cells) 1 of 189 at a cosine of -0.15 or less, 9 of 33 between that and 0, and 200 of 248 from 0 on, by 5 cells or more. Between, it has it either way, and others
     end short or come late.
+  - So where on such a way of its own he is (a slam's step, Sunder's glide, Shroud's dash), a client that sends walk records says (`OnOwnWay`):
+    a record on the way, up to 1.1 times its length round about, is taken as it is while the action lasts. Without records the server's own
+    course of it stands. The 1.1 is the dash's (`0x14203894d`), for the others it is ours.
+    The dash may end at any free place within its search's 12 cells of the goal, for bodies stand elsewhere in the client (once 14 cells from the
+    server's end, 2026-12-27). A client that goes along its key but no longer forward on such a way has ended the action (`NoFurtherOnIt`).
   - A strike or a slam aimed at a place beyond its reach is walked into range first, then used (`0x1421fec50`, one rule for every melee
     attack, `GroundInRange`). The test takes slot `+0x280` (the longest distance `+0x278` less the step) and, apart from it, the step: he starts
     within the first less one cell of the place on a clear line, or up to the step's distance further out when his body can go straight on to
@@ -1654,7 +1799,12 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
     Wing Blast, Cross Slash, Disengage and Wave of Frost, also at an enemy 45 cells away (seen, not read; the first two have the common distances).
   - Out of such a walk a glide goes further: by the movement speed where the clip data's sixth word is not set (Bloodied Blade), and where it is set, from
     the walk's speed down to its own along the clip's curve (`0x141ed75a0`). That the word is the action's byte `+0x7a` is inferred. Of the second kind
-    only Falling Thunder and Rolling Slam did so in the real client; Sunder, Boneshatter and Tempest Flurry did not (why is not read), so only the two do here.
+    only Falling Thunder and Rolling Slam did so in the real client; Sunder, Boneshatter and Tempest Flurry did not, so only the two do here.
+    The two have a moving clip of their own, which Animation.dat lists with them (`DoubleSlamMoving`, `LightningStrikeMoving`) and no `moving_animation` names. The client plays
+    it out of a walk, and from a stand when the target is farther than the action's distance (0x141c20aa0, +0x280): of 17 Rolling Slams recorded in our lab (29 Dec, 1.0.1) the five
+    up to 17.7 cells away played the plain clip, the twelve from 20.4 on the moving one (the gem's distance is 20). It carries her 47 cells in 1.9 s instead of 32. The server plays it
+    where `player-clips.json` has the key `DoubleSlam|moving` (`Game_POE2_SLAM_MOVING_CLIP`, on); Falling Thunder's rule from a stand is inferred, and when Rolling Slam takes
+    `DoubleSlamMovingNear` is not known.
   - Gathering Storm's dash goes its whole `base_melee_dash_range`, past the place aimed at, evenly from the end clip's `dash_start` to its contact
     (seen in the real client, 2026-12-27).
     The place he walks for is the one the use began with, a strike's too: what the cursor names while the key is held counts for the next use (seen in the
@@ -1693,13 +1843,19 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
     it keeps our 0.3 s, as Spear of Solaris does.
 
 A Frenzy Charge changes two spears (`InstanceSessionPoe2.AttackForms.cs`): Explosive Spear bursts where it lands, at once, in
-a cross (arm = area radius, half width = secondary, both inferred), and leaves Ignited Ground (tertiary radius, 8 s);
+a cross (arm = area radius, half width = secondary, both inferred), and leaves Ignited Ground (tertiary radius, 8 s), which builds up Flammability by
+its own set's fire damage; without a charge it waits, a Detonator sets it off, and one over the limit takes the oldest away without a blast;
 Lightning Spear splits into three copies which each burst. Glacial Cascade is eight spikes in a line,
 0.03 s apart (0x141ff6150), at `offset + (total - offset) * ((n - 1) / 6) ^ (ease / 100)` cells whatever the area (0x141ff5800); the eighth,
 the large one, stands where the seventh does. The client reads the exponent from the skill's record: without it all eight come up at the end.
 
 Open: Ignited Ground does not ignite monsters (the amount is not in the data), detonators do not set off a waiting spear,
-how Rake's `base_additional_damage_from_distance_+%_final` grows with the distance, Ice Crystals hit by the last spike.
+Ice Crystals hit by the last spike.
+
+Rake and Tasalio's Charge deal up to `base_additional_damage_from_distance_+%_final` more by the way gone since the strike began. The client only
+measures it (`0x141f303c0`, `0x142289bc0`) and works out no damage. Inferred: even growth, whole at `base_melee_dash_range` (50 cells).
+
+A further stat set's `is_area_damage` of -1 takes the main set's flag away: Falling Thunder's bolts are no area damage.
 
 ## Crossbow bolts, Heat, strikes with a sequence
 
@@ -1712,9 +1868,11 @@ how Rake's `base_additional_damage_from_distance_+%_final` grows with the distan
   type CrossbowSkill: with it the client finds the bolt's art and draws a burst's pellets by the normal distribution (`0x141d0b200`).
 - **Bolts from the sky** (`.SkyBolts.cs`): Hailstorm fires all its bolts and gains one a reload time; `rain_hit_delay_ms` is how often one
   enemy is struck (`0x141d20840`). Stormblast's bolts stay in the ground and explode, or a Detonator sets them off. Siege Cascade: the
-  bolts come down one after another round the aim and explode later (`0x141d22060`).
+  bolts come down one after another round the aim and explode later (`0x141d22060`); its bonus
+  against the immobilised counts a pinned enemy too, as every such bonus (KeywordPopups Immobilised, `Game_POE2_PIN_IMMOBILISES`).
 - **Plasma Blast** charges for the attack's whole time and leaves by itself; let go before 70.3 % of it no bolt is fired (its clip's
   lock, `0x141c4d7b0`). Its explosion is at terrain only.
+  "Pierces all targets, exploding when it hits terrain": it explodes at the wall also behind enemies it went through (`Game_POE2_WALL_BURSTS`; until 2026-12-29 the first enemy ended that).
 - **Glacial Bolt** raises two arms of Ice Crystals at the flight's end. How they stand is inferred (searched for on the web too, nothing found): no code of the client reads
   `freezing_bolt_wall_maximum_length`. A monster whose way a crystal is in breaks it if it can push it, and walks round it if not: the
   client's rule for bodies (`0x1420fb150`: pushiness above the other's + 9), with a crystal's `pushiness_size` 4 (FrostWallBase.ot) x 10.
@@ -1737,6 +1895,11 @@ how Rake's `base_additional_damage_from_distance_+%_final` grows with the distan
   A burst's bolts keep the burst's directions at the release (`AttackRelease`); before, a fan's took their place.
 - **More area damage from supports** (`CalculatorMore`) counts for a stat set with `is_area_damage`, as `combined_all_area_damage_+%_final`
   asks, not for every hit of a skill of the type Area: Glacial Bolt's bolt and Lightning Arrow's arrow take none of Concentrated Area's.
+  A skill's own damage over time (`OverTimeFactor`) asks the flags as well, as the player's increases do (`SkillDotFactor`): area damage
+  `is_area_damage`, spell damage `spell_damage_modifiers_apply_to_skill_dot`, projectile damage its like. So Concentrated Area raises Soul
+  Extraction and not Contagion.
+- **Pinpoint Critical's 30 % less and Overextend's 30 % more critical damage bonus** go into `combined_critical_strike_multiplier_+%_final`
+  (`0x14274b1b0`), so they multiply the whole bonus; for a minion's hits the same.
 - **Ballistas** (`.Ballistas.cs`): Artillery Ballista (`0x141f7b1e0`), Siege Ballista (`0x141d20c00`) and Mortar Cannon stand as
   `UpwardBallista` and `GrenadeTotem`, within 20 cells of the player (`0x141c2cbb0`), and share one totem limit. The cannon's grenades
   add their cooldown and half their mana to the gem's, and it throws them for half the damage, with 200 % more recovery (added to the
@@ -1752,8 +1915,9 @@ how Rake's `base_additional_damage_from_distance_+%_final` grows with the distan
   further set and store 5 % of the hit's physical damage (Riven Armour, 10 s) for later attack hits.
 - **Heat** (`0x1421208c0`): one a bolt up to `maximum_number_of_crossbow_heat_stacks`; 4 s after the last one it falls by one each
   0.1 s. `consume_X_heat_on_skill_use` takes that many when they are there: Explosive Grenade gains half its damage as fire.
-- **Ice Strike, Tempest Flurry** (`0x141c18430`): a use right after the last one plays the next part of the clip chain with that
-  part's stat set and speed; a pause begins anew. 0.15 s of slack is ours.
+- **Ice Strike, Tempest Flurry** (`0x141c18430`): a use within 0.6 s of the last one's end plays the next part of the clip chain with
+  that part's stat set and speed, also after a few steps; a longer pause begins anew (the client's rule for every actor: "The next part of a
+  chain" in PORTING-POE2.md).
 - **Siphoning Strike** consumes a shock (shockwave, Power Charge). **Falling Thunder** consumes all Power Charges: three
   projectiles each (`0x141fcdca0`), damage by `0x1426be030`; how they spread is ours. **Escape Shot**'s Ice Fragments detonate
   after 2.5 s, one of them a monster.
@@ -1775,6 +1939,7 @@ as a spell, and by its projectiles as they fly:
   scales, the third set's radius, one of them for each target (the set's own lines in explosive_shot.csd; which ignites count is inferred).
 
 **Shockchain Arrow** chains on from a Shocked or Electrocuted enemy, a shockwave at each, and stays as a lightning rod.
+Aimed at one it goes through the others on its way. That it homes in on them is not built: no table and no code of the arrow has it.
 **Magnetic Salvo**'s missiles go to lightning rods and destroy them. **Galvanic Rounds**' beam has no number in the
 data; the client's action (0x1437cc590) only draws what it is told. It reaches and chains 4 metres, as every effect that is no projectile
 (KeywordPopups, Chain: "Projectiles have a base chaining distance of 6 metres whereas other effects have a chaining distance of 4 metres").
@@ -1791,19 +1956,23 @@ An explosion of **Explosive Shot** sets them off early, as it does every grenade
 **Toxic Growth** (`InstanceSessionPoe2.ToxicGrowth.cs`): how a pustule grows is the client's own (0x141e01f20, 0x141e02210, 0x141e02370).
 Its clock runs one hundredth faster for each `toxic_pustule_duration_expires_1%_faster_per_x_poison_millidamage_taken`, and the damage it
 took up to `toxic_pustule_poison_damage_taken_for_max_damage_and_area_bonus` widens its burst in whole units. **Vine Arrow**'s plant
-(`.VineArrow.cs`) can be poisoned the same way.
+(`.VineArrow.cs`) can be poisoned the same way. Their object files differ: a pustule (Poisonbloom.ot) is an enemy one cell in size whose
+poisons do not expire, and projectiles collide with it: an arrow or a spell's projectile poisons it and ends there unless it pierces or
+forks. A plant (VineArrowBloom.ot) lets projectiles through and has no limit of poisons. A spell's area hit poisons both.
 
 **Rain of Arrows** (`.ArrowRain.cs`, client 0x141f0a3b0 to 0x141f0b100) sends an arrow each 80 ms at a random one of up to 20 enemies in its
 area that got none for 1.2 s, else at a random free cell; it strikes 120 ms later. A Frenzy Charge multiplies the number.
 
 **Twister** (`.Twister.cs`): all twisters of a use share one list of who was struck within the second (0x141fafb80), and each takes one
-element only (0x141fad280). **Elemental Sundering** (`.ElementalSundering.cs`) has one set for each ailment: Freeze, Ignite, Shock.
+element only (0x141fad280). It flies the client's erratic way ("The way of a twister" below). On Blood Ground it and a whirlwind gain 50 % as
+physical (KeywordPopups BloodGroundBoost). **Elemental Sundering** (`.ElementalSundering.cs`) has one set for each ailment: Freeze, Ignite, Shock.
 **Blood Hunt** (`.BloodHunt.cs`) grows by whole steps of consumed Blood Loss. **Wind Serpent's Fury** (`.WindSerpents.cs`) has its own
 `base_knockback_distance`, in hundredths of a cell, in place of the usual 4 cells; a serpent's own -1000 adds to the thrust's 1500.
 
 **Bloodhound's Mark** (`.BloodhoundsMark.cs`) shows the buff `hunters_mark`; its explosion is the triggered
 `BloodhoundsMarkExplosionPlayer`, with a weapon of its own. **Blood Rage** (`.BloodRage.cs`) turns Rage into Frenzy Charges by a Surpassing
-Chance. **Toxic Domain** (`.ToxicDomain.cs`): what is planted in its bloom is Overgrown, which only the pustules have a stat for.
+Chance. **Toxic Domain** (`.ToxicDomain.cs`): every Plant skill used in its bloom is Overgrown
+(`Game_POE2_BLOOM_OVERGROWS`, on).
 **Ice-Tipped Arrows** (`.IceTippedArrows.cs`) empowers what Barrage may repeat, except Sustained skills. Olroth's Conviction adds two uses without extending the original expiry. **Spear of Solaris**
 (`.SpearOfSolaris.cs`) has one set each for the impact, the pulses and the ignited ground.
 
@@ -1821,7 +1990,11 @@ types' own (`tempest_bell_base.ot`, `FrostWallBase.ot`). The objects are sent as
 
 **Durability** adds its uses to the limits of Tempest Bell, Tornado Shot and Lightning Rod (`0x14275dcd0`, `0x14275de50`,
 `0x14275df10`), not to one of 0. **Glacier** and **Icicle** multiply an Ice Crystal's life, rounded (`0x14281e450`, which also takes
-`ice_crystal_maximum_life_+%`: not done). Only Frozen Locus' crystal has a life here: Frost Wall's segments cannot be broken.
+`ice_crystal_maximum_life_+%`: not done). Frost Wall's crystals take both too. **Creeping Chill** takes its
+Power Charge with the use of Frost Wall and lays its chilled ground round each crystal when that one comes up (one charge for the whole wall:
+inferred). **Crystalline Shards** and **Splintering Ice** hold for its crystals too:
+the cold explosion Impales (not the infusion's lightning, whose set lacks `is_ice_crystal_explosion`), and each crystal counts the life its hits took;
+the stored uses are shared (inferred).
 
 The client draws a bell's shockwaves itself. It needs two things: `0x1fb` once per bell, which makes a detached action of the bell's skill
 (TempestBell 60883, SpectralBells 44240) that follows the object (data: `BellData`; 0x1417bd3b0, 0x1416ec2e0, 0x141db50d0), and a `0x1cd`
@@ -1869,9 +2042,12 @@ Perfect Timing (Snipe, Gathering Storm: `InstanceSessionPoe2.PerfectTiming.cs`; 
 channel, whose clip lasts the attack's time x `skill_animation_duration_multiplier_override` (0x141e68eb0). The window's length is
 `perfect_timing_window_ms` (key 0x4900, calculator 0x1427ffbf0): `perfect_strike_timing_window_base_ms` x (100 +
 `perfect_timing_window_ms_+%`) / 100, rounded, at least 100 ms. The action's event handler 0x141ed7e30 sets a flag on the clip's event
-0x8ea2; on 0xe440 it clears the flag and starts a timer of window / 1000 x a factor at +0x30. Letting go (0x141ed7d60) is perfect while
-the flag is set or the timer runs. Inferred: that 0x8ea2 is the .atl files' `leeway` and 0xe440 their `max_stage` (the other way round the
-flag would never clear, and no late release would fail; the name hash is not known), and that the factor is 1.
+0x8ea2; on 0xe440 it clears the flag and starts a timer of window / 1000 x a factor at +0x30, 0.1 s at least. Letting go (0x141ed7d60) is
+perfect while the flag is set or the timer runs. Inferred: that 0x8ea2 is the .atl files' `leeway` and 0xe440 their `max_stage` (the other way
+round the flag would never clear, and no late release would fail; the name hash is not known). The factor is how far the clip is stretched: 1 / the
+action's speed (`main_hand_attack_speed_+%` with the gem's own multiplier; 1.0.1: 0x141effea0, 0x1420046c0, 0x141e92c50), for Snipe and Perfect Squall
+also x `skill_animation_duration_multiplier_override` (0x141f40550). The action reads the length as `virtual_perfect_strike_timing_window_ms` from
+the skill's record, so the record carries it with everything that changes it, and goes out again with each stack of Tasalio's Rhythm and with the flask.
 `player_clips.py` keeps both times as a clip's `"perfect"`, and the clips a channel ends with as `"Id|end"` and `"Id|perfect"`.
 Gathering Storm's dash strikes what its area passes, every 5 cells of the way (0x141ff4390). At the clip's `dash_end` it strikes once more, from
 where he stands as far ahead as his weapon reaches (x the area's radius percent), over half the skill's radius to each side (0x141ff53f0,
@@ -1896,7 +2072,8 @@ action's own update (state 1: one stag, state 2: a stampede; read at 0x141f00260
 Whirlwinds (Whirling Slash, Whirlwind Lance): `InstanceSessionPoe2.Whirlwinds.cs`, by the keyword's text and the storm set's numbers.Their
 object is MiscObjects SandstormSwipeStorm, whose type has no model: the server names it (MiscAnimated SandstormSwipeSandstorm, and
 SandstormSwipeNova or SandstormSwipeNovaIgnited for the collapse; inferred from the names). The models have a clip per stage
-(`whirlingSlash_01` to `_04`); how the server picks one is open. The
+(`whirlingSlash_01` to `_04`); how the server picks one is open. The collapse reaches `sandstorm_swipe_nova_radius_+` further (build 27643583
+`0x141dc9e00`). The
 stats "per stage" are "per additional stage". What a use consumed (Heat, Power Charges) goes to the calculators as
 `interum_has_consumed_enough_heat` and `lightning_strike_number_of_power_charges_consumed`; no skill multiplies those stats itself.
 
@@ -1945,7 +2122,8 @@ Shards with a `total_projectile_spread_angle_override` (Ice Shot) are fanned lik
 - **`skill_minimum_use_time_ms`** is a floor of the attack time (0x142759f25): Vaulting Impact 600, Escape Shot and Wolf Pounce 500, Leap
   Slam 650, Thunderous Leap 700.
 - **Tempest Flurry's final strike** swings a circle that grows from a point 139 units (13 cells) ahead of the player to the swing's range
-  (0x141d634a0, 0x141d77270; `Poe2PlayerSwing.Covers`): it strikes all round that point.
+  (0x141d634a0, 0x141d77270; `Poe2PlayerSwing.Covers`): it strikes all round that point. Its further quality lets it strike more enemies near
+  (`final_strike_number_of_spirit_strikes`), one sum with an ancestral boost's two (0x1427ef1f0). Inferred: each takes the whole hit.
 - **Siphoning Strike**'s shockwave is drawn when its action is told whose Shock was consumed: 0x30e with that enemy's id as one raw u32
   (0x1417b2920, 0x1417b2d60). On by default (`Game_POE2_SIPHON_WAVE`).
 - **`cannot_daze`** (Vaulting Impact) also holds back the weapon's own chance to Daze (`local_weapon_daze_chance_%`), read from the
@@ -1969,7 +2147,7 @@ have. With several enemies near, the client may therefore show another one than 
 ## Barrage
 
 `InstanceSessionPoe2.Barrage.cs`, `BarragePoe2Tests`. Refused until the lab has cast it (`Game_POE2_UNTRIED`, InstanceSessionPoe2.Untried.cs), as a precaution, like Unleash (also a Roaring Staff's own), Mantra of Destruction, Triskelion Cascade, Primal Bounty and Echoing Strikes: without the count of what they empower in the record, Echoing Strikes ended the client and Barrage's code reads a null pointer. The record has the count now. The client reckons all of it itself (action EmpowerBarrage, vtable
-`InstanceSessionPoe2.Barrage.cs`, `BarragePoe2Tests`. Seen in the real client (2026-12-26: 7 uses, no crash, right repeats of Lightning Arrow and Lightning Rod), so it is no longer refused. Open: the client does not draw its cooldown, the icon looks ready while the server still refuses for some seconds. Unleash (also a Roaring Staff's own), Mantra of Destruction, Triskelion Cascade, Primal Bounty and Echoing Strikes stay refused until the lab has cast them (`Game_POE2_UNTRIED`, InstanceSessionPoe2.Untried.cs): without the count of what they empower in the record, Echoing Strikes ended the client and Barrage's code reads a null pointer. The record has the count now. The client reckons all of it itself (action EmpowerBarrage, vtable
+`InstanceSessionPoe2.Barrage.cs`, `BarragePoe2Tests`. Seen in the real client (2026-12-26: 7 uses, no crash, right repeats of Lightning Arrow and Lightning Rod), so it is no longer refused. The client did not draw its cooldown, nor any other gem's: 1.0.1 keeps none without `virtual_skill_has_cooldown` and `skill_cooldown_time_ms` in the record (`0x1422bb1f0`, `0x1422bc82d`), sent since 2026-12-28 (`Game_POE2_COOLDOWN_TIME=0` leaves them out), not seen yet. While its cooldown runs the client drops the action (`0x141c29a1e`), so every use given back early is told with S→C 0x342 (object header, u8, u32 count, skill ids: `0x142224210`). Nothing found tells it that a cooldown starts late, stands still or is held: there the server still refuses alone. Unleash (also a Roaring Staff's own), Mantra of Destruction, Triskelion Cascade, Primal Bounty and Echoing Strikes stay refused until the lab has cast them (`Game_POE2_UNTRIED`, InstanceSessionPoe2.Untried.cs): without the count of what they empower in the record, Echoing Strikes ended the client and Barrage's code reads a null pointer. The record has the count now. The client reckons all of it itself (action EmpowerBarrage, vtable
 `0x1438aa458`); the server does the same:
 
 - The use consumes every Frenzy Charge (`0x1416e26a0`). For `base_osm_duration` (5 s) after its action (`0x141c2ad60`) the
@@ -2057,8 +2235,13 @@ Divine Strikes (the keyword's text: strikes splash, the splash is all lightning,
   played in the real client). The server refuses a use before the way is gone, without an answer. The skill's record carries the stat. A newly
   supported skill starts at nothing.
 - **Momentum**: 20 (2 metres) during one use, a channel being one use until it is let go; every hit of the use from then on deals 40 % more.
-  A leap's own way counts, the walk before the use does not. *Inferred*: the unit (the same cell as above) and that a projectile in the air
+  A leap's own way counts, the walk before the use and the teleports of Flicker Strike and Eviscerate do not. So does the run of a Shield Charge that was let go, to its end. *Inferred*: the unit (the same cell as above) and that a projectile in the air
   counts the way until its action ends; the client never reads the two stats.
+
+- **Slowed while acting** (`Poe2ActionPace`, `PaceWalk`): by the stats of the record of the action that plays. A crossbow's shot has a record of its own
+  (`ShotRecord`, `Game_POE2_SHOT_PACE`): 70 % slower, back at 160 % a second; loading has no slowdown. Perfect Strike and Supercharged Slam have no
+  `can_perform_skill_while_moving`: their classes answer by a byte (vtable +0x50, `0x141653680` and `0x1417bc3e0` on 1.0.1; +0x58 asks the same) that is set until the
+  release clears it (`0x141f00410`, `0x14201c6d0`). So one walks slowed while charging and stands for the blow (`WalksCharging`, `Game_POE2_CHARGE_WALK`). Read, not seen.
 
 ## Overchannel
 
@@ -2077,9 +2260,9 @@ Its `overflowing_channel_support_area_of_effect_+%` is 0 in the data. `InstanceS
   the field a type's `base_speed` fills). *Inferred*: it stops at the first cell a walker could not enter. Tornado asks for the
   same stat (`0x141db27f3`), so it stands without the support and moves with it. The support's third stat, `self_targeted_storm_skills_target_a_location_instead`, lets a storm that is used on oneself (target type 4:
   Mana Tempest and its kin) be aimed (`0x1427cb530`, `virtual_self_targeted_skills_target_location_instead`); Firestorm, Icestorm, Thunderstorm and
-  Tornado are aimed anyway. Batwing Brume's action reads it too (`0x141f21d2c`, `0x141f22136`) and sets its object's `AdvancingStorm`. Open: neither
-  Mana Tempest nor Batwing Brume is built.
-- The client's action reads these stats from the skill's record, so the record carries them (`ReadByTheAction` in `InstanceGemsPoe2.cs`).
+  Tornado are aimed anyway. Batwing Brume's action reads it too (`0x141f21d2c`, `0x141f22136`) and sets its object's `AdvancingStorm`. Mana
+  Tempest is aimed with it here. Open: whether it walks on in the client, and Batwing Brume, which is not built.
+- The client's action reads these stats from the skill's record, so the record carries them (`ReadByTheAction` in `InstanceGemsPoe2.cs`). A support's flags count there as 1 (`WithFlags`), as `skill_has_double_limit` does for the limits. Also told: walls in a circle or along a fissure (Fortress, Ahn's Citadel), a grenade that waits for a Detonator (Planned Fuse; else the client lets it go off at its fuse's end), how far a trap goes and its legs (Skitterbots).
 
 ## Items' stats about allies, corpses and curses
 
@@ -2132,8 +2315,12 @@ Its `overflowing_channel_support_area_of_effect_+%` is 0 in the data. `InstanceS
 - **Splinter Totem** (`InstanceSessionPoe2.TotemSplinters.cs`): when a totem's action ends it gives way to two, 5 to 25 cells from a place up to
   15 cells towards the nearest enemy within 70 (`0x141c2e1b0`), and each of those to two more. Each time takes the same share off the damage
   (`0x141d7a11c`; of the area alike, inferred). They are placed as a new totem, with its whole life and time; that the old one goes is inferred.
+  The share is taken of the hit itself, not of the whole ends of its damage: of a level 1 totem's 3 points 15 % less was 3 again
+  (`Game_POE2_TYPES_ROUNDED_DOWN`).
 - **Sacrificial Lamb**: an offering takes the nearest supported skeleton within 60 cells of the aim first (`0x1421ba300`; the
-  radius is compared with grid cells). Not done: `sacrificial_lamb_minion_always_detonatable`, since no skill detonates a living minion.
+  radius is compared with grid cells). With the second one the
+  Arsonist's Explosive Demise takes such a skeleton at any life (`Game_POE2_ALWAYS_DETONATABLE`, on; that its life threshold is what
+  makes a minion Detonatable is inferred).
 - **Sacrificial Offering**, **Danse Macabre**: the offering's buff is their percent stronger. Danse Macabre makes an offering of a
   second skeleton too (the client raises the limit by one, `0x142763487`); two of one skill are one buff, the newest one's. How many
   of a kind stand is the client's sum (`0x1427633e0`: the skill's own and base_limit_+, twice that with skill_has_double_limit, one more
@@ -2150,11 +2337,14 @@ Copies of the spell's action (client `0x141dafb5d`; `InstanceSessionPoe2.SpellCo
   from the action's sequence, clone, repeats left and caster (`0x141daf880`), so client and server draw the same.
 - A cascade whose place is not open comes nearer to the player, and is left out when the way is closed (`0x141db08c0`); of the client's two tries
   (nearer and farther) only the nearer one is built.
-- **Curses** are copied as well (their type `Cascadable`; `CurseUsed`), each copy with its own activation delay. Open: copies of Cursed
+- **Curses** are copied as well (their type `Cascadable`; `CurseUsed`), each copy with its own activation delay. The step is that of the curse's own
+  radius, and whether a copy's place is open is asked when the curse goes off (`Game_POE2_CURSE_COPIES`; before, every curse but Flammability had the least step of 10 cells). Open: copies of Cursed
   Ground, whose limit they would share; it has none.
 - *Inferred*: a nova's middle is the player; walls and storms made by cascades count towards the same limit as the player's own.
-- `cascadable_spells_final_echo_also_cascades_to_sides` and `support_spell_cascade_sideways` (both sides of a second axis) are on no gem here
-  and not built.
+- **Mystic Avalanche** (`cascadable_spells_final_echo_also_cascades_to_sides`): with the last echo, and as wide as it, one copy a cascade's step
+  to each side of an axis of its own; its key is the first axis' with the action's id at the end (`0x141dc0127`-`0x141dc022e`).
+- The nodes' `echoed_spell_area_of_effect_+%` joins the support's. "Spell Echoed Recently" counts casts that echo, however often (*inferred*).
+- `support_spell_cascade_sideways` (both sides of a second axis) is on no gem here and not built.
 
 ## Impact Shockwave
 
@@ -2166,7 +2356,55 @@ A supported strike's heavy stun sets off an aftershock round the stunned enemy (
 
 **Fortress** (client `0x141e1d5ae`): the wall's length, doubled by `wall_maximum_length_+%`, is laid round the aim, so its radius is
 length / 2 pi; what stands inside is not on the wall. Flame Wall and Frost Wall do it (`SpellWall`), and
-Shield Wall round its own middle (inferred: its action reads neither stat). Fangs of Agnar and Voltaic Barrier do not yet (`0x141d93535`, `0x141d94472`). **Ahn's Citadel** lays Shield Wall from its middle on along the aim (inferred the same way). Fortress II's description also says "lowered area of effect", but its rows have no such stat.
+Shield Wall round its own middle (inferred: its action reads neither stat). Fangs of Agnar does not yet. **Ahn's Citadel** lays Shield Wall from its middle on along the aim (inferred the same way). Fortress II's description also says "lowered area of effect", but its rows have no such stat.
+
+**Voltaic Barrier** (`InstanceSessionPoe2.VoltaicBarrier.cs`, tests in `VoltaicBarrierPoe2Tests`), read in the client (1.0.1, `0x141da3830`,
+`0x141da3ef0`, `0x141da3190`): at most 40 cells ahead, its two pylons half the area radius (in cells) to either side; from 0.3 s on it hits all
+within 4 cells of the line each 250 ms; one stands at a time. Fortress: a pylon for each 6 cells of the radius, at least 5, on a circle of that
+radius. Ahn's Citadel: from 12 cells ahead of the player to twice the radius, a pylon each 30 cells. A projectile that passes it sends a Voltaic
+Beam from whom it hits to 3 more within 20, chaining 3 times. *Inferred*: it triggers with each enemy hit, not with an explosion. *Ours*: the
+fissure runs straight and does not branch. Open: the beams are not drawn, and no real client has been sent the pylons.
+
+## Modifiers taken from rare monsters
+
+Behead I and II, Einhar's Beastrite (`InstanceSessionPoe2.RunicSupports.cs`) and Ritual Sacrifice (`.RitualSacrifice.cs`) give the stats of a taken modifier, and
+`InstanceSessionPoe2.StolenEffects.cs` what is an effect; tests in `StolenEffectsPoe2Tests`. The amounts are those of the client's texts
+(KeywordPopups `Monster...`), the player's versions are the rows `PlayerMonster...` of Mods.
+
+- Periodic Enrage 1, 2: 30 % increased damage, 25 % skill and movement speed, 33 % less damage taken; 5 seconds of every 10, or always.
+- Hinder aura 3.6 m; temporal aura 3.2 m (25 % slower, effects expire 40 % slower); recovery aura 4.2 m (no life past half); Proximal
+  Tangibility: no damage from hits of enemies further away than 3 m.
+- Immune aura: minions within 5 m are invulnerable for 5 of every 12 seconds. Healing nova: they regain 5.5 % of their life a second for 4
+  seconds, and enemies recover 60 % more slowly for as long.
+
+Ritual Sacrifice (action HeadHunt, 1.0.1 `0x141c6cd80`) takes all modifiers of a rare corpse for its duration; walking by direction it finds one
+within 15 cells (`0x141c6d660`). Without a corpse the client starts it only with `head_hunt_without_a_corpse` (As the Whispers Demand): a fifth of
+the maximum life for one random modifier, which replaces the one before. Which modifiers that can be is in no table found; ours: those that do
+something for a player here. Tests in `RitualSacrificePoe2Tests`.
+- *Inferred*: periods and novas begin with the theft, and a nova does not act on its bearer.
+- Open: the daemons that deal damage or lay ground (their skills are in the data, not built; the size of a walker's grounds is in no file),
+  a monster's cooldowns under the temporal aura, damage over time from beyond 3 m.
+
+## Passives that open further slots
+
+Each is an Inventories row the client keeps shut without the passive's stat; tests in `ThirdRingPoe2Tests`, `TitanChestPoe2Tests`, `TattoosPoe2Tests`.
+
+- Unfurled Finger: row 101, Ring3 (`0x14211a3e6`). *Inferred*: Thief's Torment in any ring slot shuts the other two; the third ring has no opposite
+  for Kalandra's Touch.
+- Colossal Capacity: row 97, ExpandedInventory1, four by five cells, a part of the bag to the client (`0x1404ec0da`, `0x1404ec65b`). *Inferred*: what
+  is taken goes to the main inventory first.
+- Runic Meridians: row 105, Chakra1; the table ChakraSlots gives the cells' classes (Helmet, Body Armour twice, Gloves, Boots). A Rune goes in when
+  SoulCores.CanSocketInMartialArtistSlots is set, it has a row for the class, its level is reached and its limit is not (`0x142148f01`). The view has
+  no way to take one out. *Inferred*: a replaced rune is gone; a tattooed one counts as socketed, with its Bonded modifiers if the player has those.
+- A Masterwork Rune makes the next tier of the rune that is there, on the body and in the clicked socket of an item (`0x142b6f900`,
+  `Poe2Crafting.UpgradeAugment`): not in an empty socket, not without a next tier, not above the character's level.
+- Ours for all three: without the passive what lies there stays, out of reach, and counts for nothing.
+
+## Skills that empower a number of skills
+
+Olroth's Conviction adds 1 to the client's generic count (`0x141604c60`), which Unleash, Barrage, Mantra of Destruction, Emergency Reload,
+Echoing Strikes and Mechanical Limits share; Ice-Tipped Arrows (`0x14171a240`), Temper Weapon (`0x141e3bb60` each strike, `0x141e3bf6e` the cap)
+and the warcries (`0x141daa5e0`) have their own. Viper Strike (`0x141ff5dca`) reads only its own number, so it gains nothing.
 
 ## Skittering Stone, Poison Spores, Coursing Current
 
@@ -2188,8 +2426,8 @@ Shield Wall round its own middle (inferred: its action reads neither stat). Fang
 ## Detonation times and ground surfaces
 
 - **Detonation time** (Short Fuse, Long Fuse): `skill_detonation_time` = base x (1 + increases) x the support's "more" (client 0x142822330), for grenades, Frost Bomb and an attack's delayed blast (Earthquake's aftershock). Before, only Frost Bomb took it. Long Fuse's "Detonations deal more Damage" holds for the hits of the detonation alone, not for the slam before it; Short Fuse II's less damage holds for all.
-- **Ground surfaces last** base x (1 + the duration's increases + `ground_effect_duration_+%`) x the duration's "more" (`virtual_skill_ground_effect_duration_+%` 0x142731230 adds the two). It holds for the ground of spells, Gas Arrow's cloud and jagged ground. Before, a spell's ground took no duration support at all.
-- **Encroaching Ground**: the radius grows by the skill's own share a second times the support's, up to the two maxima multiplied (0x14281d040, 0x14281d190): Gas Arrow's 20 % and 10 % make 32 %, 80 % and 50 % make 170 %. The ground object says so (flags bit 4: i32 % a second, i32 % at most, f32 the seconds grown), and the client counts on from there (0x14256ecc0, 0x1420cf770). Not seen in the client yet.
+- **Ground surfaces last** base x (1 + the duration's increases + `ground_effect_duration_+%`) x the duration's "more" (`virtual_skill_ground_effect_duration_+%` 0x142731230 adds the two). The second duration's ground does the same (`secondary_skill_ground_effect_duration`, made of the same two), so it holds for the ground of every skill and support: oil, Storm Lance's, Ball Lightning's and the others. A spell's own data has the supports' duration from the use on (`SupportMechanicsPoe2.WithDuration`), so its ground adds only what `ground_effect_duration_+%` makes more of it, and its hazards (Fungal Terrain, their spores, Chayula's Grasp) nothing (`SpellSupportRulesPoe2Tests`).
+- **Encroaching Ground**, for every ground too (oil covers whom it grows to): the radius grows by the skill's own share a second times the support's, up to the two maxima multiplied (0x14281d040, 0x14281d190): Gas Arrow's 20 % and 10 % make 32 %, 80 % and 50 % make 170 %. The ground object says so (flags bit 4: i32 % a second, i32 % at most, f32 the seconds grown), and the client counts on from there (0x14256ecc0, 0x1420cf770). Not seen in the client yet.
 - **Holy Descent**: Consecrated Ground where the leap lands (the end of a backward jump too), radius with the skill's area, rounded to a whole
   unit (`0x141d7d10a`, `0x14065fcc0`). The client works radius and duration out at the landing too (it is what reads
   `total_skill_area_of_effect_radius_+%_including_final` there), but passes them to the ClientActor's vtable `+0x290` (`0x143931110`), which is
@@ -2208,15 +2446,20 @@ Shield Wall round its own middle (inferred: its action reads neither stat). Fang
 - **Aftershocks.** The client rolls them itself at each slam's impact (`0x141e773e0`): chance / 100, and one more when chance %
   100 is above Range(0, 99) of TinyMt(action sequence, clone 0, caster, 0, 0, salt 1, 0, 0). The server rolls the same, so both have
   the same ones. The n-th comes n × `aftershock_delay_ms` (850 without) later at the same spot, with the slam's damage and area.
+  A wave (Sunder) hits an enemy once, whichever of its pieces reach it, and so does each of its aftershocks (`Game_POE2_WAVE_AFTERSHOCK_ONCE`, on).
   The chance is in the skill's record (`0x4b3f`), which the client does not sum up from the supports itself.
 - **Tectonic Slams** (`0x141e77b90`): a pair per `number_of_dual_cascade_aftershocks`, 30° to each side of the aim, 2 × the
   aftershock's own radius × 80 % ahead for the first, as much again for each further one, 850 ms apart. 35 % less damage, 30 % less
   area. Not done: the client leaves out those whose place is blocked (`0x141e78880`). Its 15 % less attack speed goes into the record
   as one whole percent, like every attack's.
+- **Ancestral Boost by the kind of skill** (KeywordPopups `AncestralBoost`): a Strike gets two spirits that echo it on others at half its
+  damage and no 30 %, also when the boost is the next attack's (Ancestral Advantage, a heavy stun's); every other skill gets the 30 % and
+  the area. Skills of type `CannotSpiritStrike` (Disengage, Blood Hunt, Siphoning Strike, Elemental Siphon, Gathering Storm, Tasalio's
+  Charge, Skewer) are never echoed: Ancestral Call excludes the type; that Ancestral Cry's spirits keep off too is inferred from its name.
 - **Fist of War** and the Ancestral Boost (`0x142825dd0`, `0x142825830`): a slam deals 30 % more damage over 25 % increased area, once
-  every 6, 4 or 10 s (I, II, III); Fist of War III doubles both. Not done: the client's buff that shows it, and strikes' spirits (Ancestral
-  Call).
-- **Ancestral Inferno**: the same boost for a fire spell the player casts, every 6 s (`0x141d82323`); a held spell keeps it for its repeats.
+  every 6, 4 or 10 s (I, II, III); Fist of War III doubles both. Not done: the client's buff that shows it.
+- **Ancestral Inferno**: the same boost for a fire spell the player casts, every 6 s (`0x141d82323`); a held spell keeps it for its repeats. The client's
+  action finds the boost out itself, this one and that of Ngamahu's Fire, from the two supports' stats in the record (1.0.1: `0x141d92d30`).
 - **Vampirism** (KeywordPopups VampiricBoost): one use of the skill every 6 s deals 30 % more physical damage and leeches 30 % of it as life.
 - **Vampiric Boost by a life flask** (Vial of Tainted Blood, `next_strike_is_vampirically_boosted_after_using_life_flask`, `LateNodes.cs`): the next Strike has it, one strike however many flasks. Inferred: it waits without an end, and a strike that is boosted already takes it too.
 - **Jagged ground** (Tectonic Ground, under each aftershock, 4 s): 40 % slower on it (buff `jagged_ground`), as wide as what made it.
@@ -2264,7 +2507,10 @@ u even in -V/200 to V/200, TinyMt of the action's sequence, the copy's number, t
 number comes from one counter for the action and all its copies (`+0x1b8`, `0x141c1f190`), the first is 2; so one projectile is 2 and its eight shards
 3 to 10. Before that roll the speed is the row's 1600 units a second over `molten_blast_projectile_speed_as_%_of_attack_time` (150) of the attack time in
 seconds (`0x141f91e60`, the class's own answer to virtual `+0xa50`, which is the plain row's speed for others, `0x141d0b690`); the shards get the
-same number (`0x141f91c52`), not their own row's 1000. Ours: a repeated use rolls as if it had no repeats left. The same stat of Falling Thunder, Ice Shot and Lightning Spear is not read by the server.
+same number (`0x141f91c52`), not their own row's 1000. Ours: a repeated use rolls as if it had no repeats left. The main volley of every attack
+and spell rolls so too (Lightning Spear 25, Ethereal Knives 110, Soulrend 25; `ProjectileSpeedVariationPoe2Tests`), with Scattered Fragments' 90 upon it and, when more
+than one flies, `..._if_multiple_projectiles` added (build 27643583: `0x141d0de80`). A volley's index as the copy's number is inferred. Not read by the server:
+the stat of Falling Thunder's projectiles, Ice Shot's shards, Volcano, Toxic Growth and the grenades, which leave by other ways.
 
 Open: Leap Slam's own clips for jumps under 30 cells.
 
@@ -2279,7 +2525,13 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
 
 - The cooldown: GrantedEffectsPerLevel `CooldownBypassType` 1 lets an endurance charge stand in for a use that is not back (Infernal,
   Seismic, Fortifying and Arctic, Ferocious Roar, Intimidate; Whispers of the Damned has 5, none). The client counts free uses plus
-  charges (`0x141c25733`), so it sends such a use by itself. It costs one charge and starts the running cooldown anew with its whole time
+  charges (`0x141c25733`; build 1.0.1 `0x141c35060`). Its key press asks the same (1.0.1 `0x1401df960` → `0x14223c180` → `0x14223cad0` →
+  `0x14223c8e0`): with no use free it goes on only by the skill's bypass type and the charge that belongs to it. It has the type from the
+  skill's record alone, the byte after the cooldown's milliseconds (skill `+0xec`, `0x1422b6e10`): 1 endurance, 2 frenzy, 5 none, which
+  is what every skill recorded on the official server has (28 Dec, 1.0.1). The server sent 0 there, so the client sent no such use: in
+  the lab a second Seismic Cry 1.4 s after the first never came, with 3 endurance charges or with Enraged Warcry. Now it sends the type
+  (`SkillCooldownPoe2.BypassOf`, switch `Game_POE2_COOLDOWN_BYPASS`, `CooldownBypassPoe2Tests`); not seen in the client yet. On the server such a use costs one charge and
+  starts the running cooldown anew with its whole time
   (`0x14222e9b0`, `0x1422a504e`), both at the cry's contact, where any use of it is spent ("When a cooldown starts" in PORTING-POE2.md). Enraged Warcry takes 20 (15) Rage instead; then the charges count no more.
 - Raging Cry: 4 Rage per whole 5 Power counted, the least once when any is there (our reading of
   `warcry_minimum_benefit_if_monster_power_present`, which Infernal Cry and most others have).
@@ -2350,13 +2602,18 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
 - Alignment I and II (`InstanceSessionPoe2.Alignment.cs`): the client makes the object that shows the direction itself (`0x1422a2da6`) and rolls
   each new one from the player's id and the sequence of the attack that matched (`0x1423e28c0`), a second after it. The server rolls the
   same and sends nothing. Within 40 degrees counts (`0x1423e2440`). Not seen in the real client yet.
-- Astral Projection: a nova's middle is the target location (`0x1427cb530`), its ground and its cascades with it, a warcry's
+- Astral Projection: a nova's middle is the target location (`0x1427cb530`; the record says `virtual_self_targeted_skills_target_location_instead`), its ground and its cascades with it, a warcry's
   too (*inferred*: its range and its echoes' place), and that of the attacks Elemental Sundering and Blade Conduit
   (`InstanceSessionPoe2.AttackNovas.cs`). Without it Blade Conduit goes round the player and leaves Shocked Ground for its 4 s, as large as
   the nova (*inferred*).
 - Cursed Ground (`curse_apply_as_curse_zone`): where a curse lands lies an area for the curse's duration (*inferred*). Who comes in is
-  cursed, who goes out is not any more; at `maximum_curse_zones_allowed` the oldest area goes. Open: how the client draws it (it has a buff
-  `curse_zone_aura`; nothing is sent).
+  cursed, who goes out is not any more; at `maximum_curse_zones_allowed` the oldest area goes. It is drawn by an object the server makes, MiscObjects `CurseZoneBase` (the
+  client's code only preloads it, e.g. `0x1416ef3b0`): its type has no model and gets the curse's `..._curse_zone` (MiscAnimated, in
+  `Poe2SkillObjects100.CurseZones`), the owner, and `is_persistent_curse_zone` = 1 as base data, on which its script plays the clip `loop`.
+  Its size is Positioned's scale: the area's radius over the one the model is drawn for (300 units of 0.092 cells), the client's own rule for
+  such models (`0x141647a9e`). *Inferred*: that this rule holds here, and that it comes 1 s before the landing (the clips' contact event). It
+  dies with the area and is deleted a second later, as its type says. Not seen in the real client yet. An ordinary curse has the same kind
+  of model and sends no object yet.
 - Exploit Weakness and Biting Frost I: the hit that deals the more damage takes the Fully Broken Armour (the armour is whole again) or
   the freeze away. Mark for Death raises the armour a marked monster loses, Mark of Siphoning adds to what the player's attack hits on
   the marked leech. Fire, Cold and Lightning Exposure lay Exposure to every element for 8 s when the hit ignites, freezes or shocks.
@@ -2364,7 +2621,8 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
   Overpowering Fury give their buffs (`blazing_crits`, `fury`) for the damage gained.
 - Cadence: the client reads both halves from two invisible buffs that name the skill. The stacks of
   `number_of_times_attacked_with_skill_recently` times the percent go to the action's speed (`0x141d84463`), and
-  `skill_disabled_by_support_measured_speed` refuses the use (`0x141c19af0`). A sustained skill's gain over time is not built.
+  `skill_disabled_by_support_measured_speed` refuses the use (`0x141c19af0`). A sustained skill's gain over time is not built: the client reads the stacks again at each new round of its
+  action (`0x141d95510`) and starts none while the second buff is on (`0x141c29510`), but when the server adds a stack is in no table and not in its code.
 - A curse's duration: the skill's own with its modifiers, times Abiding Hex's and Imminent Doom's "more" (`0x142734130`, `0x142734380`).
 - Focused Curse halves the delay: `curse_delay_duration_ms` × (1 + `curse_delay_+%`) × (1 + the support's final), `0x1427ddbbe`.
 - Until this fix these supports changed nothing in play: Heightened Curse (`curse_effect_+%` came from the player only), Supercritical's
@@ -2379,7 +2637,8 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
   skill does not consume.
 - Defy: five enemies within 3 m are "Surrounded" (as for the other stats); the hit's damage is the better of two rolls, and II lets the
   skill be used without enough mana, for what there is.
-- A warcry's own hit (Seismic Cry, Arctic Howl) its supports' damage.
+- A warcry's own hit (Seismic Cry, Arctic Howl) its supports' damage. It breaks armour by the player's "Break Armour equal to {0}% of Physical Damage
+  dealt" and "of Hit Damage dealt" as well: neither text names attacks or spells, and Battershout forbids it (`Game_POE2_CRY_BREAKS_ARMOUR`, on).
 - Echoing Cry: two echoes, 1.3 and 2.6 s later, each the whole cry again as an action of its own (`0x141d99480`); the area is half, times 2 and
   3 for the echoes (100 % for each time it echoed, `0x141d9ae83`), the hit 40 % less, the power counted half, cut to a whole number
   (`0x141d989d7`, so one normal monster counts nothing). It can be used after 10 metres, as Hit and Run, and an endurance charge does not
@@ -2409,7 +2668,7 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
   back and freezes what is primed for freeze (KeywordPopups `PrimedFreeze`: 40 / 50 / 60 / 70 % buildup by rarity). Only when
   something is frozen by it, or a frozen monster is hit, does it empower: any attack, with the level's added cold; a slam
   among them leaves chilled ground for `base_secondary_skill_effect_duration` (4 s); minions' melee attacks add their own cold
-  for 8 s. The cold is not multiplied by the power, whatever the stats' names say: the client copies the values as they are
+  for 8 s, which chills and builds up freeze, with the gem's quality more of it (`wolf_warcry_buff_freeze_buildup_+%`). The cold is not multiplied by the power, whatever the stats' names say: the client copies the values as they are
   (0x141dc4680 to 0x141dc4709) and the skill's texts name no power.
   Our reading: the chilled ground covers the slam's own area. Not done: the change into the werewolf, the allies' cold for
   minions that shoot or cast, increases to the howl's own damage (as Seismic Cry's).
@@ -2418,7 +2677,7 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
   cry's own hits (inferred), so they take none of it away. The triggered skill's action (AddBuffToTarget, start `0x141d88c40`) draws nothing of its own, only the buff; it is
   not sent. The buff `corrupted_blood` is: its trailing list is the whole amount, 0 and the hundredths (`0x14245be70`; what the second number
   means is not known). It would be sent again whenever the whole amount changes, for the player's Corrupted Blood on monsters only, but
-  no real client has been sent it yet: `Game_POE2_UNTRIED=corrupted_blood` opens it. An empty list makes the client read the first of the
+  no real client has been seen with it: sent by default since 2026-12-28 (`Game_POE2_UNTRIED=-corrupted_blood` closes it). An empty list makes the client read the first of the
   buff's own values without a check (`+0x160`, `0x14245bb82`). Two things keep that from ending it, whoever the source is: with
   a list of three the branch is not taken (`0x14245bb79`), and the buff's constructor (`0x1420b8030`, called on the way of `0x1eb` from
   `0x1420de276`) fills the values with zeros up to the row's GrantedStats count (`+0xdc`, `0x1420b82df` to `0x1420b83d9`), which is 1 for row 251.
@@ -2438,7 +2697,7 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
   Not done: spells of meta gems' minions, and fire spells outside the spell engine (Detonate Dead).
 - **Ravenous Swarm** (`InstanceSessionPoe2.RavenousSwarm.cs`; on by default since 2026-12-27, `Game_POE2_RAVENOUS_SWARM=0` turns it off:
   then the skill does nothing, reserves nothing and its record names no Spirit cost): while the skill is on and an enemy is within 4 metres of the player, one swarm every 0.5 s (faster by the cooldown recovery
-  rate), at most 3, 5 at gem level 20. They are untargetable, lose no life, attack only enemies within those 4 metres, always poison and
+  rate), at most 3, 5 at gem level 20, more by a support and the temporary minions' limit (`0x14280fa90`). They are untargetable, lose no life, attack only enemies within those 4 metres, always poison and
   break 1 to 127 armour by the gem's level. Ours, as no table or text has it: they last until the skill goes off, come up beside the
   player and walk like other minions. Inferred: their monster level is that of other minion gems. Not done: the area of their hit.
   What the player sees is a task of the client on the player, "RavenousSwarmManager" (0xebc4, class `0x143958e70`; sent only with
@@ -2511,6 +2770,8 @@ The skill slots are inventory 63, and the client moves a finished gem in and out
   A gem whose effect is a second one (Ghost Dance, the Standards, Caltrops ...) has its quality stats there: `SecondEffect`
   (`InstanceSessionPoe2.HitTriggers.cs`) gives that effect with the gem's quality. The reservation efficiency of the quality
   counts for its own gem only (`Poe2PassiveStats.ReservationEfficiency`, `own`).
+- `active_skill_area_of_effect_+%_final` on a gem itself (the second quality of Enfeeble, Leap Slam, Snap, Thunderstorm) widens that skill's own area, in every stat set
+  that has none of its own.
 - To check live: the ingame move both ways, and that no message is missing for the panel.
 
 ## The hands' own skill on the skill bar
@@ -2535,7 +2796,8 @@ sends nothing for it and keeps the same state from the same actions (`InstanceSe
   (0x141ebf6b0). From 30 cells she leaps to 70 units before it and strikes the area there; from 50 on with
   `wyvern_devour_far_target_attack_speed_+%_final`, under 30 with the near one (0x141ebf810, 0x141ec0b80), and
   `skill_added_attack_time_by_distance_ms` × distance / 60, which the speed divides as well (0x141d85fa0). Extra corpses lie within the skill's area round the target.
-- The client's check 0x141c1f7a0: a skill with `usable_while_shapeshifted` or `shapeshift_ignore_form_check` changes nothing; for
+  Clicked on a healthy enemy beside a corpse the start names the corpse: named the enemy, the client dropped it (1.0.1: `0x141ed0100`, live 2026-12-28).
+- The client's check 0x141c1f7a0 (1.0.1: `0x141c2f1c0`): a skill with `usable_while_shapeshifted` or `shapeshift_ignore_form_check` changes nothing; for
   any other the wanted form (none = human) is compared with the one the player has. `cannot_shapeshift` refuses it (0x142217170).
 - `use_time_+_ms_if_shapeshift_required` is added after the speed when the form has to change (0x141d863a0).
 - A bear: 10 armour per level, 30 % of armour also against fire, cold and lightning, an endurance charge per 15 Rage spent. A
@@ -2547,7 +2809,25 @@ Ours, not decoded: picking up and talking leave the form as it is; a new area be
 kept. Rampage, Furious Slam and Walking Calamity take 500, 400 and 300 ms longer on all fours, before the speed
 (`bear_skills_additional_base_attack_time_when_performing_from_default_stance`, 0x1427110c0). The standing stance is a stat that only the
 server could send (nothing in the client sets it); when the official one does is not known, so here a bear is always on all fours.
-Open: the basic attack of each form (`CharacterShapeShiftBasicSkills`), the player's
+- A talisman's basic attack is that of the form chosen for its weapon set (`CharacterShapeShiftBasicSkills`: 0 the bear's Maul, 1 the wolf's
+  Shred, 2 the wyvern's Rend; gems.json `formAttacks`). "Each form grants a basic attack skill" and "You can change your selected form at any
+  time" (ClientStrings 9067, 9066). The buttons on the weapon set's panel send C→S `0x323` (wire `0x351` on 1.0.1, `0x14250e620`): u8 route,
+  u8 weapon set, u8 row; enter area has the three rows (`0x142505300`). The server saves them with the skill bar and sends the attack's
+  record anew. Default Attack, which stood in for it before, is a human's action: an animal has no animation for it (real client 2026-12-28).
+  Inferred: it stands in the place of the weapon's own attack, at level 1 like the others, and a character who never chose has the bear on
+  set I, the wolf on set II and the wyvern on set III.
+
+- A talisman takes only the animal skills of its form: "Talismans allow you to use Shapeshifting Skills associated with the Talisman's current
+  form" (KeywordPopups 119), "No Talisman has {0} form assigned." (ClientStrings 9032). Each weapon set's stat list has
+  `weapon_set_inherent_shapeshift_form` with the form's number (ShapeShiftForms: 1, 2, 4; none without a talisman), sent before the skills'
+  records. The client's weapon check looks the number up and refuses another form's skill (1.0.1: `0x1422b6020`), but for one with
+  `ignore_talisman_inherent_form_restriction` (Spirit Vessel). A use goes to the weapon set whose talisman has the form. Nothing in the client
+  sets the stat. `Game_POE2_TALISMAN_FORMS=0` turns it off.
+  Not seen in the real client. By the same reading a missing stat would mean human and refuse every animal, yet the client used bear, wolf and
+  wyvern skills without it (2026-12-28), and Default Attack with a talisman, which the check refuses too (`0x23e0`): what differs is not known.
+
+Open: "While you have a Talisman in your active weapon set you will Shapeshift into its associated form" (KeywordPopups 119; here the first
+skill turns her), the player's
 size in a form, Demon Form, and these passives: penetration, bleeding and maim immunity, thorns, intimidation, companions'
 Onslaught, ignite and shock effect on self, spell damage and Arcane Surge on turning back.
 
@@ -2573,12 +2853,13 @@ Onslaught, ignite and shock effect on self, spell damage and Arcane Surge on tur
   alone of all skills (`walking_calamity_cannot_gain_glory` with the active skill 0x462, 0x1427c0afd). Its effects need the bear's form, its
   time runs on without it. The meteor's action is of the plain class (0x1436addb0), so where and when one falls is the server's to
   say; that it aims at a random enemy in the radius, or a random place without one, is ours.
+  A large meteor leaves Ignited Ground for its own duration, 5 s (its description file; `Game_POE2_CALAMITY_GROUND`); inferred: as wide as its impact.
 - **Ferocious Roar** (`InstanceSessionPoe2.FerociousRoar.cs`): Rage per enemy Power without a cap (only what it empowers has one). A human
   warcry in its socket is triggered instead, with the damage and area of `SupportFerociousRoarPlayer` ("meta" in gems.json). Ours: that
   warcry pays its own cost and has no cooldown.
 - **Lunar Blessing** (`InstanceSessionPoe2.LunarBlessing.cs`): 5 s and 0.2 s for each Rage spent, and Moonbeams on a werewolf's melee hits. Its
   buff's object asks for a list of three values and reads none (0x141b40780 is its destructor). Ours: the other beams go to the nearest
-  enemies. Open: the wolves of Wolf Pack and Predator's Mark, which the server does not have.
+  enemies. The cold damage is Wolf Pack's and Werewolf Pack's wolves' too.
 
 ### The Warrior's warcries
 
@@ -2595,7 +2876,9 @@ Onslaught, ignite and shock effect on self, spell damage and Arcane Surge on tur
   each segment shattered; the waves of one wall hit an enemy once (patch 0.5.0, read on the web only; `WallWaves`).
 - A skill that needs Glory gets it back when it is interrupted before its contact (patch 0.2.0e, read on the web only; `ReturnGlory`).
 - "Boosted skills are considered Empowered" (KeywordPopups `Boosted`): an attack with an Ancestral, Vampiric or Holyflame Boost takes every
-  stat for Empowered Attacks, without a warcry and without spending one (`AttackUse.AnyBoost`). Not done: boosted spells, Cyclone.
+  stat for Empowered Attacks, without a warcry and without spending one (`AttackUse.AnyBoost`). Not done: Cyclone.
+- A spell is Empowered (`is_empowered_spell` 0x1428063e0, from `is_empowered_skill` 0x142806420) by Unleash, Mana Tempest, Align Fate or an Ancestral Boost
+  (`EmpoweredSpell`). Rakiata's Flow asks `is_empowered_skill` alone (0x142742480), so it turns the resistances for such a spell too.
 - Raising a shield or parrying spends no attack a warcry empowers; the blow back does (1.0.0c's patch notes, read on the web only).
 - Ancestral Cry (`InstanceSessionPoe2.WarriorKaom.cs`, tests `WarriorGloryPoe2Tests`) needs Glory and takes every Endurance Charge for a
   longer time (`0x141e4e580`, `0x1427335f1`). It counts no empowered attacks. While it lasts, melee slams have the Ancestral Boost, each hit
@@ -2683,6 +2966,7 @@ the buff (`CursePainSynchronisation`) reads; until it is read the buff is not se
 `InstanceSessionPoe2.Duplicity.cs`; client class table `0x14390A028`, built on a parry's (`0x141e988e0`), settings in
 `Metadata/Skills/duplicity/duplicity.geal`.
 
+- The walk is slow until the key is let go, as any channel's (`Game_POE2_BAIT_PACE`; `DuplicityPoe2Tests`).
 - While it is channelled the next hit of an enemy within the block distance (20, a projectile's shooter 30, past both bodies) is a Shade's, left where
   the player stands. The attacker and all within the radius (25) are Engulfed, and the player is behind the attacker in Stealth.
 - The place (`.geal`): both bodies and one cell behind, 40 at most in all; else four tries to each side, 20 degrees apart; else the nearest free
@@ -2724,12 +3008,15 @@ the buff (`CursePainSynchronisation`) reads; until it is read the buff is not se
 
 `InstanceSessionPoe2.Thunderstorm.cs`. A plant is overgrown (`from_code_plant_skill_is_wet`, 0x5ddb) where the client finds rain within its radius
 and 3 cells (`0x141ed8850`; that this ground is Thunderstorm's is from the gem's text), with `all_plants_spawn_overgrown`, or by
-`chance_for_plants_to_be_overgrown_%` once as it is made (`0x141ed93a0`). Open: `chance_%_for_plants_to_overgrow_when_entering_your_presence`.
+`chance_for_plants_to_be_overgrown_%` once as it is made (`0x141ed93a0`). And by
+`chance_%_for_plants_to_overgrow_when_entering_your_presence` the first time it is within the presence radius and 3 cells of the player
+(`0x141ee99c0`: once for each plant and player, rolled from the numbers of the use that made it).
 
 **Accelerated and Malignant Growth** (`InstanceSessionPoe2.ExplosiveGrowth.cs`): a plant that overgrows triggers one explosive flower, an action of
 class TriggeredExplosiveGrowth (0x2ac8, table `0x1438864d8`). The client rolls its place and time itself (`0x141fbedd0`): TinyMT32 over the
 action's sequence, clone, player object and five zeros; the delay stat ± 0.3 s, then 5 cells to the secondary radius off at any angle, ten tries for
-open ground. The server draws the same numbers and sends S→C `0x1f9`. Inferred: a fissure is one plant.
+open ground. The server draws the same numbers and sends S→C `0x1f9`. The plant of an attack (Vine Arrow, Toxic Growth) sets off the attack form
+(GrantedEffects 550 and 552), a share of the weapon's damage; a spell's the spell (549, 551). Inferred: a fissure is one plant.
 
 Thunderstorm's rain puts `wet` (BuffDefinitions 1538) on the enemies in the storm: 50 % more chance to be shocked, 25 % more freeze, for the second
 duration (2 s) after they leave it. `thunderstorm_wet_debuff_cannot_apply_to_targets_above_level` is the highest level it takes; 0 is any.
@@ -2798,11 +3085,15 @@ Blade Plunge (action 0x9c4f, class PlungingBlade, `plunging_blade.geal`; `Instan
 round the player and opens three fissures, each in its third of the turn (0x141efbce0), the first where the player aims; one with
 a blade within 60 cells in its third goes for the nearest. When the channel ends (by itself after 4 s) every blade within 80 cells and
 its size (0x141efb750) explodes within 200 ms; after one more attack time of channelling with 150 % more damage and 4 more radius. A
-charged blade fires five beams then. Ours: the fissures' length (80 cells, as Earthrend reads the same stat).
+charged blade fires five beams then and explodes with 60 % of its physical damage as lightning. From Blood Stance a pool lies round each blade and the
+explosions make bleed; from Sand Stance a Sand Disk stands round each, both "for as long as you hold the Skill" (`Game_POE2_PLUNGE_COATINGS`; *inferred*: the
+disk's set lasts and hits every 150 ms, so one follows the other with one wait for an enemy). With both stances the weapon set decides. Ours: the fissures' length (80 cells, as Earthrend reads the same stat).
+
+A swing at an enemy charges the blades it sweeps over as one at the ground does (`Game_POE2_SWING_CHARGES`).
 
 Ours: the fissure runs straight and at an even speed; each beam takes another of the nearest enemies; the model is drawn by lot; a
-blade goes without its closing animation. Open: spells as a source of the charge; coatings; moving a blade that would stand in another;
-the lightning share of a charged blade's explosion, Seething Metal and the supports of the blades. Not seen in the client.
+blade goes without its closing animation. Open: spells as a source of the charge; moving a blade that would stand in another;
+Seething Metal and the supports of the blades. Not seen in the client.
 
 ## Sand Disks
 
@@ -2823,7 +3114,7 @@ which the client makes itself out of the skill's stat set with `is_sand_disk_sta
   duration is the stance's coating too, the nearest enemy, the first way being the aim.
 - **Perforate** from Sand Stance: each target its drill hits for the first time sends out two, 35 degrees to either side of the drill's way
   (`0x141ef0c50`).
-- Open: the disks of Blade Plunge from Sand Stance, disks that return, spirals and novas. Not seen in the client: it needs
+- Open: disks that return, spirals and novas. Not seen in the client: it needs
   the further stat set in the skill's record.
 
 ## Ready Stance
@@ -2848,8 +3139,28 @@ stun. The player walks at half speed in it.
 - A stat set's `supplementary_stat_container_attack_speed_+%_final` multiplies the attack speed; the main set's is in gems.json's `attackSpeed`.
 - The conditions `is_readied_or_skill_used_from_readied` and `has_used_a_skill_from_readied_stance_recently` (4 s) come from it.
 
-Ours: 300 ms after the key was let go a use still comes from the stance (GameConstants ReadiedStancePostBufferTimeMs). Open: Blood Stance
-by a consumed Parry, Sand Stance by a Heavy Stun of the primed, the movement penalty stats. Not seen in the client.
+Ours: 300 ms after the key was let go a use still comes from the stance (GameConstants ReadiedStancePostBufferTimeMs). The
+attack's own hits earn it too, without a charge: Blood Stance where it consumed Parried, Sand Stance where it stunned an enemy heavily, each
+for the gem that can enter that stance (Bloodied Blade, Sand Scour, Gladiator's Prowess both). Open: the movement penalty stats. Not seen in the client.
+
+**Worldcutter** (`InstanceSessionPoe2.Worldcutter.cs`, build 27643583 `0x141ece270`, `Metadata/Skills/sword_slam/world_cutter.geal`): one blow along a line that grows
+with each stage; the channel ends 1 s after the last. From Blood Stance pools of Blood Ground lie on the line, the first 15 cells ahead, each two radii less
+35 % further; from Sand Stance a wall of wind stands on it for 1.2 s and hits each enemy once in 0.15 s. ActiveSkills names the .geal of a skill in its column 39.
+
+**Cross Slash** (`0x141eca700`, `0x141eca840`): two gouges through one place `wolf_cross_slash_offset` cells ahead, each the radius long to both
+sides of it and turned by half of `wolf_cross_slash_angle`, one at each contact. A Marked enemy that both strike has its mark activated and
+sends the second set out as a shockwave 150 ms later. Ice Fragments within `ice_chunk_refire_search_radius` of the crossing fly through it, 20 to 50
+past it, and go off at the first enemy met (build 27643583 `0x141ed3650`; their flight takes no time here, ours).
+
+**Viper's Bite** (`0x141ff4710`, `0x141ff4830`, viper_bite.geal): regular poison becomes Necrotic and lasts its whole time again. The server
+marks an enemy with `is_primed_for_vipers_bite` while its regular poison is to deal 10 % of its ailment threshold; the client highlights it and,
+when it is stabbed, makes the serpent itself, 50 ms later. It bites at 0 and 199 ms of its clip and grows with each enemy it kills
+(`viper_bite_serpent_area_+%_final`). The second serpent of the alternate quality is rolled from the use's numbers, as the client does; which
+enemy it takes when several are in reach is ours.
+
+**Cobra Lash** chains six times from the first poisoned target it hits, to a random side when nobody is near, and carries that target's regular
+poisons on. **Pestilent Volley**'s knives explode 0.6 s after they lodge, wider and with a gas cloud of the strongest poison only in a poisoned
+target; a knife that lodges in nothing does not explode here (open). **Wing Blast**'s shockwave comes from an enemy it stuns heavily.
 
 **Defensive Stance** gives its guard (5 % of maximum life and 5, for 4 s) as the stance begins. **Cleaving Stance** gives the skill used from
 the supported skill's stance 25 % increased area; the client has no reader of that stat.
@@ -2879,7 +3190,13 @@ the buffs always_coated_in_blood and blood_loss_tracker.
 
 An ignite of a weapon with `local_ignite_proliferation_radius` spreads within that radius x the area radius modifiers (0x142799e30) to
 enemies that stay there for 0.5 s; with `ignite_faster_burn_%_applies_to_ignite_proliferation_delay_ms` that time is divided by 1 + the
-ignite's faster burning (0x14279a1e0).
+ignite's faster burning (0x14279a1e0). A skill has a radius and a delay of its own (`active_skill_ignite_proliferation_radius`, `..._delay_ms`:
+Phantasmal Arrow's explosion, 18 and no delay of its own). The widest of the skill's, the support's and the passives' radii counts, and the
+skill's delay stands in the half second's place (1.0.1: 0x1427ae4c0, 0x1427aeb79).
+
+A player who cannot block (`virtual_cannot_block`: `cannot_block`, or `cannot_block_while_no_energy_shield` without energy shield) blocks
+nothing with a raised shield or a parry either (1.0.1: 0x141d98952). Arctic Cyclone (Shiversting) is Cyclone's action with sets of its own.
+Not in the client: whether Cyclone's gain from elemental ground counts before or after the cold gained; the server takes it after.
 
 Overgrown (`overgrow_next_plant_skill_after_spending_200_mana`): the skills' stats `..._when_wet` are the ones the client's texts call
 Overgrown. One rule for every source (rain, the Oasis, a chance, the bloom, Lifesprig): `Overgrows`, and `Overgrown` of the use. Inferred: a Plant skill's own mana counts towards the next one.
@@ -2907,6 +3224,9 @@ level and constant stats, its flags as 1, and for each ignored stat the negative
 20 % make 100; every set that deals the damage of a skill whose main set deals none ignores `base_deal_no_damage`; Volcano's stones have a
 radius of -6 on the main 12.
 
+The further quality of a gem ("quality 2") is given with the gem, so its triggered part, the bolt of an ammunition and a later set have it too, and a skill's own
+ailment duration (Stormcaller Arrow, Shattering Concoction, Toxic Growth's poisons) counts for the ailments of its hits. The further quality of Hailstorm Rounds and Lunar Assault (`active_skill_freeze_duration_+%_final`) multiplies the length of their freezes. An aftershock of Supercharged Slam is a hit of the second set.
+
 Monsters: the server reads their further sets nowhere but in the late bosses (`bosses_late.py` composes them the same way). 66 monster skills
 have further sets with another share of the damage (a combo's later strikes 80 % to 40 %, a slam's explosion 150 % and more); a strike
 has the main set's share on our server unless a boss script gives it another. Which strike takes which set is not known.
@@ -2930,13 +3250,14 @@ a step of 30 degrees to one side and the other in turn, or all evenly round with
 - **Crater**: where a leap lands, `TriggeredCraterPlayer` at the gem's level opens three fissures, evenly spaced from an angle of 0 to 180
   degrees on and each up to 20 to either side (`0x141fbf98a`), as long as the area radius. The client rolls the angles from the
   triggered action's sequence, and the server with the same key. The limit is
-  `support_fissure_on_landing_maximum_fissure_count` (9) and `virtual_total_limit_+` together, with `skill_has_double_limit` twice that (`0x1427faa90`). Not
-  built: the fissures are gone at once here, so the limit and the 10 s of duration count for nothing yet.
+  `support_fissure_on_landing_maximum_fissure_count` (9) and `virtual_total_limit_+` together, with `skill_has_double_limit` twice that (`0x1427faa90`). The
+  fissures are gone at once here, so the limit and the 10 s of duration count for nothing: no text and not the action (vtable `0x1438328b8`) says
+  what one that stands does. Only Molten Fissures aftershock, and Crater's are not called so.
 
 - **Stomping Ground**: each step the player takes in a supported skill's clip (its events `footstepleft` and `footstepright`,
   `player-clips.json` "steps") triggers `StompingGroundShockwavePlayer` at the gem's level round the player. Done for the leaps and the jumps
-  back, Stampede's run and Shield Charge's run and end (that its clip keeps pace with the movement speed as Stampede's does is inferred).
-  Open: the other runs.
+  back, Stampede's run, Rampage, Gathering Storm's charge and end, and Shield Charge's run and end (that its clip keeps pace with the
+  movement speed as Stampede's does is inferred). The clips of Pounce, Rending Dash, Skewer and Shroud have no step event.
 - **Brambleslam** (`InstanceSessionPoe2.Caltrops.cs`): each impact of a slam grows three brambles (`TriggeredBrambleslamPlayer` at the gem's level)
   inside the slam's own radius (`0x141e74496`): each from a third of it out, 0.9 of it over the root of their number apart, by eight tries for
   each; one place that cannot be walked on or seen by the player ends the asking for room (`0x141fbd2c0`). The client gets the radius as
@@ -2979,7 +3300,8 @@ Engulfed in Darkness that explodes leaves a remnant of 3 Darkness.
 Ambushing skills count as consuming the maximum Darkness and take none, Shades do not expire, and Eclipse gains no Glory. Darkness gained is
 80 % less. After 3 s the Darkness drains, by the first rate more each second; the skill ends with the last of it. Ours: the drain does not wait
 for the 30 s without a gain, and a Shade past its own time goes when Eclipse ends.
-Open: Ambushing attacks do not spend it yet (needs Stealth), Impales on Engulfed enemies. Not seen in the client.
+The client uses it on herself, and its action (AddBuffToTarget, 1.0.1: `0x141d99db0`) does not start without a target that lives, so the start names her.
+Open: Ambushing attacks do not spend it yet (needs Stealth), Impales on Engulfed enemies.
 
 ## Shades
 
@@ -3017,10 +3339,15 @@ action as a mirage does. The settings are in the skills' .geal files.
 Charged Staff, Ancestral Warrior Totem, Spell Totem. The rule is ours, from the stats' names; the client's own reader is not read, and the
 client sends the use without charges. The check spends nothing. With Ancestral Bond a totem skill needs none.
 
-Echoing Strikes is refused always. It has no server code, and answered with a plain 0x1c8 it ended the client within 0.3 s: 0x141c2ace0
+Echoing Strikes is built (`InstanceSessionPoe2.EchoingStrikes.cs`, `EchoingStrikesPoe2Tests`) and refused until the lab has cast it
+(`Game_POE2_UNTRIED=EchoingStrikesPlayer`). The next Strike of the player's own is echoed by one afterimage and one more per Frenzy Charge
+the use consumed (`0x141cbb8f0`); it waits 10 s. The client adds these to the clone of Ready Stance in one count (`0x141d91760`) and picks
+the targets of all from one shuffled list (`0x142329e90`), so the server does too. Open: when the spawn delay of an afterimage
+(250 ms without one in the data) begins; the server lets it strike with the strike itself.
+As it had no server code, a plain 0x1c8 ended the client within 0.3 s: 0x141c2ace0
 copies the running action and calls the copy's vtable slot +0x6a8 (0x141cab280), which uses the component at +0x4a0 (0x141d82b40)
-without a check, and it was null: the skill's record lacked stat 0x66bc `virtual_base_number_of_empowers_given_by_this_skill`. A record with it
-is on the branch of the minions (b0293994); the refusal stays until the skill was cast with it in the real client.
+without a check, and it was null: the skill's record lacked stat 0x66bc `virtual_base_number_of_empowers_given_by_this_skill`. The
+record has it now.
 
 ## Glory of a gem's own skill
 
@@ -3035,7 +3362,7 @@ number in single precision, needed × (100 + `difficulty_of_meeting_conditional_
 / 100 (`0x1427c0b70`); that of Combo is multiplied by the first only (`0x1423db0ae`), so the record carries that stat. A use that meets the
 requirement gives the further one for 10 s; that one takes no Glory or Combo and gives none. The client asks no requirement while the
 player has the buff `skill_additional_usage_condition_usages` with the skill's id, its ActionTypes hash and a stack count that is not 0
-(`0x141c1ba9c`, compared in `0x1420cb8b0`), so the server sends one for each skill, with the uses left as the count, once `Game_POE2_UNTRIED=skill_additional_usage_condition_usages` opens it (not seen).
+(`0x141c1ba9c`, compared in `0x1420cb8b0`), so the server sends one for each skill, with the uses left as the count (not seen in the real client; `Game_POE2_UNTRIED=-skill_additional_usage_condition_usages` closes it).
 
 Open, and such a skill is not held back: Glory from Ward (Skyfall), chaos hits (Archon of Chayula), Armour Break (Hammer of Ngamahu), life spent and kills (supports); a support that makes
 another skill need Glory. A monster killed by the hit that would stun it heavily gives none. Not seen in the client.
@@ -3203,6 +3530,27 @@ Each works from the weapon and, in the tests, as a gem. Build 27491293.
   1, before the contact) and the blast (byte 0, the target, a byte that picks one of two effects; which is not known, 0 sent). Inferred: the
   life is added to the base damage; Dark Pact's share is of the life the minion has, Abyssal Pact's text says "maximum"; which minion it is.
 
+- **Supporting Fire** (`.SupportingFire.cs`; the Tactician's Unleash Hell!): one Artillery Squad, undamageable, immobile (its .ot) and without an
+  AI. Its Command, Death From Above, is the client's action DeathFromAbove, which works the volleys out itself (1.0.1): from the contact on the
+  first after 0.5 s (`0x141c5f250`), six in all, 750 ms apart (`0x141c5f1f6`), each where the enemy the flare holds is by then. A volley
+  (`0x141c5f340`) covers a rectangle round the flare, the first radius long (14 metres) on the line from the squad to the aim and the second wide
+  (the .csd: "Volley length", "Volley width"); its hits begin 0.3 s after it is let go (`0x141674de6`) and pass from the near end to the far one
+  in 0.5 s (`0x141c6be00`), with a clear line to the flare. `explosion_delay_ms` is not read there. 1 % damage for each Strength, 1 % area for
+  each 3 Dexterity. Ours: the squad stands on the player's cell when it is commanded.
+- **Liberator's Chariot** (`.LiberatorsChariot.cs`; the Knight's Glorious Entrance; action MountedCharge, 1.0.1 vtable `0x143a12db0`): half a
+  second after the use he rides at his movement speed, 30 % increased, turning 90 degrees a second (`mounted_charge.geal`, `0x14220c352`) towards
+  the cell aimed at, straight on within 100 units of it. Who comes within the area of him is hit once a ride (`0x141ef7a50`). A cell of a walk
+  value below 2 on the line of 275 units ahead (`0x141ef6c34`) is the crash: 0x30e with the byte 1 for the action itself (`0x141ef7560`), and the
+  second set's hit there. Let go with an enemy within 20 cells of that place it explodes too, which the client finds out itself (`0x141ef55d0`).
+  Its banner (buff `kansei_drift_banner`) goes with him and stays 10 s where the ride ended; the Standards work twice as fast while he rides.
+  Not done: the standard is not drawn. Ours: a banner that stood goes when the ride begins.
+- **Queen's Procession** (`.QueensProcession.cs`; the Ritualist's Devotion to the King; buff `queens_procession_reservation`): the dodge key still
+  asks for the roll (`0x1401aea14`), half a metre longer, and the client draws the swarm from `dodge_roll_is_replaced_by_locusts`, which its roll
+  and sprint read (`0x142837220`, `0x141eef2b1`). While he sprints, turning 300 degrees a second for 150, the swarm hits all within 3.5 metres every
+  0.3 s (cooldown recovery shortens it) with two Impales. If it hits anybody he takes the level's physical hit, with 300 % more stun buildup, and a
+  Swarm's Advance (`accumulated_locusts_stacks`, at most 50), each 2 % more damage of the swarm. Others' hits neither stun him nor end the sprint;
+  his own can fell him. The buildup does not empty while he sprints or has a stack; the stacks go 4 s after the sprint. Inferred: his own hit
+  meets his armour and is neither evaded nor blocked. Ours: the first hit comes one interval after the sprint has begun.
 - **Spiralling Conspiracy** (`.RavenFlock.cs`; Perching Staff): one undamageable minion without an AI; the damage over time is dealt round the
   player, with 5 % more damage and area for each raven (buff `tangmazu_raven`, at most 30). The buff `tangmazu_raven_flock` on a monster holds
   what it takes a minute. Its Command, Mad Flight, needs ten ravens and hits the ground between two mirrors (secondary radius: 7 metres apart,
@@ -3279,8 +3627,13 @@ The client takes a skill's stats from the record alone. Found missing on 2026-12
   - **A grenade's own fuse** (`grenade_fuse_duration` of the main list) is sent too, with the supports and the player's fuse as the
     server counts it: the client's action has no other source for it (`0x141d3f800`), and without it bursts a grenade where its flight
     ends, before the server's hit. Not sent for Cluster Grenade and the melee
-    launcher while they are refused (`HangRefused`; sent once `Game_POE2_UNTRIED` names them). Off with `Game_POE2_GRENADE_FUSE=0`. Not seen live: a filmed
-    grenade has to burst when the server's hit lands.
+    launcher while they are refused (`HangRefused`; sent once `Game_POE2_UNTRIED` names them). Off with `Game_POE2_GRENADE_FUSE=0`.
+  - **That a grenade bounces** (`skill_is_grenade_skill`, `ballistic_projectiles_always_bounce`, and Adhesive Grenades'
+    `grenade_skill_does_not_bounce_off_ground`) is sent as well. The client asks the record at each touch (1.0.1: `0x141d13d80`,
+    `0x141d162c0`); told nothing, it ends the grenade at the first one, whatever the fuse. Filmed with the fuse alone: Explosive Grenade came
+    down 27 cells away and burst 0.1 to 0.2 s later, 2.5 s before the server's hit. Off with `Game_POE2_GRENADE_BOUNCE=0`. Not seen
+    live with it: a filmed grenade has to bounce and to burst when the server's hit lands. Open: the server still hits at the aim, not where the
+    grenade comes to rest, and Explosive Fervour's `grenades_explode_on_impact` is told by no record.
   - A weapon's own attack or spell (Sword Slash) has the lists too, without the player's areas and durations.
 
 Seen in the real client with the fix (1d9f9726): Frost Bomb pulses and bursts without a crash, Ice Nova's light goes. Not yet seen:
@@ -3290,7 +3643,7 @@ the action stats, Flame Wall's wall among them. Frost Bomb's frost was still on 
 more with each further use time, four at most; let go before the first and there is no volcano. The server used to play it as single
 casts, so each repeat restarted the client's action and nothing was ever drawn. Let go, it erupts (+150 % damage and 4 more
 projectiles for each further stage), stands for its duration with one projectile every 500 ms, and throws the slam set's projectiles
-at each slam, ten at most. The client makes the object and the projectiles; where they land is drawn from the action's sequence, and
+at each slam, ten at most. How many the eruption and a slam throw is their own set's `base_number_of_projectiles`; the first set has none. The client makes the object and the projectiles; where they land is drawn from the action's sequence, and
 the server draws the same cells (`0x141f4dec0`). Not proven in the client: the picture, the standing action's clone index (2), and
 the time in the air, which is the ground distance at the projectile's speed (the mortar arc is not read). The client moves a landing
 cell that a wall blocks (`0x141f4bce0`); the server does not.
@@ -3364,8 +3717,8 @@ sheet the state's value takes the place of the sum under the same name, so the t
 - **Others**: infusions a supported skill may not consume (in the skill's record), Feral without a talisman, no blocking, immobilised, the
   heavy stun bar that stays, the next boosted slam.
 - **Not sent**: `total_weapon_swap_duration_ms` is 0 in the data (Character.ot) whatever the swap speed; at 0 the client swaps at once, as the
-  server does. `virtual_phase_through_objects`: the dodge roll reads the item's own stat. `dodge_roll_is_replaced_by_locusts`: Queen's
-  Procession has no server code, and with the stat alone the dodge key would ask for a skill that nothing answers.
+  server does. `virtual_phase_through_objects`: the dodge roll reads the item's own stat. `dodge_roll_is_replaced_by_locusts`: sent only
+  with Queen's Procession itself (below).
 
 Not seen live.
 
@@ -3398,8 +3751,16 @@ Not seen live.
 - **Enduring Legacy** (The Fallen Formation, `InstanceSessionPoe2.EnduringLegacy.cs`): takes banner gems in its sockets. Each reserves 60 Spirit, not its own
   30 besides, and its aura is around you with the magnitude and area of the skill's level, without Glory. Inferred: a placed banner of the same kind
   counts alone, the item's supports apply to the banner.
-- Skill id: class 100, the equipment inventory's code << 22, the number of the nested skill << 16 (client 0x1422d2070, codes 0x14229e9b0).
-  On the server a granted skill's place is number << 4 | equipment row (`ModSkillPlaces`, `ModSkillOf(place)`). Its supports are saved
+- **Cast on Block (Svalinn), Cast on Charm Use (Bijouborne) and Spellslinger (an amulet's modifier)**: a spell gem goes into the item's own socket and is triggered as from the
+  gem (`ItemMetas`, `SocketsInto`, `NestedGems`), with its level, quality and the supports beside it. A gem's attributes and level are asked for.
+  Not played from items: Thundergod's Wrath and Curse on Block, which the server does not play from a gem either.
+- **Cast on Charm Use** (`EnergyOfCharm`): 2 energy for each charge that a charm's use takes, none for a use that takes none (paid with mana, kept by
+  chance, free). Its spells go at the enemy that brought the charm on: whose hit, curse or stun it was, or who died. Inferred: at the player's own place
+  when no enemy did, and the last enemy to hit is the one that stunned. Not seen in the client yet.
+- Skill id: class 100, the equipment inventory's code << 22, the number of the nested skill << 16 (client 0x1422d2070, codes 0x14229e9b0);
+  one in its socket has (socket + 1) << 8 besides, as in a meta gem (build 27643583: 0x1422ebaf0, codes 0x1422b8440).
+  Weapon set III has the codes 7 and 8.
+  On the server a granted skill's place is number << 4 | equipment row, with 11 to 13 for the rows above 15 (`ModSkillPlaces`, `ModSkillOf(place)`). Its supports are saved
   under number << 4 | socket, and its experience by number where it differs from the item level's.
 - Its level follows the item level, and its sockets for supports the level of its gem (2, 3 from level 10, 4 from 15, 5 from 20:
   GrantedSkillSocketNumbers, `Poe2ModSkills.SocketsAt`). That the table means the gem's own level is from the web (poe2wiki.net/wiki/Gem_socket,
@@ -3409,9 +3770,9 @@ Not seen live.
 - A support in a socket that the level no longer gives stays in the item and in its save, does nothing, and can be taken out, not put
   back (ours). With two skills on an item, supports of the second are lost when the item is loaded with the switch off again.
 - A grant counts only when the server plays the skill (`PlaysGranted`). Any other is refused with a line in the log, and does not
-  roll as a desecrated modifier of The Unborn Lich. The 32 refused on weapons and off-hand items are named in
+  roll as a desecrated modifier of The Unborn Lich. Those refused on weapons and off-hand items are named in
   `ModSkillsPoe2Tests`; a skill that is switched on, an ammunition, or an empowerment needs code of its own first.
-- Attacks (`ItemAttacks`, 15 of the 32): with `Game_POE2_UNTRIED=all` or by name their items grant them, and the attacks' general ways
+- Attacks (`ItemAttacks`): with `Game_POE2_UNTRIED=all` or by name their items grant them, and the attacks' general ways
   play their hits, not the rest of their texts. Off until the lab has used one.
 - Skills that a unique weapon triggers (`ItemSkills`: Anchor Drop, Ember Fusillade, the Surges, Raise Husk and eight more) are off in the same way
   (`ItemSkillsUnseen`): no client has been sent one from its item. One that did well in the lab comes out of the list.
@@ -3454,6 +3815,10 @@ Not seen live.
 - The server reads the base's skill as its gem at that level (`GemOf`), so damage, cost and cooldown are the gem's.
 - Parry, Raise Shield and Spear Throw come from an implicit and follow the same rule (`ImplicitSkillLevel`). That Parry and Raise Shield have
   levels 1 to 20 is from the patch note of 1.0.0 (poe2db.tw/us/Parry) and gems.json; that the item level sets them is inferred.
+- A shield's Raise Shield and a buckler's Parry are sent as a gem in the item, with the level above and that level's support sockets
+  (`Poe2GrantedSkillItems.OfShield`, 1.0.1; `Game_POE2_GRANTED_SKILL_ITEMS=0` leaves them out). The client's skill panel makes its rows of such gems alone
+  (`0x140bfae10`). That they have sockets is inferred: Shattering Parry supports no skill an uncut gem makes. Not yet: a blade that parries, a spear's
+  throw. `SupportShieldsPoe2Tests`. A craft keeps the supports in a base's own skill (`Poe2ModSkills.Nest`).
 - `OwnSkillGems(item, type)` lists the gems an item has by itself, with their levels, for whoever nests them.
 - Chaos Bolt (Withered, Torture and Critical Wand) inflicts Withered with each hit: 1 stack at levels 1 to 9, 2 from 10, 3 from 19, for 4 seconds.
 - With `Game_POE2_GRANTED_SKILL_ITEMS` enabled (the default), the item carries its own skill gem and support sockets.
@@ -3513,8 +3878,8 @@ in the real client.
 | Eonyr's Thunder | Voltaic Fulmination on corpses at the landing of a slam | corpses are looked for before the slam's own hit |
 | Xibaqua's Rending | Fiery Reclamation | |
 | Sevira's Devotion | Blood Nova: 25 % of current life as its base damage, then its Blood Ground | the life is the player's |
-| Darktongue's Reproach | Bone Spire on hitting a Pinned enemy; no pin of its own | |
-| Greatwolf's Bane | Bloodmoon Beams on the next attacks after an endurance charge | |
+| Darktongue's Reproach | Bone Spire on hitting a Pinned enemy, which consumes the pin (GemEffects SupportText); no pin of its own | |
+| Greatwolf's Bane | Bloodmoon Beams on the next attacks after an endurance charge of the supported skill (Boneshatter, Perfected Endurance and Magma Barrier name the skill with the charge they give) | |
 | Solerai's Spite | the Sun takes the ignite and gives it to whom it meets | each enemy once; it goes to the nearest without it; nothing is consumed during the cooldown |
 | Trickster's Shard | Fractured Mimics, which all cast when the limit is reached, at 50 % of the damage | they cast at once, each at the place its own spell was aimed at |
 | Mórrigan's Insight | Nature's Exchange: Guard and cold thorns for the enemy's Freeze | |
@@ -3526,7 +3891,7 @@ Undoing: a Witchtoad every 0.25 s, up to four an area with the limits' supports 
 Inferred: a curse that ends early ends the Pacification, and the 8 seconds begin there; an Annihilation's damage goes in equal parts to the types
 of the curse gem, its first hit is at once; the toads' limit is of those that live, and they go with their ground.
 
-**The way of a twister** (Gale's action is Twister's class, vtable `0x143a33f38`). `0x141fac9c0` makes the whole way when it sets off: legs of 0.6
+**The way of a twister** (Gale's action is Twister's class, vtable `0x143a33f38`; both fly it; in build 27643583 it is `0x141fbd7a0`). `0x141fac9c0` makes the whole way when it sets off: legs of 0.6
 to 1.2 s, each with 400 to 800 units/s² to one side and then the other, the first begun so that it ends on the line. It flies at its Projectiles
 row's speed (`0x141d0b6e0`: 750 × 0.092 cells a second for Twister's art, which Gale has too, times projectile speed). No code of the client
 names `twister_base_movement_speed`. The rolls are a TinyMT32 over sequence, clone index, object id, repeats and the byte at +0x3a0. Gale sends its
@@ -3539,13 +3904,25 @@ dies (`0x141623820`); inferred: the end of its time and being replaced are death
 inferred: a totem is not its own ally. Khatal's Rejuvenation, Sevira's Malice, Silas' Hunger, Morgana's Tempest and Ngamahu's Fire do what their
 texts say; Ngamahu's Fire takes the charge with the use.
 
+Toxic Residue (InstanceSessionPoe2.ToxicResidue.cs): a projectile that passes a gas cloud with it always poisons, as with `global_poison_on_hit`
+(`0x1427d7b30`), and with 15 % more effect; the allies' projectiles too. The
+cloud's own poison has none of it: the client's calculator of poison effect does not read the stat (`Game_POE2_RESIDUE_COATS_ONLY`, on). Inferred: the first coat stays. Scattered Fragments (`FragmentFlies`): its
+own two distances in the place of the skill's, and a normal distribution of mean sqrt(0.5 x span^2) and deviation span / 3 (`0x141ed3bdf` to
+`0x141ed3dca`); its two speed stats do nothing here, a fragment's flight takes no time. `SupportCloudsAndFragmentsPoe2Tests`.
+
+Fragments on the client (`InstanceSessionPoe2.FragmentPlaces.cs`, `Game_POE2_FRAGMENTS_SHOWN`): the action of a Fragment skill (Escape Shot, Ice-Tipped
+Arrows, Frozen Spite, Splintering Ice, Haemocrystals, Gouge, Dismember) is sent with the place they start at, and the client fires them itself.
+Where each lands and how much longer than the skill's its fuse is (0 to 177 ms) come from the action's sequence, the fragment's number and the
+player's id (`0x141ed3a60`), so the server's lie at the same places. Before, they struck unseen. Inferred: the way the player faces, from which
+the circle is counted. Not so with Scattered Fragments. Not seen in the client yet. `SupportLineageFieldsPoe2Tests`.
+
 Twisted Pact is not sent as a triggered action: it is `AddBuffToTarget`, as Corrupted Cry, which draws nothing of its own. Pacified says "You
 cannot deal damage" (BuffDefinitions `pacify`, KeywordPopups Pacification) and nothing of damage over time that is already on its target, so
 that goes on (inferred).
 
 Open, for want of the skill on this branch: Vruun's Aftermath and Frost Wall's crystals (`_iceWall`, a list of its own and not `_standing`);
-Lundara's Gale and Morgana's Tempest with Mana Tempest (`_tempest`), which the two supports' type Storm allows. Morgana's third stat lets it be aimed
-(`0x1427cb530`: a storm skill with `self_targeted_storm_skills_target_a_location_instead`). Batwing Brume and Stormhunt have no action on the server
+Lundara's Gale with Mana Tempest (`_tempest`), which the support's type Storm allows. Morgana's third stat lets Mana Tempest be aimed
+(`0x1427cb530`: a storm skill with `self_targeted_storm_skills_target_a_location_instead`); inferred: it stands there at once. Batwing Brume and Stormhunt have no action on the server
 at all.
 
 **Supports nobody can get** (build 27491293). Of the 730 support rows a player can get 583: 486 that an uncut gem becomes (`SkillGems` column
@@ -3602,7 +3979,7 @@ The client is told of a triggered spell by S→C `0x1f9` with the socketed skill
 for Gale Force. That it draws a socketed spell by it has not been seen in the real client.
 
 Not done, with what is missing: Cast on Dodge (2 energy per metre rolled; at what its spells go without a cause is not known), Cast
-on Minion Death (50 by the minion's Power, which is not in the known data), the item skills (Cast on Block, on Charm Use).
+on Minion Death (50 by the minion's Power, which is not in the known data), the item skill Curse on Block.
 
 ## Caster and minion regression checks
 

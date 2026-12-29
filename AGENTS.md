@@ -13,7 +13,7 @@ Work from the repository root on the PoE2 1.0.1 server. The client is frozen at 
 
 Run the [full unfiltered build and suites](Agents/GettingStarted.md#offline-checks) for the proposed merge. Do not weaken checks, fabricate private fixtures, hide failures or call a skipped test a pass. Run relevant Python tests too. After changes to map generation, compare fixed seeds and run the [private Clearfell route](Agents/docs/poe2-1.0.md#run-the-clearfell-route) when available. Clearly record any required check still missing.
 
-Keep production data paths relative to the repository root. Gateway tests share `TestEnvironment.cs` and must not change process working directories independently. Add new generated data to `scripts/re/poe2/install_data.py` and its tests. Keep staging isolated. Preserve the existing save format and test migrations with disposable copies.
+Keep production data paths relative to the repository root. Gateway tests share `TestEnvironment.cs` and must not change process working directories independently. Add new generated data to `scripts/re/poe2/install_data.py` and its tests. When you change what a generator writes, raise its file's number in `src/GameServer.Gateway/data-formats.json`, so that the Gateway tells people whose data is older. Keep staging isolated. Preserve the existing save format and test migrations with disposable copies.
 
 ## Keep private inputs local
 

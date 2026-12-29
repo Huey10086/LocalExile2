@@ -166,6 +166,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-49](https://ehco.github.io/ExileX2/#WORLD-49) | P2 | Implementation | Put coffins and tile chests at their own height | — |
 | [WORLD-50](https://ehco.github.io/ExileX2/#WORLD-50) | P1 | Investigation | Find why some seeds of the Grelwood stop | — |
 | [WORLD-51](https://ehco.github.io/ExileX2/#WORLD-51) | P1 | Live check | Compare Act 1 layouts with the client beyond three seeds | — |
+| [WORLD-52](https://ehco.github.io/ExileX2/#WORLD-52) | P1 | Live check | See monsters come and go with the player's distance in the real client | — |
 
 ### [Campaign & quests](https://ehco.github.io/ExileX2/#QUEST)
 
@@ -206,6 +207,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [QUEST-33](https://ehco.github.io/ExileX2/#QUEST-33) | P1 | Implementation | Take an Inscribed Ultimatum at the trial’s entrance | — |
 | [QUEST-34](https://ehco.github.io/ExileX2/#QUEST-34) | P1 | Investigation | Name the choices the Trialmaster offers | QUEST-32 |
 | [QUEST-35](https://ehco.github.io/ExileX2/#QUEST-35) | P2 | Investigation | Write the right boss into a ten-room trial key | — |
+| [QUEST-36](https://ehco.github.io/ExileX2/#QUEST-36) | P1 | Live check | Play the Trial of the Sekhemas and the Trial of Chaos through in the client | — |
 
 ### [Skills & supports](https://ehco.github.io/ExileX2/#SKILL)
 
@@ -556,9 +558,12 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 
 These have no tracker entry yet. [Status](Status.md) describes what is already there.
 
-- **Map encounters:** ritual altars and abysses. The server has no code for either encounter, only skills, monsters, items and
+- **Map encounters:** ritual altars and abysses. The server has the altars of Freythorn ([notes](docs/poe2-act1-bosses.md#the-ritual-altars-of-freythorn)), no code for those of maps and the Hunting Grounds, nor for abysses, only skills, monsters, items and
   the Well of Souls of those names ([what the client holds of an abyss](docs/poe2-crafting-systems.md)). Their packs come one after
   another, as a strongbox's do: from a tester, who knows the official game.
+- **Recorded areas of Act 1** (official server, 27 and 28 December 2026, 1.0.1): the Riverbank had 27 monsters in packs where its table says 60; which
+  group of guards a strongbox takes (three of three took the first); the assassin's scene in G1_8 with its two rewards; the names of the vendors' tabs and
+  the price of a gamble; what falls above level 13.
 - **Gems:** meta gems and their energy, combos and seals, granted buffs (Ice Bite, Innervate, Arcane Surge), reservation
   efficiency ([gem mechanics](docs/poe2-gem-mechanics.md)).
 - **Supports in 1.0:** the renamed chain penalty, Brutality, surpassing charge chances and the 99 new supports.

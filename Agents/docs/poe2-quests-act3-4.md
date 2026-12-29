@@ -91,7 +91,7 @@ Open: who hands them over (likely the boss's death or an NPC's generic reward op
 - **Areas nobody enters**: "[DNT] Ship" (G4_ship), "[DNT-UNUSED] Precursor Forge" (G4_12), "[DNT-UNUSED] Ice Cistern" (G5_3_2),
   "[DNT] Endgame Transition" (G6_7) and the Library of Kamasa (G3_15: no connection, its access flag is NEVER_SET).
 - **Trials** (SanctumAscendancyTrialBegun, AscendancyDevice1Used, HaveAscendancy): the Trial of the Sekhemas and the
-  Trial of Chaos are not served; `Game_POE2_ASCENDANCY=1` sets an ascendancy by command (wave 101).
+  Trial of Chaos are served as [local routes](poe2-trials-local.md); `Game_POE2_ASCENDANCY=1` sets an ascendancy by command (wave 101).
 - Steps with a marker-like name and no marker in the rooms: Act4SingingCavernsEntranceSeen,
   Act4SolitaryConfinementEntranceSeen (Abandoned Prison has `IzarosPrisonProximityTrigger`, whose QuestFlags namesake
   is `VisitedIzarosPrisonAudio`, an audio flag, so it is not paired), HallsOfTheDeadEntranceSeen, RavineEntranceSeen.

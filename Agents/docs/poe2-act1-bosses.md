@@ -49,7 +49,7 @@ stance change. `Game_POE2_MILLER_RECORDED=0` brings back the script this table d
 | SwollenMillerSlam | `geometry_attack`, GroundSlam (slam_01 contact 1803 ms), melee_range_+ 45 | action | a 45 × 6 line | built, ours (shape) |
 | SwollenMillerChargeNear / MediumNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69, `base_deal_no_damage`, `shield_charge_continue_past_target` | body move | the run from the action's start to the player's cell + 0 / 25 / 50 cells at MovementSpeed × 1.69 (16 → 27 cells/s), no walk message, cut by the walk map; no hit of its own; a melee of his follows when it reaches ("Charges a short distance before swiping", web:poe2wiki) | built, off by default (`Game_POE2_SHIELD_CHARGE`: the client does not make the run; its start, stop and speed are measured, "Live client" below; ranges ours; [poe2-boss-fights-web.md](poe2-boss-fights-web.md), "ShieldCharge") |
 | TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: measured ("Live client" below), not followed; its side step is not decoded |
-| GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry); each stands on the nearest cell with room for its size (walk value above object_size, `StandingCell`), or it finds no way out | built (10 adds); the choice of the nearest cell is ours |
+| GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, of four kinds (unarmed or with an axe, each with and without Physics) as one of the two calls recorded for that threshold had them (`Game_POE2_MILLER_DROWNED_KINDS=0`: the unarmed one alone), a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry); each stands on the nearest cell with room for its size (walk value above object_size, `StandingCell`), or it finds no way out | built (10 adds); the choice of the nearest cell is ours |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours (poe2wiki gives none) |
 
 ### Charge measurements (BOSS-03)
@@ -235,7 +235,7 @@ Since 2026-12-27 the fight follows one recording of the official server (PORTING
 | MeleeMudBurrowerBite / Left / RightCleave | `melee` | action | melee | built |
 | MPAMudBurrowerBloodProj | `monster_projectile_weapon` | projectile | the shot | built (drawing: projectile agent) |
 | MudBurrowerEpicBurrowNoRetarget | `teleport` (Teleport, no `skill_behaviour_variation`), Teleport = submerge_emerge_01 (contact 1200 ms) | body move | `0x1c8` aimed at the player's cell at the cast, no target object; the estimate on that cell from the contact; a 16-cell circle there | built (circle ours; its 2.2 s ours: the clip's `geotrigger` is at 3000 ms) |
-| MudBurrowerBurrowSpam | `minotaur_burrow` (MinotaurBurrow) | body move | a circle at the player | built as recorded (dive 0.65 s over 20 cells, 60 cells a second, up in 1.0 s); MinotaurBurrow is not decoded, no untargetable time |
+| MudBurrowerBurrowSpam | `minotaur_burrow` (MinotaurBurrow) | body move | a circle at the player | built as recorded (dive 0.65 s over 20 cells, 60 cells a second, up in 1.0 s); at most 124 cells, the client drops a longer one (`Game_POE2_BURROW_REACH`); of MinotaurBurrow only that limit is decoded (PORTING-POE2.md), no untargetable time |
 | GAMudBurrowerDivePush | `geometry_spell`, row 1688 (a strip 18 wide from him to the target, grown in 400 ms), `global_knockback`, distance +20 %, `base_deal_no_damage` | part | at the dive's `dive_push` (150 ms), towards the player; the action hit with the push alone, only with `Game_POE2_PLAYER_KNOCKBACK=1` | built, not seen in the client; that the event sets it off is inferred from the names. `base_knockback_speed_+%` 50 is not modeled |
 | GAMudBurrowerHeadSlam | `geometry_attack`, GroundSlam | action | a cone | built, ours (shape) |
 | MudBurrowerGoopGT | `geometry_trigger` 355 → MPAMudBurrowerGoopSmallBall (14 waves, one per contact of spit_epic_01) | triggered projectiles | a 45-cell cone | gap: origin 6 (ahead by row +0x40) is not decoded |
@@ -302,6 +302,9 @@ has no radius.
 | Candlemass (G1_15) | the chapel, 217 × 151 | 155 | 75 | 49 % | no | **yes** |
 | Count Geonor (G1_15) | 159 × 155 | 93 | 80 | 6 % | no | **yes**, two corners |
 | the Putrid Wolf | the same | up to 163 | 80 | by where he turned | no | **yes** |
+
+The radii are those of 2026-12-28. Since then the Rotten Druid, Draven, Asinia and the Executioner have 130, by their recorded fights or chosen beside them
+(the comments in their scripts); their fields hold the player in besides.
 
 All in grid cells, straight from the boss's cell, as the rule measures. A later form's radius counts from the cell where it woke
 (`WakeDormant`), so its row has the longest way across the room. The arenas without a field keep the fault when BOSS-51 is done, whose
@@ -373,24 +376,42 @@ Transitionable to 2 (S→C 0x2f9) for the fight of the nearest boss and back to 
   vtable `0x143a96730`, reader `0x142236b30`; build 27643583: `0x143ae2428`, `0x142244cc0`). No section named: all of the model's.
 - That component takes no update (`+0xb0` is a bare `ret`): the 0x2f9 only draws the field. S→C 0x1f1 (wire 0x206) closes the ground: after the
   object header u8 1, u8 count, the sections; u8 0 gives it back (build 27643583: reader `0x142484cb0`, handler `0x142533de3`, on
-  `0x142243f50`, off `0x142244590`). "On" lays the `Hull` of the door's model over the ground, `proj_tri` for walks and shots alike.
+  `0x142243f50`, off `0x142244590`). It goes out before the 0x2f9 (recorded at the Executioner's field, 28 Dec, 1.0.1, one fight). "On" lays the `Hull` of the door's model over the ground, `proj_tri` for walks and shots alike.
 - The level gives a door its own model: `force_wall.ao` (39 cells wide), `force_wall_extra_width.ao` (65: G1_6, G1_13_2) or G3_14's
   `boss_door_forcefield.ao` (68). `Program.Poe2ArenaFields.cs` lays the same hull over grids of the session's own. With seed 1 no way leads round any of
-  the fields of the 22 areas (`ArenaFieldsPoe2Tests`). An unknown hull (no game files), or `Game_POE2_QUEST_BLOCKERS=0`: a picture on both sides.
+  the fields of the 22 areas (`ArenaFieldsPoe2Tests`). An unknown hull (no game files), `Game_POE2_QUEST_BLOCKERS=0` or `Game_POE2_ARENA_DOORS_BLOCK=0`: a picture on both sides.
 - Who stands in the doorway: `BossForceFieldDoor.ot` has `shunt_objects_away`. The client moves each body whose cell has no more room for it along the line
   across the field, as far as the longer side of its bounds, towards the nearer end first, to the first cell with room (`0x142245270`,
   `0x142245470`), but not in lockstep (world `+0x68c` = 2), which it plays here. So the server does it by the same rule and sends 0x1dd.
-- OURS: the field waits until the player is on the boss's side, and goes down when he is put outside alive (a checkpoint's travel). Our bosses
-  notice him by `MaxAgroRange`, often from outside the door (the Goblin Giant: 135 cells, the door 86 away; the Queen of Filth: 200 and 161).
-  A field that closed at once would keep him out for good. What the real server does then is not in the client. His minions that are left
-  outside are brought to him, as after a checkpoint's travel (ours too).
-- The radius that resets a fight (`BossArenaPoe2`, ours) does not count for a player whom the raised field holds in: Draven's is 75 cells and
+- The fight begins, and the field shuts, with the player inside. Recorded on the official server, 28 Dec, 1.0.1, in five fights of five: she was inside, 46 cells
+  past the field (G1_6), 68 (G1_7), 99 (G1_8), about 105 (G1_9) and 155 (G1_13_2). The server's fight therefore waits, whatever the boss's notice range, while
+  only the field's ground would part her from him (`Poe2ArenaDoors.ShutsInside`, `Game_POE2_ARENA_SHUTS_INSIDE`, on unless `0`). `ArenasWalkedIntoPoe2Tests`
+  walks into each of the campaign's areas with a field (seed 1).
+- OURS, not recorded: hit from outside he fights at once and the field waits for her; it goes down when she is put outside alive (a checkpoint's travel); his
+  minions that are left outside are brought to him, as after a checkpoint's travel.
+- The radius that resets a fight (`BossArenaPoe2`, ours) does not count for a player whom the raised field holds in: Draven's was 75 cells then and
   his door stands 105 from him, so a player at the field for 8 s started the fight again and opened it (seen live on 2026-12-28).
 - Live on build 27643583 (2026-12-28, Draven, seed 1): the client takes 0x1f1 "on" and "off". At the field the player stops at y 854 to 855 along its width
   (the door stands at 860), walking and rolling, for a minute in one go without a reset; Explosive Spear ends at it, as seen on the screen. After death
   and checkpoint it is down and comes up again behind him; after the kill he walks out. Not seen live: a body in the doorway as it rises, other bosses.
 - In G1_8 the crypt's secret door (`Poe2SwitchDoors`) and the field write into the same grids of the session's: `Poe2ArenaFields` takes the copy
   that `Poe2ClosedByDoors` made.
+- `GuillotineExecutioner/Objects/StageBlocking` (G1_13_2; `start_blocked = true`) closes the way out behind the Executioner; it opens in the frame he dies,
+  its Transitionable at 2. *Not seen in our client yet.*
+  His room comes in two forms (`exit_manor_01.arm`, `_02.arm`), StageBlocking 30 cells to one side or the other. The ground tile under both (`VillageArena_02.tdt`)
+  may be turned but not mirrored (`tiles.tst`: `I R90 R180 R270`), so 01 fits it in an unmirrored room and 02 in a mirrored one. The area's graphs and the
+  orientations of their topologies ask for the other two as well: 64 of 120 levels (seeds 2, 3 and 6), and there the wall stands on closed ground beside the gap.
+  Both halves are the client's: the recorded level has the client's tile hash, and its mirrored room (`blacksmith.arm`) has its objects on the recorded cells.
+  Nobody is shut in there, the gap is open; the way on is closed until the captive is free ([011](re/011-level-generation.md#ways-between-and-inside-areas)).
+  *Open:* no such level of the official server is recorded.
+- The Vermin Lord (G5_3_1; the Rabid King of MapSeptic has the same room) waits behind the inner field, and his arena is the square tunnel before it: his room has a
+  closed ring of 108 `BossPathMarker`s in the middle of that tunnel, which is some 38 cells wide. His entrance brings him there. The clip `turn_left_90_01_emerge` goes
+  55.2 cells ahead, 86 at his 156 % size, and his `mapboss` spot faces the ring from 86 cells away (84 in the map); it ends with a quarter turn, along the ring.
+  So the sides of the field are taken from where his entrance ends, not from where he waits (`SidesOf`, `StandsForField`), and shuts once he is through (`InstanceSessionPoe2.BossPath.cs`, `Poe2BossPath`, `Game_POE2_BOSS_PATH`,
+  on unless `0`). Before, the fight waited until she stood in the exit's room behind the ring and shut both in there; his roll (101 cells) then left it through the wall.
+  On the ring he walks from marker to marker (`FollowPath`) and begins a move only facing along it (`lock_orientation_to_path`).
+  Ours: a move is chosen only where its clip keeps him on open ground (his .ot has a section "Skill AI Checks" without content), and which way round he goes.
+  Read from the client's files and two generated levels (`BossPathPoe2Tests`); no fight of the official server is recorded. *Not seen in our client yet.*
 - The bosses' own `door_type` values are not in the client; the nearest boss of the area is the server's rule.
 - `BossForceFieldDoorVisuals` (G4_11_2) has no known trigger and is not served.
 
@@ -436,7 +457,7 @@ Transitionable to 2 (S→C 0x2f9) for the fight of the nearest boss and back to 
 | RustKingMeleeClawSwipe / WeaponSlash | `melee` | action | melee | built |
 | RustKingMeleeCombo | `melee`, Flurry; RustKingComboGT* rows (lines, stat-scaled) | action + triggered parts | a 22-cell line, three hits | action only for the parts: the stat scaling (+0x60 / +0xa4) is not decoded |
 | RustKingClawCascadeEAA | `empty_action_attack`; RustKingClawCascadeGTMedium / Far (stat-scaled lines) | action + triggered parts | a 40-cell line | action only for the parts (same) |
-| RustKingSwordRainEAA | `empty_action_attack`, Snipe | action | three circles at the player | built, ours |
+| RustKingSwordRainEAA | `empty_action_attack`, Snipe | action + nine 0x1fa of RustKingSwordRainTriggerGS (row 991, a circle of 10 cells) | nine circles in a row before him, one at each of the clip's geotrigger1 to 9 (1.34 to 1.61 s; `Game_POE2_RUST_KING_SWORDS=0`: one circle at her) | built, as recorded (28 Dec, two rains: 16 to 23 cells from him; a hit up to 10.8 cells from her). The clip's face event turns him to her from 0.314 to 0.978 s at 100 degrees a second, then he holds: 277 and 261 degrees recorded, 279 and 264 by that rule |
 | RustKingHurricaneProjectile | `geometry_projectiles_attack`, Stomp | projectile | a 60-cell cone | built, ours (shape) |
 | RustKingBossSummonSkeletonsGT | `geometry_trigger` 357 → RustKingBossSummonSkeleton (alternate_minion 1011), sword_summon_01's 18 contacts | summon at trigger points | one soldier per contact for 17 waves, evenly round him 60 → 55 cells out (no reachability test: a point in a wall moves to the nearest walkable cell) | built (17 adds) |
 | `pre_emerge_hidden` | `.ot` state | state | set at creation, cleared at aggro | built |
@@ -465,7 +486,8 @@ GeometryTriggerRustKingDaemonSummon1 to 5 (GeometryTrigger rows 346-350, RustKin
 | 5 | 5 | 0.80 s | 66-75 |
 
 So five at once and all fifteen within 3.2 s; both recordings fit within 0.05 s. The kinds are the three `RustedSoldier*Quest`
-(of thirty 11 with a sword, 9 with sword and shield, 10 with a bow: a third each is inferred; no table links them to the daemon).
+(of 75 in five calls on 27 and 28 Dec 28 with a sword, 33 with sword and shield, 14 with a bow; no table links them to the daemon. The weights 35, 35
+and 15 of the area's own pack of these soldiers, G1-rustedsoldier, fit and are served, `Game_POE2_OBELISK_KINDS`; that they apply is inferred).
 Each emerges as the Rust King's soldiers do. About 0.1 s after the last one's death the obelisk opens and drops its Runed Artifact.
 We place no daemon (nothing of it is seen) and not the `ServerEffect` object recorded at each soldier's cell, whose look is unknown.
 
@@ -481,7 +503,36 @@ the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfe
 | MMSFungusBehemothProjectile / EASFungusBehemothBarrage | `monster_mortar` / `empty_action_spell` | mortar | circles at the player | built, ours |
 | GPSFungusBehemothTreeTrunk | `geometry_projectiles_spell` | projectile | a 10-cell circle ×3.5 | built, ours |
 | FungusBehemothWarpEnemiesToSwamp | `izaro_warp` | action | a 26-cell circle | gap: the warp |
+| EASFungusBehemothTeleport | `empty_action_spell` | action | he is set down elsewhere (S→C `0x1dd`) | built, see below |
 | SOFungusBehemothSpawnPod | `spawn_object` (FungusPod1–3) | spawned object | not used (which action triggers it is server AI) | gap |
+
+### The Rotten Druid as recorded
+
+One fight on the official server, 28 Dec 2026, build 1.0.1. `BossesAct1.Fungus.cs`, `Game_POE2_FUNGUS_RECORDED` (on; 0: the script from the guides).
+
+- One action after the other, no pause (24 of 24); he walks only when nothing fits. The first is the walk to her and the blow, his only one.
+- The teleport, twice: `EASFungusBehemothTeleport`, 1.82 s, at the other place 1.28 s after its start (`tele_out`), 67.4 and 64.7 cells from the room's
+  `SwampMarker`, 111 and 77 cells from where he was. The room has no points for it; that it is a ring round the marker is ours.
+- Mortars: three shells a throw, 0.75 to 0.80 s in the air whatever the distance, spread over a disc of 15 cells round where she stood at the throw
+  (117 shells), each a hit of its own. The barrage throws nine times (1.30 to 2.50 s) and comes as soon as it is ready (three times), from between 88 and
+  70 % of his life on.
+- The trunk (once, at 33.7 %) comes down on her 4.27 s after its start. The vines' call (once, at 57.3 %) was cut by a stun: their places are ours.
+- The swamp slam shows no preference: four times ready and in reach, taken twice.
+- His first slam sets off the fourteen pits of the swamp (next section); the second found none left.
+
+### The fungal mushrooms
+
+`InstanceSessionPoe2.FungalBursts.cs`, `Game_POE2_FUNGAL_BURSTS` (on). Recorded in the same area on the official server, 28 Dec 2026, build 1.0.1.
+
+- Two placed objects of the level: `FungalBurstSpawner` (all over the woods) and `FungalBurstSpawnerFungusBehemothPit` (the swamp's fourteen). Their shared state
+  `burst` goes to 1; a pit's clip is also played by `0x1d2` (row 3, half speed) and its state `hidden` goes to 1 about 1.02 s later. None came back.
+- A mushroom bursts with the player within some 14 cells (seven at 12.8 to 14.3). A burst sets off its neighbours: links of 8.0 to 14.1 cells, not 15.3; after 0.33 s
+  between mushrooms, 0.16 to 0.36 s between pits. One mushroom burst with nobody near (cause open).
+- `FungalBurstDaemon` is made on the place 0.03 s after the burst and triggers two skills: `FungalMineExplodeBoss` (index 2) at 0.83 s, felt 0.06 s later (11 of her
+  life at level 6), and `FungalMineCaustic` (index 0) at 0.93 s, a `FungalArtillery` ground of 4 s. It is removed after 4.8 s.
+- That ground's skill names no radius. Its buff held the player at 16.7 cells and had let her go at 22.4; the server takes the art's own radius, 18.5.
+- What lights the first pits after the slam is not known. They were, 0.34 s after its start and in one frame, the pit nearest to the player and the two within 15
+  cells of it. That is the server's rule; the other eleven then follow by the chain within 0.2 s of the recorded moments.
 
 ## Lachlann of Endless Lament (G1_7, level 7)
 
@@ -493,6 +544,25 @@ the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfe
 | BitterGuySummonWife | `summon_specific_monsters_in_front` | summon | wife ghost woken | built |
 | BitterGuySummonSwarm | `summon_specific_monsters_in_front`: one BitterGuyWifeSurge, whose attack is BitterGuyWifeSwim (Dance = fly_away_01, 1666 ms: 15 contacts from 50 ms on, 120 ms apart, 168 to 1724 units ahead, then `disintegrate`) | summon, then her own action | she flies one line; a BitterGuyWifeDamage circle (radius 9) at each contact, then she is gone. Before, she chased the player and struck him every 1.7 s without a warning | built; that each contact strikes and that she is gone after it is inferred from the clip |
 | CGEBitterGuyColdGroundDegen | ground | ground | not used | gap |
+
+### Lachlann as recorded
+
+One fight on the official server, 28 Dec 2026, build 1.0.1. `BossesAct1.Lachlann.cs`, `Game_POE2_LACHLANN_RECORDED` (on; 0: the script from the guides).
+
+- He is level 9 in his area of level 7 (the area's opening message `0x21` names his row 216 at 7 and at 9; the client ends at a record of a pair it was not told), with 2813 life; the ghost, the surge and the children are 7 (recorded once; `Poe2Bosses.RecordedLevel`, `Game_POE2_LACHLANN_LEVEL`). No table
+  read so far says why: 36 other uniques of 11 areas have their area's level.
+- Five attacks in a row whatever her distance: `BitterGuySlamIntro`, `BitterGuySummonWife`, `BitterGuySummonSwarm`, `BitterGuyEmptyActionChildSummon`,
+  `BitterGuyBrutusSlam` (`BossScriptPoe2.OpensThen`). A row not in reach yet is kept: he walks on to her
+  (he may notice her 44 cells off; the first blow reaches less). Then only the sweep (five of five, 21 to 25 cells).
+- His wife's ghost (`BitterGuyWifeGhost`) is there 0.90 s after the call, stands 0.67 s and rushes at her. 8 cells off (her `maximumAttackDistance`; 8.2 recorded)
+  her action begins, the clip `circle_player_01`; she keeps those 8 cells and follows at 14 cells/s, from `stopmoving` (5.17 s) at a fifth of it, gone 7.06 s after
+  the action's start. The clip strikes 33 times (1.30, 1.50, 1.70, 1.90, 2.00 s, then each 0.1 s to 4.80): a `BitterGuyWifeDamage2` (radius 9) and cold ground at the
+  contact's own place, 15 to 24 cells from her and not turned by her way (33 of 33 recorded cells), so that her middle is safe. At `groundimpact` (6.82 s) comes her slam,
+  `BitterGuyWifeSlam`: radius 20, three times her own hit. The player of the recording stood in none of it (28 cells off at the nearest): the damage is the data's.
+  `Game_POE2_LACHLANN_GHOST_CLIP=0`: a wound where she is each 0.1 s, no slam. The official server lays a cold ground at each contact, ours only every 5 cells.
+- She, the surge and the children are unique (rarity 3, `UniqueAdds`), which takes 35 % off their hits. The surge's line is one action with 15 contacts 11 cells apart, each of
+  radius 9: who stands in it is struck by two or three. That each strikes for itself is inferred; the recorded player was never nearer than 20 cells.
+- The surge brings the wife and two children (2.36 s, gone 1.7 s later). The storm rises where she stands at 1.40 s and falls there at 2.42 s.
 
 ## Draven and Asinia (G1_8, G1_9, level 8)
 
@@ -506,7 +576,82 @@ the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfe
 | GTWifeMonsterBoneWall | `geometry_trigger` 511 → SSMWifeMonsterBoneWall (38 walls round the player) | summon at trigger points | the 38 walls (10 s at most: ours) and the storm as a 9-cell circle | the storm's own trigger (512) |
 | Spirits at 75 % | `spirits` state | state | set | built, threshold a guide's |
 
+## The Blood Basin and the Sanguar Acolyte (G1_8, level 8)
+
+`Game_POE2_BLOOD_BASIN`; Poe2BloodBasin.cs, InstanceSessionPoe2.BloodBasin.cs. Recorded once on the official server (28 Dec 2026, 1.0.1); the
+states and what they play are in bloodbasinlandmark.ot and coffinlandmark.ot. Times from the click:
+
+| Time | What |
+|---|---|
+| before | within 38 cells of the basin: `landmark_revealed` and `landmark_found` 1, the journal goes to "Use the Blood Basin" |
+| 0.99 s | `drained` 1, no more clicks (InteractionAction 0), the map icon goes to G1_8_BloodBasinInactive, flag ConquerorsCraftingBloodBasinUsed |
+| 1.65 s | the coffin opens (`activated` 1), she says "Who wakes me?" (0x1f2 on the coffin), `drained` 2 |
+| 3.70 s | the rare `AssassinConquerorsRARE` stands at the room's VampireSpawn; she acts 0.7 s later |
+| her death | `complete` 1, the flags …VampireBatKilled and …VampireBatDefeated, the Reforging Hammer among her drops; a magic Crimson Amulet, once |
+
+A MinimapIcon update is a flag byte (1: an icon follows) and the MinimapIcons row + 1, low byte first (`01 c4 04`: row 1219).
+
+Ours: a character that never picked the hammer up finds the basin full again. Not built: the four bat swarms she turns into have only what her
+skill records give; the basins of the later acts (3_11, 4_5_2, 5_8_1, 2_10_2 have the same objects); what is needed before the click, if anything.
+
+### The Praetor and his consort as recorded
+
+One fight on the official server, 28 Dec 2026, build 1.0.1. `BossesAct1.Praetors.cs`, `Game_POE2_PRAETORS_RECORDED` (on; 0: the scripts from the guides).
+
+- The medallion each stands on starts the scene (`BossMedallions/BossMedallion`, `...Tomb`; `BossIntroPoe2.Medallion`): its shared state `activated` goes to 1 as the
+  player comes within 100 cells (0.04 and 0.15 s after; at 101.6 it had not), and the boss rises 3.76 and 3.36 s later, at the `contact` of the medallion's clip
+  `open_01` (3.75 and 3.35 s), wherever she is. The scene lasts 9.97 s (his) and 10.27 s (hers).
+- Draven chooses by distance, eleven of eleven: blow at 12 cells, combo at 21 to 26, sweep at 35 to 59, lance at 42 to 71 while the sweep is not ready. Dash and
+  empowered sweep never came. On his way he is given the blow every 0.2 s until the combo is in reach: he does not walk to a combo chosen from afar.
+- The sweep and Asinia's swap carry bit 0 in the flags of their `0x1c8` (`InPlaceFlag`): they start where the boss stands (`BossMovePoe2.StartsHere`). The sweep
+  releases twelve balls at the clip's `proj` events, about 100 cells/s.
+- Asinia: runes, combo, call, swap, cage, swap, runes. The order of what is ready rests on one choice each. The swap takes her to where the player stood at its start
+  (1.12 s), slows by 30 % for 5 s and strikes at 2.13 s; the cage stands 5.4 s and thirty spears fall at its `rain` (5.29 s).
+- Under 90 % each calls the other's ghost once (at 86.9 and 75.4 %; not at 98.1 and 91.2). Hers raises three runes and a large one and came again 25.6 s later;
+  his walks up, makes one sweep of 6.18 s and is gone after 10.1 s.
+- The captured souls (`HusbandWifeSpirits`, `InstanceSessionPoe2.CapturedSouls.cs`): each rises (1.2 s) on one of the room's `SpiritSpawner` places (fourteen and
+  eleven) and walks at the boss with 7 cells/s. From 20.6 cells (both that arrived) it does `EASHusbandMonsterConsumeSpirit` at him, is gone 0.66 s later, and his
+  shared state `spirits` rises by one: his glow in the client's file, no change of his stats. The rest die 2.7 and 3.0 s after him. Seven rose in his fight
+  (at 44, 39, 38, 27, 23.5, 18 and 2 % of his life), two in hers (35 and 8 %). What calls them is not known; the server takes those shares. The file also has a
+  state `max` (a stronger body), never seen: not built.
+- None of the four is glided to the server's cell (as no boss is: `Game_POE2_BOSS_NO_GLIDE`). With the glide our client let Draven slide 9 and 26 cells within 0.23 s after two
+  combos (one fight, 29 Dec 2026).
+
 ## The Crowbell (G1_11, level 10)
+
+His fight goes through three arenas (`Poe2CrowbellArena`, `InstanceSessionPoe2.CrowbellCourse.cs`, `Act1BossScripts.CrowbellArenaScript`; on, off with
+`Game_POE2_CROWBELL_COURSE=0`). Recorded on the official server, 28 Dec, 1.0.1: the first change in two fights, the rest in one. It needs the room's gates,
+bell, triggers and markers, so a map copy of him keeps the older script (the table below).
+
+| Step | What happens | Values |
+|---|---|---|
+| She comes | `EinharTrapGate1` opens (`open` 1); later it shuts behind her (2) as `EinharTrapGate2` opens (2) | 148 cells from the first, 50 from the second |
+| He waits | created with the eight stats of `hidden_monster` (136, 715, 869, 1175, 5959, 6818, 6819, 17885), all 1; the rise sets them to 0. `Game_POE2_CROWBELL_BORN_HIDDEN=0`: they come with the buff some frames later | from his creation |
+| He rises | ChangeToStance1Immediate out of `hidden_monster`, the order at himself (flags `0x880`) with a `0x1ca`; all states (`0x2f9`: the bar, `first_aggro`, `hiddenz` 0) and the buff of his first six seconds at its end. Order, `0x1ca` and the stance's `0x1da` name his own update in their header (phase `0x10` steps 0 and 6; a frame later phase `0x09` step 2), as recorded; `Game_POE2_CROWBELL_OWN_UPDATE=0`: before the frame's updates. Our client does not play the ordered rise either way (he goes straight to stance 1's idle; cause open), so he is made anew in the middle of it (`Game_POE2_CROWBELL_REBORN_RISING=0`: the recorded order): in that frame only `0x2fa` and `0x2f7`, his heading and the running rise in the record, the stance and his buffs a frame later. That works only when both are done at the frame's end (header cause `0xffffffff`, as recorded for every creation): seen in our client, 29 Dec, the rise plays (4.0 s) and he walks 0.1 s after his first order; made before the frame's updates the rise plays too, but then he does not walk (4 of 4). Open: he is not drawn for about 0.28 s after the new creation | at 48 cells; 4.03 s |
+| First arena | slash, swipe, combo, double slam | not below 80 % (stat 3041, `cannot_drop_below_%_life`) |
+| 85 % | his attack ends, Emerge2 (2.0 s), he runs along the `CrowbellPath1` markers to `BossTargetMarkerSerialized` | 38 x 1.25 = 47.5 cells/s; a new Move (0x1c8) every 6 frames; floor 55 % |
+| At the gate | ChangeToStance4Immediate: he bangs on it, hidden and out of reach, until she is near `MiddleArenaTrigger` | no limit in time; 52 cells |
+| Second arena | the second gate shuts, ChangeToStance2Immediate (2.02 s, `enrage` 1 after 0.76 s): the enraged attacks and SlamWave | floor 35 % |
+| 45 % | the second gate opens, ChangeToStance1Immediate (1.98 s), a walk to the bell, ChangeToStance3Immediate (3.33 s, the bell off its frame after 1.684 s) | floor 5 % |
+| The first gate | CrowbellSmashDoor (4.02 s; flags 0 and a `0x1ca`, both in his own update, phase `0x0a` steps 0 and 9, as recorded; with `Game_POE2_CROWBELL_OWN_UPDATE=0` `0x408`; he needs no clear line for it, and his skill's record must say so (`skill_no_los_required`, `Game_POE2_NO_LINE_STAT`): seen in our client 2 of 2 with it, 0 of 1 without), the gate breaks (`open` 3) after 0.853 s; he runs along `CrowbellPath2` to its end and hides | hides 14 cells before the end |
+| Third arena | near `FinalArenaTrigger` he stands up at once, `BossRootDoor` shuts until he falls: the bell's attacks | 32 cells; no floor |
+
+- While he changes he has the buffs kitava_heart_damage_taken, phasing_buff and sprinting, and cannot be stunned. He takes 20 % of all damage: the buff's value is in
+  no message and not in the client's data. The same buff begins at 0.20 on ritual monsters (315 hits); his own hits gave 0.21 and 0.16 to 0.22.
+- He never leapt or charged in the 49 attacks recorded, though she stood up to 60 cells off. SlamWave came in his rage only.
+- He walks to his attacks by their own orders (`InstanceSessionPoe2.BossOrders.cs`, `BossScriptPoe2.ByOrder`, off with `Game_POE2_BOSS_BY_ORDER=0`), as the
+  ordinary monsters do (PORTING-POE2.md, "A chase by orders"): the next attack is ordered as the last one ends, from any distance, and again every 6 frames
+  with a newly chosen one; in range the client begins it by itself. In all 44 rests recorded he walked or struck and never stood. With direction moves he
+  stood 0.03 to 0.32 s before each attack in our client, with the orders still 0.03 to 0.11 s (medians of the three arenas): the pauses of the shared
+  boss rules were left on for him. They are off now (`RecordedBossesPoe2.Apply`), not yet seen in the game.
+- His run is part of his speed (`CrowbellFaster`), so a slow that ends meanwhile does not take it from him on the client.
+- The order of the markers is inferred (the nearest one that is nearer to the goal, those within 13 cells of the last left out); it gives all three runs recorded.
+- Parts: SlamWaveEAA sets off CrowbellLeapSlamTriggerGA; each of the five enraged slams CrowbellDoubleSlamTriggerGA2 and CrowbellSlamWave; the bell slam, one blow
+  23.5 cells ahead, and the bell combo CrowbellBellSlamTriggerGA1 and 2.
+- Open: the ways past a shut gate (`teleport1` to `3disabled`; one player alone never needs them) are not served; after her death the official server makes a new
+  area, this one puts him and the gates back in the same one.
+
+The older script, without the arenas:
 
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
@@ -519,6 +664,31 @@ the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfe
 
 ## The King in the Mists (G1_12, level 11) and the treant
 
+### As recorded
+
+One fight on the official server (28 Dec 2026, 1.0.1): every number below is ONE sample. `KingRecordedPoe2` (BossesAct1.King.cs, `Game_POE2_KING_RECORDED`,
+on unless "0": the script from the guides, in the table further down). VoodooKingBoss2 is his human form, VoodooKingBoss3 the tree he turns into.
+
+- **Comes** 0.26 s after the last of the last altar's called monsters has died ("The ritual altars of Freythorn", below); first move 0.65 s later.
+- **Order** as recorded, with no pause between two actions; after its end it starts again (ours).
+- **Blood pools** belong to no move of his: a beam from the altar (ServerBeamEffect), the pool on her 0.5 s after it, every 5.0 s, of the tree every 6.0 s.
+- **Vine cascade** in five bursts along its line (waves 0, 3, 6 and 9 small, 10 big), **vine slam** from up to 25 cells.
+- **Effigy**: VoodooKingDeathEffigy, a monster of its own that the server had no data of; the "affliction totem" sent before is another.
+- **Hex**: a mark of 4 s. She who moves from its third second on is hit (Punishment), imprisoned for 3 s and then maimed. That standing still spares her is
+  inferred from the skill's name (HexNoMovementAllowed): she moved when it was recorded.
+- **Change** at 25 % (892 of 3567): nothing hurts him from then on, the action he is in runs out, then EASVoodooKingBecomeATree. The tree is created in that
+  moment, hidden; he goes after 10.458 s and it acts at 10.49 s.
+- **The tree walks** (18 cells a second), as he does not: from 36 cells to 28 before a slam and once from 67 to 36 before a shot. These two walks are the only rests of the fight; all else
+  begins as the action before it ends (`BossMovePoe2.WalksWithin`; `Game_POE2_WALKS_TO_MOVES=0`: it stays, and leaves the slam out).
+- **The tree** besides: six soulrends every 7.0 s, and the bug bomb (recorded once): from 1.07 s the ball hangs towards where she stood at the order, at
+  most as far as the clip's contact point (31.9 cells at his size; our client: 32.0 with her 53 away); at 3.109 s (the clip's update_ball_target) it takes her cell, leaves at 3.217 s
+  (move_all_stationary) and landed at 4.71 s, 43 cells on. Its flight is 400 units a second in space from 34.7 cells up, *fitted* to two flights (that one, and 20.2 cells in 1.08 s on our
+  client). A slow or freeze in the middle of the clip delays it, the effigy and the hex as it does on the client (`Game_POE2_KING_PARTS_SLOWED`). Where it lands it bursts and leaves five spore pods within 0.5 s, which burst
+  13.4 to 14.2 s later. Before, it burst 1.08 s after the order.
+- **Ours**: the soulrends' reach (120 cells), the angles at which pools and effigies are placed, the beam's bytes (only the length of the official one is known).
+
+### As built before
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | MPSVoodooKing2/3SpellProjectile | `monster_projectile_spell` | projectile | the shot | built (drawing: projectile agent) |
@@ -528,18 +698,115 @@ the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfe
 | EASVoodooKingSummonEffigy / DeathAuraEffigy | `empty_action_spell` | summon | totems woken | built |
 | VoodooKingTeleport | `teleport_no_los` (Teleport), teleport_01 (contact 704 ms), `teleport_additional_distance_between_self_and_target` 15 | body move | `0x1c8` aimed at his new cell, no target object; the estimate there from the contact | built; the cell is ours (the player's distance + 15, away from the player: the AI is server-side) |
 | VoodooKingDashForward / Back / Left / Right, hexes | `empty_action_spell` (move_fwd … 500 ms: a clip MoveEvent) | body move / curse | not used | gap: the clips' MoveEvents are not followed |
-| `emerge` | VoodooKingBoss2.ot: 0 hides him, 1 shows him; MovementSpeed 0 (MonsterVarieties row 2010) | state | set to 1 at aggro; he never walks | built |
-| The treant at 25 % | his EASVoodooKingBecomeATree (morph_01, 10466 ms; the .ot's TransformIntoTreant line) with the treant's Emerge (morph_01 on VoodooKingBoss3.ao, 10466 ms) | transform | his action, the treant woken with its Emerge and busy for it; at his clip's only event (`unhighlightable`, 4923 ms) `emerge` 0 and his object is removed | built, threshold a guide's; the moment he goes is inferred |
+| `emerge` | VoodooKingBoss2.ot: 0 hides him, 1 shows him; MovementSpeed 0 (MonsterVarieties row 2010) | state | 1 from his creation (recorded: 1 in his first state message, 0.02 s after it); `light`, `first_aggro`, the life bar, 0x1da and the tapering buff 0.633 s later, as his start clip ends; he never walks | built; our client did not show the start clip (four fights, 29 Dec; also not with emerge 1 from the creation), cause open. With `Game_POE2_BORN_ACTING=1` (off, not seen in the client yet) he comes out of the last altar already in it, as recorded: no 0x1c8, his fight begins in the frame of his creation and his first move 0.65 s after it; without it 0.65 s pass before the start is ordered, so his first move is that much late. Where he stands in the arena from the beginning (no altars) his start is ordered as before |
+| The treant at 25 % | his EASVoodooKingBecomeATree (morph_01, 10466 ms; the .ot's TransformIntoTreant line) with the treant's Emerge (morph_01 on VoodooKingBoss3.ao, 10466 ms) | transform | his action, the treant created with its Emerge running (sent later it stood fully grown for the whole time, two filmed fights), its first slam 0.07 s after the clip; seen rising in two filmed fights, 29 Dec; at his clip's only event (`unhighlightable`, 4923 ms) `emerge` 0 and his object is removed | built, threshold a guide's; the moment he goes is inferred |
+| How far he shoots | MPSVoodooKing2SpellProjectile, `monster_projectile_spell`: the class's 120 with its `spell_maximum_action_distance_+%` -40, 72 cells (officially used from 22 to 65) | - | up to 72. Told at the edge, one order of 30 was not begun by our client: 71.6 cells on the server, 72.6 to 75.4 in the client as it arrived, and it was not taken up when she came nearer. No number in the data is smaller | built |
+
+## The ritual altars of Freythorn
+
+`Poe2RitualAltars`, `InstanceSessionPoe2.RitualAltars.cs`, `Program.Poe2RitualAltars.cs`; `Game_POE2_RITUAL_ALTARS`, on unless "0": no altars, and the King stands in
+his arena from the start. Recorded once on the official server (28 Dec 2026, 1.0.1): three CanopyRitualAltar and the CanopyBossRitualAltar.
+
+| Step (`current_state`) | What happens |
+|---|---|
+| 0 inactive | An altar with its ring (RitualRuneObject) and light (RitualRuneLight) on one cell, and guards of the league's own kinds (6, 7, 13; the boss's 10). Every monster whose place is within 100 cells feeds it, the area's own packs too (all 25 of those within 100 cells at two altars, none from 105 on). Each death adds to the progress (0x2fe, a float, 1.111 when all are dead) and to the light's size (1 + 9.978 x progress) and leaves a BloodPool for 12 s. The boss's altar has a force field on it (BossRitualForceField, seen with one altar finished, gone with three). |
+| 1 ready | With at most four of them left (3, from 5 at once, then 4, 4 and 4 at four altars, one of them the Hunting Grounds'); the boss's with 5 of its 10 left (one case) and the other three altars finished. Only now can it be clicked (InteractionAction 1). |
+| 2 active | The click: ritual_blank_buff, RitualBlocker, the quest flag DisableAreaTransitions; from 2.0 s on the league's own that died at this altar and at those finished before stand up again, one after another: 6, 13, 26 and 36. They take 20 % of the damage at first and all of it after 6 s (315 hits), and pay 0.6, 0.4, 0.2 and no experience the more often they were called. The altar with 13 guards also made three Pitiful Fabrications (two 01, one 02). |
+| 3 finished | All called are dead (the boss's: the tree is dead). The flag is taken back, a line is spoken (not at the boss's), light and blocker go 1.02 s later, the "Summon Finn" point beside it shows. |
+
+**The calls** are the recorded ones (`Poe2RitualAltars.Calls`): of the first, second, third and last ritual of a visit each call's time, kind and place round the altar. With the guards
+fought in another order the kinds that are there take their places and the others the rest. One of the called is magic at the third (the axe man, 13th of 29) and at the last (the staff, 34th of
+36), recorded once each: life x 2.48 as any magic monster's (85 to 211, 125 to 310), and only for that call. Their modifiers were not read: here they are drawn.
+
+**The closed ring.** RitualBlocker.ao's hull is a ring of 16 corners, 24 to 27 units inside and 33 to 35 outside. The 12 bytes its creation has more than an unscaled one
+are Positioned's three scale factors. At two altars she slid along a wall 69.9 cells from the middle: with 2 cells for her body the scale is 28.8 to 30.8, built as 30. In the
+boss's ring she got 98 cells away, so its scale is at least 42; its own is not known, built as 43. The server's walk stops at the same ring (`Poe2RitualAltars.RingBlocks`).
+
+**The creations** (blob bytes, official and ours):
+
+| Object | Official (cases) | Ours | |
+|---|---|---|---|
+| RitualRuneLight | 33 (15), 45 with its size (12) | 25 and 37 | 8 more |
+| RitualBlocker | 35 (4) | 35 | 12 bytes: the scale |
+| BossRitualForceField | 24 (3) | 24 | |
+| BloodPool | 33 (70) | 22 | 11 more |
+| RitualRuneObject | 188 (12) | 158 | 30 more |
+| CanopyRitualAltar | 388 (12); finished 347, 358, 362, 362 | 162 | 226 more |
+| CanopyBossRitualAltar | 407 (3), 392 with three finished, 362 finished | 166 | 241 more |
+
+The light has no component but Positioned that could take 8 bytes, and Positioned has two ways: a fixed height (first flag byte 0x04, i32 and f32) or an exact place (0x40, two
+f32). Which was not recorded, and the altars' lines in the room files (ritual_1_01.arm and the others) set no fixed height, so ours is sent without and stands on the ground. The pool's 11 are
+the same 8 and three switches (second byte 0x02).
+Of an altar's components only Stats and Buffs can take more bytes than ours. Stats is a list of whatever numbers the server sends; the official one sends such as the client
+cannot work out itself (a pet's: `movement_velocity_+permyriad`, `currently_has_no_energy_shield`, `virtual_on_full_life`, not those of its .ot). Buffs (1.0.1: table `0x143a95618`,
+creation reader `0x1420dc6b0`) is a u16 count and for each buff, little-endian: u16 its number, u8, then `0x1420c96f0`: u16 BuffDefinitions row, u16 BuffVisuals row, u32, u32,
+u16, u32, u16, u16, u16, u32, u32, a compact number, u8, the u16 and the values of the definitions that have them, u32 count and that many u32. A buff without values is 41 bytes, and
+41 is what one finished altar has less (388 to 347). An altar not used yet has a buff with number 2, which the click takes away; which one it is was not recorded. All 130 official
+creations of these objects (28 Dec) were stored with their length only, none with its bytes: a recording that keeps them would settle it. So the client's
+code tells who writes the bytes, not what is in them, and they are not made up here. The altar's .ot and .otc read neither.
+
+Not known: the name behind the progress' hash; that some of the called were magic is not built: two of them, one at each of the last two altars (a MaleAxe with 211 life for 85, a FemaleStaff with 310 for 125), while every guard that fell was normal, so the rarity is given at the call and not kept; two cases give no chance. Where the guards stand round their altar, which altar has which guards,
+and that a second altar cannot be started during a ritual, are ours. Finished altars stay finished in an instance that keeps its monsters (`Poe2InstanceMonsters`: maps, and every area with
+`Game_POE2_PROGRESSION_RULES=1`); in one that does not, monsters and altars start anew. A ritual she leaves starts again (ours). The altars of the Hunting Grounds are not served.
 
 ## The Executioner (G1_13_2, level 13)
 
+As one recording of the official server shows him (28 Dec 2026, 1.0.1, one fight of 100 s: `seen once` below means one use in it). Code: `BossesAct1.Executioner.cs`,
+`InstanceSessionPoe2.BalconyHelpers.cs`; tests: `ExecutionerRecordedPoe2Tests`. Seen in our client in three filmed fights (29 Dec 2026, seeds 1 and 3). `Game_POE2_EXECUTIONER_RECORDED=0`: the script from the guides.
+
+His object is never glided to the server's cell (`Game_POE2_BOSS_NO_GLIDE`, for every boss and monster: PORTING-POE2.md, "No glide after an action"): the official server sends no 0x1e0 in the whole fight, for any
+monster. With the glide our client let him slide up to 22 cells in his idle clip after nearly every attack, and the blow after his leap did not play once (the cause is open, see `0x1ca` below). What a
+clip leaves between the two is not taken back; the order's cell and the client's were at most 1.4 cells apart after a walk while the glide was on (official: 2.2 at most over 106 orders).
+An action ordered in the frame in which the stance changes is told to begin after it: `0x1c8`, `0x1da`, `0x1ca` (`Game_POE2_BEGINS_AFTER_STANCE`). *Recorded* so for the leaps from the wall of those with a
+shield (22, flags 0) and with two axes (13, flags `0x1800`; ten more are told while their last action still runs, and stance and `0x1ca` come together 0.4 to 1.2 s later, as that ends), and for his blow behind him (once, 6501.183, flags `0x81`). *In our client* an order followed by a
+stance without the `0x1ca` never began: 0 of 88 in two recorded fights, 87 leaps and that blow. Those helpers stood on the wall until they died while the server had them fight below. The crossbowmen's leap, with
+no stance in its frame, played with flags `0x408` too. *Tried in our client* (29 Dec, eight shields in each form): with the `0x1ca` alone they do not leap either.
+**When in the frame a message acts** (`Game_POE2_LEAPS_WITHIN_UPDATE`, off: *tried in our client*, 29 Dec 2026, it does not help: 0 of 9 shields leapt, although order, stance and `0x1ca` came with the recorded headers and 1.02 s after the creation). *Read in the client* (1.0.1, `0x14252e190`, `0x14252dcf0`): the object header is u32 object, u32 cause, u8 phase, u16 step.
+Cause 0 (all we send otherwise) acts before any object is updated, an object's id within that one's update as soon as it is at that phase and step, `0xffffffff` after all updates. A stance message deletes an order that
+still waits (`0x142232390`, for everything but a player). *Recorded*: the 22 leaps ordered as the rise ends come 1.023 s after the creation with the helper itself as the cause, phase 10: order at step 0, stance, buff and
+stats at 8, `0x1ca` at 9. Why they do not leap, and take no later order either, is open.
+**Created in the middle of an action** (`Game_POE2_BORN_ACTING`, 1.0.1 only; `ActingPoe2`). *Seen in our client* (29 Dec 2026, two starts): 28 of 28 helpers rise, of all three kinds; ordered with a `0x1c8` 0 of 90 did. The official server sends no `0x1c8` for a helper's rise (49 of 49): it runs from the creation. A helper
+that came back into sight 0.63 s into its taunt went on from there (seen once). *Read in the client* (1.0.1): bit `0x10` of the Actor's third flag byte is the running action (`0x14254583a`), which counts as begun, so no `0x1ca`
+either. In order: u32 skill, then (`0x141c20ba0`) u16 number, u32 stamp for its hits, u32 target object, i32 x, i32 y, u16 flags, 3 x u32 kept usage conditions, 3 x u8, f32 seconds, u8 0; u8; the clip (`0x14223a330`): u8 flags
+(1 there, 2 stance, 4 index in the pool, 8 `then` part, 0x10 speed, 0x20 time), u16 row of Animation.dat, the flagged fields; u8 0 = it moves nothing (read only where the row's third bool, +0x1a, is false: Emerge and ChangeToStance1 yes, 505 of 1382 rows not); a u8 only in the middle of a StartTargetUpdateEvent; i32 0x566; then what the
+action's class reads itself: Emerge (`0x4101`) an f32, what is left of `emerge_delay_ms`; ChangeToStance1 nothing. The clip is looked up in the stance named here, and each stance's table also has its enclosing block's keys
+(`0x142079c00`). The lengths of the official records agree for a running Move (61 bytes more, 199 of the 319 records with that difference); a rise's length could not be told apart from what else those records carry.
+*Inferred*: the flags `0x880` (the Crowbell's rise order's).
+The client turns him at an attack's start to the player's own place, not to the order's cell: played after her recorded way, our clip rule ends 0.7 to 7 cells from the client.
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
-| MAASExecutionerBoss / ShortRange / TriggerSlam | `melee` | action | melee / a 60-cell line ×3.3 | built, ours (line) |
-| GAExecutionerMegaSlam, EASExecutionerGuillotineDrop, EAAExecutionerLeapSlam | `geometry_attack` / empty actions | action | circles | built, ours |
-| ExecutionerChannelledSlam | `supercharged_slam` (class ChannelledSlam), no Animation | channel | never used | crashes the client: the class's start reads the position of the `contact` event of the clip that ends the channel (0x1417b01a0 → 0x1420fe9af), and a skill without an Animation has no such clip, whatever his ACT or stance. Inferred: a leftover of the data. His charged slam is GAExecutionerMegaSlam (`1h_charge_up_slam_01`) |
-| EAAExecutionerSummonTaunt | `empty_action_spell`, Taunt | summon | minions woken | built |
-| "I grow impatient!" at 50 % | GuillotineExecutioner.act has no two-handed stance: stance2 is his pre-emerge stance, stance3 the leap's end. EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01, 2033 ms) and EASExectionerReturnTo1h (5985) are not used | script | no clip and no message of its own; he calls one helper more. The change to two hands is a leftover (inferred): the ACT names none of the rig's 2h clips and no clip for GAExecutioner2H, his line for the change is on the clip 1h_to_2h, which the ACT does not name, and the axe hung 1 to 3 m beside him while 1h_to_2h_taunt_01 ran (our client) | built, threshold ours |
+| MAASExecutionerBoss / ShortRange | `melee` | action | melee; he chooses anew every 0.198 s on his way (`BossScriptPoe2.Repicks`) | recorded |
+| MAASExecutionerBossTriggerSlam | `melee`, `attack_maximum_action_distance_+` 60 | action | standing, up to 60 cells; GAExecutionerSlam at its contact (+1.35 s) | recorded, 3 uses |
+| GAExecutionerMegaSlam | `geometry_attack` | action | circle, then ExecutionerGATriggered1 to 3 at the clip's donut1 to donut3 (+3.10, 3.24, 3.40 s) | parts recorded once |
+| EASExecutionerGuillotineDrop | `empty_action_spell` | action | a mark where she is at `guillotine_marker` (1.437 s), GAExecutionerGuillitineDrop (so spelt in the data) there at `bonk` (3.146 s) | recorded, 4 uses; which .ao the mark has is inferred from its name |
+| EAAExecutionerLeapSlam | `empty_action_attack` | action, flags 0x81 | from 58 to 68 cells; at its contact (2.378 s) GAExecutioner2H, SlamAxeImpact, SlamAxeMelee, stance3 (0x1da) and `reverse_slam` 1 | seen once (61 cells) |
+| GAExecutionerReverseSlam | `geometry_attack`, `action_do_not_face_target` | action, flags 0x81 | after the leap only, as its clip `1h_reverse_slam_01` stands in stance3 alone; strikes behind him; stance1 again | seen once |
+| EAAExecutionerSummonTaunt | `empty_action_spell` | action | calls nobody: at `summon` (2.164 s) all who wait with two axes leap in; only while one waits | recorded, 5 uses |
+| ExecutionerChannelledSlam | `supercharged_slam` (class ChannelledSlam), no Animation | channel | never used | crashes the client: the class's start reads the position of the `contact` event of the clip that ends the channel (0x1417b01a0 → 0x1420fe9af), and a skill without an Animation has no such clip. He did not use it officially either |
+| EASExecutionerChangeTo2h, EASExectionerReturnTo1h | `empty_action_spell` | - | not used: there is no second phase | recorded: neither in the whole fight. The 50 % phase was a guide's |
+
+His entrance lasts 11.25 s; until its end he is hidden and cannot be hurt, and the damage taper all bosses have begins with that end, not with the fight (6458.116 and 6469.369).
+
+**His soldiers.** They come by his life and not by his taunt: 0.03 to 0.52 s after each share, on the room's MeleeMercSpawner and RangedMercSpawner places (49 of 49, 0.0 cells off).
+
+| Life % | 90 | 80 | 70 | 60 | 50 | 45 | 40 | 35 | 30 | 25 | 20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| InfectedMercenaryAxeShieldExecutionerMinion | 4 | 4 | 2 | 2 | 1 | 2 | 3 | 2 | 2 | 1 | 2 |
+| InfectedMercenaryAxeAxeExecutionerMinion | 0 | 1 | 3 | 2 | 3 | 1 | 2 | 2 | 2 | 2 | 2 |
+| InfectedMercenaryCrossbowExecutionerMinion | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- Up there they are hidden and cannot be hurt (eight stats, all 0 from the leap on). They come with an invisible buff, number 2, and lose it (`0x1ec`) in the frame of their leap, between the stance and the stats (`Game_POE2_HELPERS_HIDDEN_BUFF`). *Recorded* for all three kinds, a man with a crossbow as he came down after his death; no `0x1eb` gives it, so it stands in the creation record (`MonsterObjectPoe2.Buffs`, *read in the client*, 1.0.1: `0x1420dc6b0`, `0x1420c96f0`; its length, 41 bytes, is confirmed by 17 official records). Which buff it is the recording does not say: `hidden_monster` is *inferred* from the stats that go to 0 with it. Not seen in our client yet.
+- Shield: Emerge (1.0 s), then ExecutionerMinionLeapSlam to 2 to 6 cells from one of the room's ExecutionerBossTargetMarkerSerialized. Two axes: it cheers every 3.70 s until his taunt.
+  Crossbow: it cheers every 3.52 s, shoots GTInfectedMercIncendiaryBolt when she is within 108 cells, and leaps in about 5 s after his death.
+- In the leap's frame each axe soldier is told its stance with S→C 0x1da: 5 with a shield (25 of 25), 4 with two axes (20 of 20). Without it the client stays in the variety's own stance2, whose
+  clips are the unarmed ones: the T-pose of ours.
+- One fight cannot tell whether the numbers are fixed or rolled, nor which of two near places they choose.
+
+His damage, read from her life with her 36 armour undone (seven plain hits, one fight): .57 to .76 of the level damage × his 400 %. That is MonsterUnique's
+`monster_rarity_damage_+%_final` −35 with the spread of 20 % (.52 to .78), which the server's bosses have.
+
+The field at the entrance and StageBlocking close the ground: "The arena's force field" above.
 
 ## Candlemass, the Living Rite (G1_15, level 15)
 

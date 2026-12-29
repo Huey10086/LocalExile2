@@ -19,7 +19,7 @@ foreach ($suite in 'Core', 'Data', 'Gateway') {
 
 The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, the Gateway suite skips tests that require game data, including three [trial route checks](docs/poe2-trials-local.md). The [data generation guide](docs/poe2-1.0.md#generate-a-private-trial-dataset) explains how to prepare a matching stage. Include [all optional inputs and the later-area audit](docs/poe2-1.0.md#run-the-complete-private-suite) to run every private check. A parameterized test can expand into several cases once its data is available.
 
-The client is frozen at [1.0.1, Steam build 27643583](ClientBuild.md). Test on that profile only. For private tests, use a stage generated from that build and the same profile for the tests, Auth and Gateway.
+The client is frozen at [1.0.1, Steam build 27643583](ClientBuild.md). Leave `Game_POE2_BUILD` unset or set it to `1.0.1`; anything else stops the servers and the tests. For private tests, use a stage generated from that build: data of another one stop the test run at once, with a message that names the folder.
 
 While you work, a quick set shows most mistakes in a small part of the time: it leaves out the test methods that take five seconds or more, which carry `[Trait("Speed", "Slow")]`.
 

@@ -31,9 +31,10 @@ Steam replaces the installation when a new patch comes out. Keep a copy of this 
 - Run the suites on this build only. Results on another build do not count as evidence.
 - Name the build in new notes that quote addresses, message IDs or table rows.
 - Notes that name an older build, such as 27491293 (1.0), are history. Check them on 27643583 before relying on them.
-- The `1.0` and `0.5.5` profiles still exist in the code but are no longer tested.
+- The code, the scripts and the tests know this build only. Both servers, the data generator and the test run stop with one message when
+  `Game_POE2_BUILD` names another client, or when the game data come from another build.
 
 ## Moving to another build
 
-Only the maintainers decide it. The move changes this page, the default in `Poe2Build.SelectProfile` and the generator's
-`selected_profile` in one pull request. The steps for the data are in [what a game update changed](docs/poe2-update-check.md).
+Only the maintainers decide it. The move changes this page, `Poe2Build` and `Poe2WireIds` in the server, and `PROFILE`,
+`BUILD` and `INDEX` in `install_data.py`, in one pull request. The steps for the data are in [what a game update changed](docs/poe2-update-check.md).

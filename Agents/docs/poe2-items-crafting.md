@@ -76,6 +76,29 @@ refused), and the distilled emotions' crafted jewel rows were missing (`source: 
 | Unidentified tiers (Tier 2–5 culling) | not done: how often they drop is not known; the item data's byte is (`Item.UnidentifiedTier`; PORTING-POE2.md, wave 67) | byte: client (0x1429070d0, 0x142abff90); culling: web:poe2wiki.net/wiki/Rarity |
 | Unique chance / weights | 0.12 % × (1 + rarity), uniform | chance: web, low confidence (the same count), weights ours; tiers are community estimates (web:poe2wiki.net/wiki/Unique_item_tier) |
 
+### Drops as recorded (up to monster level 13)
+
+Recorded on the official server, 28 and 27 December 2026, 1.0.1: 1,810 normal monsters, 18 rare ones, 12 bosses, 370 items, 250 gold piles.
+Above level 13 nothing was recorded and the table above holds. Tests: `RecordedDropsPoe2Tests`. None of it was compared in the real client yet.
+
+| What | Recorded | Switch (on; `0` turns it off) |
+|---|---|---|
+| Rarity of gear | normal monsters: none rare, 9 of 72 magic; a boss: one rare piece; a rare monster: one magic piece or more and gold (18 of 18). The Miller, the Hag, the Behemoth and the plant eater gave no rare one: their row of the monsters' drops guarantees 50 % magic items instead (client) | `Game_POE2_RECORDED_DROPS` |
+| Kinds of items | 289 gear, 14 uncut gems, 8 flasks, 4 runes, 1 charm of 370; currency 14 % of the items of a normal monster, 21 % of a rare one, 31 % of a boss; no Transmutation Shard | the same |
+| Which base | newer ones more often (weight falls to 1/e in 6 levels: a fit to 164 drops); rings and amulets seldom (the amulet's share is from ONE piece) | the same |
+| Gold | the whole part of (1 + 0.255 x level) x 0.57 to 1.43, times 1, 10 or 100: 247 of 250 piles. The line goes on above level 14: ours | `Game_POE2_RECORDED_GOLD` |
+| Given once | the chest of each area's supply camp, the Rust King's magic body armour, the messenger's chest, the Freythorn basket, the prowler's ring, the Crowbell's gem: each seen once, each with a quest flag of the client | `Game_POE2_RECORDED_REWARDS` |
+| No room in the bag | the item falls again on its cell as a new object (7 of 7) | `Game_POE2_FULL_BAG_FALLS` |
+| Unidentified wands, staves, sceptres | sent with the skill of their base (14 of 14), so priced with it | `Game_POE2_UNIDENTIFIED_SKILLS` |
+
+**Vendors** (`Game_POE2_RECORDED_VENDORS`, on; `Poe2Shops`): Renly 53 to 55 lines, Una 22, the classes by their recorded shares, item levels even from three
+below to three above the character's, 21 % normal, 78 % magic, 1.1 % rare. At a level-up a line outside the new range goes (24 of 24), another stays with
+41 % (62 of 150), a flask with half (23 of 46). From 365 lines at levels 3 to 14; above it and in the later acts the same rules hold, which is ours.
+The windows of Una and Renly name no tab (52 windows; the client numbers them "-1-", "-2-", "-3-"), and Buyback comes with the first sale, for which the
+window is sent again. A gambler names four (Weapons, Armour, Off-Hands, Jewellery) and Buyback. What a gamble costs was recorded on one visit, at level 2
+(35 lines, eight prices by kind); the table GamblePrices is not in the client's files, so these prices hold at every level, which is ours.
+Open: the gambler's limited stock, which unique monsters fill up.
+
 ### The flight of a drop
 
 On by default (`Game_POE2_DROP_FLIGHT=0` turns it off): the real client has shown it for monster drops; chests, strongboxes, thrown items and the sound were not checked there yet. An item that comes to the ground (monster, chest, strongbox, quest object,
@@ -148,14 +171,19 @@ Where the client draws the three parts of an item on the ground (build 27491293,
   turn, given to Positioned `+0x454` (`0x1420f3f80`), the angle and not the place. No code found gives it another place, so how far apart
   the official drops lie can only come from the cells the official server sends.
 
-So ten items on one cell have ten beams in one line under one column of names. Each drop of a kill, chest, strongbox or quest object, gold
-too, and an item the player throws therefore gets a cell of its own (`Poe2DropCells`, `InstanceSessionPoe2.DropCells.cs`): the place itself
+**The official server lays them on one cell** (recorded 28 December 2026, 1.0.1; 41 of 47 sources with two or more items): the items of one source
+share a cell and its gold lies on the same cell (11 of 50 heaps) or 2 to 4.5 cells from it. So one beam under a column of names is the game's own look. Bosses, chests and
+strongboxes let them fall one after the other, 0.10 to 0.13 s apart (104 of 106 gaps), the best piece last. Built that way: `Game_POE2_DROP_ONE_CELL` and
+`Game_POE2_DROPS_IN_TURN`, both on. Not seen in the real client yet.
+
+With `Game_POE2_DROP_ONE_CELL=0`, and always for an item the player throws and for a quest object's (not recorded), the older rule holds. Ten items on one
+cell have ten beams in one line under one column of names. Each drop, gold too, therefore gets a cell of its own (`Poe2DropCells`, `InstanceSessionPoe2.DropCells.cs`): the place itself
 first (a quest item before all others), then a small scatter of free cells round it to which a straight way is open, near ones first, more
 than 2 cells apart; without such room any free one; only in a full room do the rest share the place. Ten drops on open ground lie within
 6 cells, and none lies more than 15 away, inside the pickup distance. Their names may still stack: what counts is that each beam, item and the
 foot of its name's column belong together.
 
-**These distances are our choice.** No recording of the official server's drops was found. The older PoE1 side of this repository
+**These distances are our choice.** The older PoE1 side of this repository
 put them on a random ring of 3 to 6 cells, which was its own choice as well. The choice of the cells draws nothing from the random
 generator, so what drops for a seed is what dropped before.
 
@@ -173,9 +201,11 @@ make gets none.
 | Opening it | three clicks (Transitionable 1 to 4: CrackLevel1, CrackLevel2, Shatter) | stages: client (Monolith.ot); three clicks: web (poe2wiki.net/wiki/Essence_encounter) |
 | Its monsters | one of the area's packs with one rare monster, which drops the essence | "a single rare monster and several normal minions": web; which pack: ours |
 | State | per area instance: emptied when the rare monster dies; left before that, it is whole again | ours |
+| The small crystals | up to six `MiniMonolith` 14 to 30 cells from the big one, each with one of the pack's other monsters; they crack with it (`Game_POE2_SMALL_CRYSTALS`, on; needs `essence_prisons.py` run again) | recorded ONCE on the official server, 28 December 2026, 1.0.1 (six of them); how many come otherwise is not known |
+| A cold essence's helper | `MonsterEssenceModCold1` comes on the freed rare's cell as the crystal breaks and stays on it; 3.4 s later two orbs 40 to 45 cells round it, half a second apart, and 0.86 s after each thirty shots of cold out of it; gone with the rare (`Game_POE2_ESSENCE_DAEMONS`, on; needs `monster_varieties.py` and `monster_skills.py` run again) | recorded ONCE on the official server, 28 December 2026, 1.0.1 (a Lesser Essence of Ice; the rare died before the second orb's shots); the orbs' places and the count: client tables (GeometryTrigger, GeometryProjectiles). Ours: that it does it again every 3.4 s. The other essences' helpers were not recorded and are not built |
 | Component Monolith | at creation u8 corrupted, u16 the variety (HASH16), u8 count, the essences (Essences HASH32), u32 the monster's object id, all little-endian; its update the same without the essences | client (0x141914fd0, 0x1419153a0: its own class, vtable 0x143932a30; the base's readers are empty, and without this data the client ends with "Buffer Underflow") |
 | The names over the crystal | with `Game_POE2_ESSENCE_NAMES` (on; no real client has shown them; needs `varietyHashes`, so `essence_prisons.py` run again): the rare monster stands in the crystal from the entry, the crystal's data has its HASH16 and object id. Then its variety's name and the essences are written over it | client (0x140fbb330: no label without a monster of that id) |
-| The monster in the crystal | created before it, with `is_hidden_monster` (the mouse passes over it, 0x1401ef0d0) and `monster_inside_monolith`; `this.monster` of Monolith.ot set by `0x2fe`; both stats 0 when the crystal breaks, no second creation | the variable's name: client, that the server sets it: inferred (no client code has the name's hash); the two stats: inferred |
+| The monster in the crystal | created before it, with `is_hidden_monster` (the mouse passes over it, 0x1401ef0d0) and `monster_inside_monolith`; `this.monster` of Monolith.ot set by `0x2fe`; both stats 0 when the crystal breaks, no second creation | the variable's name: client. The two stats and the variable: recorded once, 28 December 2026, 1.0.1; there the variable is part of the crystal's creation (11 bytes), here a message of its own |
 
 Open: without that switch the monster does not stand in the crystal before it breaks; it has neither the
 essence's own modifier (MonsterMod) nor its toughness (`monster_difficulty_tankiness_+%`, meaning not read), and a Vaal Orb on a prison does nothing.
@@ -215,6 +245,7 @@ blockage as on, the server closes the same cells of its walk map. *Read*: Strong
 | Which kind | Strongboxes SpawnWeight among those of the area level (Chests MinLevel, MaxLevel) | client; the Expedition's variants are left out |
 | Packs of guards | 3-5, 5-7, 7-9 by level, plus the modifiers' (magic, rare) | client (number_of_packs_to_summon and the modifiers' stats) |
 | Which packs | a group of StrongboxPacks for the box, each of its rows as likely | rows and members: client; the group and the likelihood: ours (`PickGroup`). All 13 groups only with `Game_POE2_BOSSES=1`, else 10; left out for want of an attack: `LeagueAbyss/Pit/Cocoons2Abyss_legs_inheritStrongbox` |
+| Which group | the area's row in ContentCultures, whose last number is the group, by the weights in WorldAreas (`Game_POE2_STRONGBOX_CULTURE`; `strongboxes.json`, `guards`) | client; three of three recorded boxes, all in areas of the Ezomyte culture, agree. That the number means this group is read from the match |
 | Model | the kind's own; the cultures' (StrongboxVarieties) are not used | ours: no link between an area and a culture was found in the area table or the layout files read |
 | Its rarity | WorldAreaLeagueChances `_4` as weights of normal, magic, rare; the fourth is not drawn | inferred: no read of it found |
 | Its modifiers | 1-2 when magic, 4-6 when rare, fewer where the pool has no more; by weight and tag among those whose every stat the server carries out (`Mod.Works`): quantity, rarity, item level, identified, runes, more packs | pool: client; the numbers are an item's (Rarity.datc64): inferred |
@@ -222,7 +253,9 @@ blockage as on, the server closes the same cells of its walk map. *Read*: Strong
 | What they are | Researcher's currency, Cartographer's waystones, Blacksmith's weapons, Armourer's armour, Arcane caster weapons and foci, Jeweller's rings and amulets | the first two: client (KeywordPopups); the others by their name and tag: inferred |
 | Rarity a kind adds | its chest_hidden_item_rarity_+% against the plain Strongbox's of the level (Ornate +100 %) | inferred |
 | Place, and where the guards appear | open ground 60 cells from the ways in; 14 cells round the box, 10 or more from the player | ours |
-| Waves | the first pack 2 s after the click, the next when 2 guards or fewer are left, only while the player lives and is within 80 cells | one after another: from a tester, who knows the official game; the 2 s: web (allthings.how/path-of-exile-2-strongboxes); when the next one comes, and the player's part: ours |
+| Waves | the first pack 0.4 s after the box's effect, the next 0.8 to 1.3 s apart whatever was killed, 20 to 70 cells from the box; the items 0.1 s apart from the last guard's death on (`Game_POE2_STRONGBOX_TIMER`, on) | recorded on the official server, 28 December 2026, 1.0.1: three boxes, twelve packs |
+| Items up to level 13 | three, two, and one with gold (three boxes) instead of the kind's number | the same recording |
+| Waves with `Game_POE2_STRONGBOX_TIMER=0` | the first pack 2 s after the click, the next when 2 guards or fewer are left, only while the player lives and is within 80 cells | one after another: from a tester, who knows the official game; the 2 s: web (allthings.how/path-of-exile-2-strongboxes); when the next one comes, and the player's part: ours |
 | State | per area instance (`Poe2Strongboxes.State`): opened once, guards killed stay dead after a death or on another visit, the items wait for the player | ours; KeywordPopups: "can be opened a single time" |
 
 **Currency on a closed box** (C→S 0x92, `Poe2Strongboxes.Use`). Which ones, and on which rarity, are the client's checks of a use on an

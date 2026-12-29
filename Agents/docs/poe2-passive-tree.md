@@ -59,14 +59,14 @@ Read from the executable; the server follows it, so that the two agree about the
 - **Variants.** The Abyssal Lich (row 15, base 14) has no nodes of its own: the client's ownership checks look up the base
   row by the class byte (`0x1429236e0`, used at `0x1422b3cbf` and `0x1422b47ab`), so the ids on the wire stay the Lich's.
   AscendancyPassiveSkillOverrides (13 rows) says which node's stats count instead (`0x1422bde80`): 2995 grants 12474's.
-- **Another node by class.** ClassPassiveSkillOverrides (build 27643583: 255 rows, nine classes) does the same for the main tree:
-  Ricochet 41210 is Armed to the Teeth 33858 for the Duelist. The client looks in the ascendancy's table first, then in the
-  class's (`0x1422d7900`), and only when the node has no chosen option (`0x1422d2ec0`). The id on the wire stays the node's own, and
-  so do its connections and its kind: a timeless jewel reads the node's own flags (`0x1422e2955`), and 15 of the other nodes lack or
-  have the notable flag where the node has it or not. That Hulking Form and the radius jewels go by the node's own kind too, and that a notable an
-  item allocates is the class's one, is inferred. 88 rows change a stat: 23 the Witch's, 19 the Druid's, 18 the Huntress's, 16 the
-  Duelist's, 12 the Shadow's. Those of the Marauder, Warrior, Mercenary and Monk change names and icons. Tests:
-  `ClassPassivesPoe2Tests`.
+- **A class's own nodes** (build 27643583). ClassPassiveSkillOverrides (255 rows; none for the Ranger and the Sorceress) does the
+  same by the Characters row: 51184 Raw Power is the Witch's 5788 Raw Destruction. `0x1422d7900` asks the ascendancy's table
+  first, then this one, one step only, and only when the node has no chosen option (`0x1422d2ec0`). The wire, the way through the
+  tree, the jewels round a node and whether it is small or notable go by the node's own id: a timeless jewel reads the node's own
+  flags (`0x1422e2955`), and 15 of the other nodes lack or have the notable flag where the node has it or not. That Hulking Form
+  and the radius jewels do so too, and that a notable an item allocates is the class's one, is inferred. 88 rows change a stat: 23
+  the Witch's, 19 the Druid's, 18 the Huntress's, 16 the Duelist's, 12 the Shadow's; those of the Marauder, Warrior, Mercenary and
+  Monk change names and icons. Tests: `ClassNodesPoe2Tests`, `ClassPassivesPoe2Tests`.
 - **UnlockedBy** (PassiveSkills `+0x147`, `0x1422b3f81`): each must be allocated or be a node's chosen option. Sacred Unity
   28254, Master at Arms' warband notables (unlocked by the choice made at 635), the nodes of The Unseen Path 5571.
 - **QuestFlag** (`+0x1b7`, `0x1422b40a7`): it must be set. The Ritualist's 30100 and 38813, the nodes of quest rewards.
@@ -388,7 +388,7 @@ What is open, node by node with the reason, is in what `scripts/re/poe2/keystone
 | Forced Outcome 55135 | a hit that is not critical rolls again until it is; its critical bonus is halved for each failure (multiplied: *inferred*) | text |
 | Reactive Growth 58646, Avatar of Evolution 61983 | an Adaptation to the highest element of each hit taken, 10 % less of it each; the oldest makes room (*inferred*) | client 0x142774689 |
 | Witchbane 46535, No Mercy 3704 | hits break Concentration, back by 10 % a second after 5 s; more damage and slower cooldowns by what is missing. A cooldown takes the rate at its start (*inferred*) | text |
-| Eldritch Empowerment 58932 | a cast sacrifices energy shield for more damage; the recharge goes on | text |
+| Eldritch Empowerment 58932 | every spell cast sacrifices energy shield, a curse too; more damage, over time as well, only when the whole share was there; the recharge goes on | text; `combined_all_damage_+%_final` (`0x1426ce5b5`) |
 | Way of the Mountain 51546 | a Teaching by the enemy's power when it is immobilised (`OnImmobilised`: freeze, electrocution, heavy stun, pin), all lost after 20 s without a new one | KeywordPopups |
 | Wildwood Persistence 62804 | 10 % life recovery rate for each whole 5 % of missing unreserved life | client 0x14264cea8 |
 | Quicksand Hourglass 10731 | skill speed 60 % to 1 % and area 1 % to 60 % over 10 s, and back | KeywordPopups Chronobuff |

@@ -1,8 +1,7 @@
 # PoE2 1.0.1 development
 
-The default profile on main is **1.0.1**, for the client everybody works on: [Steam build 27643583](../ClientBuild.md). Notes below that name build 27491293 are of 1.0.
-The [0.5.5 release](https://github.com/Ehco/ExileX2/releases/tag/v0.5.5) is archived for older installations.
-Use separate data directories and disposable saves for each build. Keep the 0.5.5 checkout for regenerating its data.
+The server supports one client, **1.0.1**: [Steam build 27643583](../ClientBuild.md). Notes below that name build 27491293 or 27353744 are
+findings on 1.0 from before the move.
 
 ## What this branch includes
 
@@ -12,7 +11,7 @@ Use separate data directories and disposable saves for each build. Keep the 0.5.
 
 Both servers run PoE2 only. Leave `Game_CLIENT` unset or set it to `poe2`.
 Keep `Game_BIND` on loopback. Local sessions share a development identity.
-An unset `Game_POE2_BUILD` and `1.0.1` select 1.0.1. `1.0` selects the older build, which is no longer tested. Use `0.5.5` only for legacy tests.
+Leave `Game_POE2_BUILD` unset or set it to `1.0.1`; any other value stops both servers.
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
 
@@ -45,11 +44,11 @@ This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/ExileX2/pull/
 - Hold a direction and fire a bow or use Lightning Arrow. The server continues walking during a ranged
   basic attack or a skill marked `UsableWhileMoving`. Turning or stopping preserves the pending shot.
   Explicit movement restrictions take priority. An action's own slowdown is applied as the client
-  does (`Poe2ActionPace`: a bow shot walks at 30 % until half of its clip, reached and left by 160 % a second).
+  does (`Poe2ActionPace`: a bow shot walks at 30 % until half of its clip, reached and left by 160 % a second;
+  with the key held to its end, see "The answers to the skill keys" in PORTING-POE2.md).
   The client takes the slowdown from the skill's record only, so the record carries its four stats
   (`Poe2SkillRecordStats.PlayerPaceStats`), and the server slows the walk by the record. Cyclone is slowed until its channel is finished.
-- The optional movement helper recognizes the older four-site layouts and the six-site layout on
-  Steam build 27491293. The two additional changes address action snapback and the weapon stance after
+- The optional movement helper knows the six places of client 1.0.1. The last two address action snapback and the weapon stance after
   area travel. The server never runs this helper automatically. Its `--check` mode is read-only.
   A partial upgrade creates a separate `.before-position-upgrade` backup and preserves the first backup.
 
@@ -79,6 +78,29 @@ The client exe that ships to an install must carry those patches: run
 `python -B scripts/re/poe2/patch_position.py data/poe2/PathOfExileSteam.patched.exe` (six sites: position, echo,
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
+
+### Optional: the client tells the server its place while walking
+
+While you hold a walk key, the client normally tells the server only when the direction changes. In between the server has to
+work out where you are, and in a pack of monsters it can be wrong: it then has you walk on while the client holds you, or the other
+way round, and the monsters go for the wrong place. With this patch the client says its place in every frame, and the
+server takes it from there.
+
+    python -B scripts/re/poe2/patch_walk_record.py data/poe2/PathOfExileSteam.patched.exe
+    python -B scripts/re/poe2/patch_walk_record.py data/poe2/PathOfExileSteam.patched.exe --check
+    python -B scripts/re/poe2/patch_walk_record.py data/poe2/PathOfExileSteam.patched.exe --undo
+
+- **It is optional.** The server notices by itself whether a client does this (`Game_POE2_WALK_RECORDS`, on). Without the patch
+  everything still works; you only keep the calculated place described above.
+- **It is for walking with the keys.** A walk by mouse is calculated by the server with the patch and without it. While you stand the client says nothing:
+  if monsters push you then, the server may have you a few cells off until you press the next key.
+- **Only on the prepared copy**, after `patch_position.py` and before the copy goes into the install. It refuses the install's own exe, a copy without
+  the position patch, and every build but 27643583.
+- `--check` only says what is patched. The first run keeps the copy as it was as `<copy>.before-walk-record`; `--undo` takes back
+  this patch alone and leaves the others in.
+- `python -B scripts/re/poe2/test_patch_walk_record.py` checks the helper on made-up files.
+
+How it works: "The held walk as a contract" in `PORTING-POE2.md`.
 
 ## Ordinary gear candidates
 
@@ -248,7 +270,8 @@ python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial --later-a
 The Clearfell route alone does without the last three options. The other private Gateway tests need `--later-acts` and
 `--client-tables`, and `ObjectLayoutsPoe2Tests` also `--endgame`, for the maps' monsters.
 
-Keep the profile the same for the generator, the tests and both servers. A manifest of another profile fails verification. Setting the variable alone cannot convert a dataset.
+The generator reads this client only and stops on another one. The Gateway and the test suites refuse data that name another build, or none
+(`Poe2DataBuild`): generate them again.
 
 The generator defaults to a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination
@@ -260,11 +283,25 @@ The data holds `poe2/stage.json`: the profile, the Steam build, and the SHA-256 
 generated file. It is copied with the data, and the Gateway compares it at its start with the client files it opens
 (`Program.Poe2Stage.cs`), in one line beginning `poe2 data:`. `ERROR` is data from other client files, after a Steam
 update for example. `WARNING` names files written again by a single script since, or gone. Data without the file, from a stage made
-before 2026-12-26, is "not known". Nothing stops the server; the bot's runner reports both as a warning. `uniques.json`
+before 2026-12-26, is "not known". None of these stops the server, only another build does. `uniques.json`
 is not covered, for the stage does not write it. Tests: `DataStagePoe2Tests`, `test_install_data.py`.
 
+**After an update of the server**, look at the Gateway's first lines. Data made before a change to a generator still loads, but
+something in play is then missing or wrong. The Gateway names those files and what goes wrong with each:
+
+```text
+[gateway] WARNING: 1 file of data/poe2 is older than this server. Run scripts/re/poe2/install_data.py and put its files in place. Until then:
+[gateway]   player-clips.json: arrows start one cell too far out
+```
+
+Generate a new stage as above and copy its `data/` over yours. The numbers behind it stand in
+[data-formats.json](../../src/GameServer.Gateway/data-formats.json): the stage writes them into `stage.json`, and the Gateway has the same
+list built in. A file that is not listed has 1, as have all files of a stage from before the numbers. A change to what a
+generator writes raises the number of its file, and of every file made from that one, and says what goes wrong in play with the
+older file. A file written again by a single script is not judged; the line beginning `poe2 data:` names it.
+
 The last step, `client_constants`, reads the 64-byte table of the client's latency side channel from the program beside
-`Bundles2` (`Poe2LatencyAnswers.cs`). It runs for 1.0.1 only and is left out, with a note, when only the bundles are
+`Bundles2` (`Poe2LatencyAnswers.cs`). It and `side_stream`, which reads the program too, are left out, with a note, when only the bundles are
 there. To add the file to existing data, run `python -B scripts/re/poe2/client_constants.py`; without it the Gateway
 works as before, but the client's F1 network graph climbs.
 
@@ -576,6 +613,12 @@ ground and is done at once when the weapon slot is filled. The server's own flag
 it until the pickup. Who leaves first finds it by him again, or has it on entering any other area (our choice).
 Characters that already hold their weapon, or any equipment without that flag, are unchanged.
 
+**His words, and when the first quest comes** (official server, 28 Dec, 1.0.1; seen once): NPCTextAudio 12113 as the player comes
+within 90 cells (his .ot's radius; heard at 87), 12115 in the scene, 12116 with a delay of 1300 ms at its end, each an `0x1f2`; the
+weapon falls 5.6 s into the scene; `SamuelDyingWords`, which starts "Find Clearfell", comes 4.7 s after the last line. The server
+sends them and waits with the flag (`Poe2WoundedMan`, `Game_POE2_WOUNDED_MAN_WORDS`); an area without him gives the flag at entry.
+`WashedUp` came with her first step and `G1_1AudioStandUp` 2.0 s later (`Game_POE2_ARRIVAL_FLAGS`).
+
 Still missing in the intro: the opening cinematic and the four barriers.
 
 **The Drowned near him** are packs the server spreads over the Riverbank (`Poe2MonsterPacks.Place`; how many and where is
@@ -588,6 +631,11 @@ reads the second (0x142d9da90) and does not know the first, so neither its meani
 `killzone=N` stands on arrival points, exits, NPC places and boss rooms in many areas, often smaller than the area's
 DefaultKillZone and 0 at a boss arena's entrance. That would fit a radius without monsters round such points, but
 nothing proves it, and even in tiles of 23 cells 5 would not reach him.
+
+**Recorded on the official server** (28 December 2026, one visit): 18 packs with 27 monsters, none in entrance_intro.arm. That comes from the room's own
+file: a flag in the head of an .arm says whether random monsters may stand there. In 20 recorded levels 29 of 2412 pack monsters stood in rooms where it is 0,
+where 299 would by their share of the ground. The server keeps packs out of such rooms (`Game_POE2_QUIET_ROOMS`). `killzone` is no such rule: packs stood
+8 to 50 cells from points where it asks for 92 and 138. Why the Riverbank has 27 and not the table's 60 is not known (`Game_POE2_RIVERBANK_PACKS`).
 
 `Game_POE2_INTRO_CLEAR=1` (`Poe2IntroClear`, **off by default, our choice, not sourced**) places no packs before
 TutorialBlocker1 nor within 105 cells of him; the area's number of packs stays, they stand elsewhere. It waits for the
@@ -667,6 +715,20 @@ tells Auth that the character left. By the reading above the client then shows "
 
 New names follow BackendErrors row 21: letters and underscores. Characters with a digit or hyphen in their name keep it.
 
+### The order of the entry, and the old connection
+
+Recorded over 60 area changes on the official server (28 Dec, 1.0.1). Its enter area message `0x23` comes after the skills, the gold,
+the waypoints and the objects near the arrival, not first; the server does so since (`InstanceSessionPoe2.Entering.cs`,
+`Game_POE2_ENTER_AREA_LAST=0`: first again; "near" is 200 cells here, ours). The connection to the area left gets an `0x28` once the
+new one stands (`Poe2OldConnections`, `Game_POE2_OLD_CONNECTION_END`). Seventeen kinds the official server sends at an entry are not
+sent: 0x22, 0x43, 0x45, 0xc4, 0xc6, 0x14d, 0x130, 0x18b, 0x1a3, 0x233, 0x237, 0x271, 0x2d8, 0x31d, 0x320, 0x325 and 0x358 (the recorder's
+numbers of 1.0.1). By their handlers they fill lists of players, maps and counters, and none is needed to enter; the recording kept
+their kinds, not what was in them.
+
+**Death.** Resurrect at Checkpoint loads the area again (one death recorded): `0x6c`, then the change of area to the same area, a new
+connection, and the character stands at the checkpoint; no life, teleport or hide of the death screen before. The server does so
+where the session has an instance of its own to return to (`ReloadAtCheckpoint`, `Game_POE2_DEATH_RELOADS=0`: on the spot, as in a map).
+
 ### Where a player arrives in an area
 
 `Poe2Areas.Arrival` puts a player who comes by an exit at the point that the exit's own room names for it: `entranceK` for the
@@ -681,7 +743,18 @@ A checkpoint may stand 7 to 11 cells from any ground; a player revived there lan
 ### Riverbank to Clearfell Encampment
 
 A gate transfer from G1_1 to G1_town uses the town room's walkable entrance1.
-The lumbermill transition is the exit object and can sit outside the walkable grid.
+The town has no exit back to the Riverbank: in 31 visits recorded on the official server (27 and 28 Dec, 1.0.1) its exits were the
+three gates only, and she arrived at (143, 369), beside entrance1. The lumbermill transition of the room is not served
+(`Game_POE2_NO_WAY_TO_RIVERBANK=0` serves it). All three gates are served (`Game_POE2_ALL_TOWN_GATES`); she left by the north one (383, 398) both
+times she came from the Riverbank. One arrives from Clearfell at the east gate (`Poe2Areas.MainExit`): ours, no such arrival was recorded.
+
+An exit is created as the type its room places (`Game_POE2_EXITS_ANIMATE`): the official server names `AreaTransition_Animate`, 2 bytes longer than the
+plain type (its StateMachine), and only that type's scripts light the exit's model up under the pointer. The record holds the creations' sizes,
+not their bytes: 38 exits of Act 1 were compared. An arena's teleport is 2 bytes longer still: its label is
+a ClientStrings row ("Arena") and not the area. Officially it is there from the start, ours comes when it opens: two 0x2f9 at the fight's end and start change components 3 and 7, but
+what a shut one is created with is not known. `ExitTransition_Tomb` and `_Mausoleum`
+(`Game_POE2_PORTAL_EXITS`) are there from the start too, hidden: 1 byte longer than the plain type (Transitionable, 1 closed, 2 open), opened
+by 0x2f9 (component 8, state 2) 3.16 s after Draven's death and 3.50 s after Asinia's (once each).
 A capture without this marker uses the waypoint arrival or the usual camp spawn.
 RealWorldPoe2Tests walks from the post-Miller landing to RenlyIntro and checks
 that no return transfer fires. Waypoint and portal travel retain their own rules.
@@ -696,7 +769,7 @@ or check the existing stage against the installation first:
 python -B scripts/re/poe2/install_data.py --verify artifacts/poe2-trial
 ```
 
-It stops on an unfinished or partial stage, missing files, another profile, or a Steam build other than the installed one.
+It stops on an unfinished or partial stage, missing files, and on any Steam build other than 27643583, of the stage or of the installation.
 If Steam's `appmanifest_2694490.acf` is not in the library, or describes another folder, it says that the builds were not
 compared. The test applies the same rules before it plays a session. A private test that needs a file of `--later-acts`,
 `--endgame` or `--client-tables` fails with the missing option's name when the stage was made without it, and one of the
@@ -816,6 +889,9 @@ the server's walk and position set.
 - While the move key stays down through a stair, the client sends new move orders from the landing and
   the player walks on. That is new input, not a second arrival.
 
+The same holds for the player's own actions: behind a leap, a dash, a charge, a warp or a channel let go early the client walks on in the direction
+held, without a new `0x63`, and so does the server (`Game_POE2_HELD_WALK_GOES_ON`; tested on the server only).
+
 The first live click exposed a fault: the server ended its own walk but never told the client. The client
 keeps its stored direction through `0x1dd`, so the character walked off the landing into the stairwell
 while the server had it standing still. `EndActionsForTeleport` now returns a `0x64` stop at the old cell,
@@ -890,7 +966,7 @@ Entering the hub can itself add flags that allow return visits. Check access aga
    Recheck the measured buff list lengths on each new client build before enabling additional effects.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.
-4. Publish a compatibility claim only for builds with recorded live results. Preserve the 0.5.5 release separately.
+4. Publish a compatibility claim only for builds with recorded live results.
 
 ## Optional Windows Waypoint profile
 
