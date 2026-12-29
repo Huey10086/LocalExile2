@@ -195,7 +195,7 @@ public sealed partial class InstanceSessionPoe2
     private BossState NewBossState(int i, BossScriptPoe2 script, int attempt = 0)
     {
         var o = _monsters[i].Object;
-        foreach (var (state, value) in script.Intro?.StartStates ?? []) o = o.WithState(state, value);
+        foreach (var (state, value) in script.FixedStates.Concat(script.Intro?.StartStates ?? [])) o = o.WithState(state, value);
         return new BossState
         {
             Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o, Initial = o, Attempt = attempt,

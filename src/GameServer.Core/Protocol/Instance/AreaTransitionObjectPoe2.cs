@@ -28,6 +28,10 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
 
     public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
+    /// <summary>The boss whose arena the client hides it in (World.Poe2ScriptedWays.HiddenInArena): taken by walking in on a visit
+    /// without that boss (InstanceSessionPoe2.ArenaExits.cs). Null: the client shows it.</summary>
+    public string? ArenaBoss { get; init; }
+
     /// <summary>The ride of an in-area transition with an object type of its own (Ogham Manor's lift), or null.</summary>
     public InAreaLiftPoe2? Lift { get; init; }
 

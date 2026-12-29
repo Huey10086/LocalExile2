@@ -1401,6 +1401,7 @@ public sealed partial class InstanceSessionPoe2
         if (LeavingTo is null) sent.AddRange(OpeningTick());   // the map of a waystone, once its level is made
         sent.AddRange(ModsTick(now));   // before the exit: its change of area ends the session's frames
         if (LeavingTo is null && ExitWalkTick(now) is { } change) sent.AddRange(change);
+        if (LeavingTo is null && ArenaExitTick(now) is { } through) sent.AddRange(through);
         sent.AddRange(StateStatsChanged(now));  // last: what all of the above made of the player
         NotePlayerActions(sent, now);
         ShieldUpkeep(sent, now);

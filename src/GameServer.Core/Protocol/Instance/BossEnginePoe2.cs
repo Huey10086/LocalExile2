@@ -374,6 +374,10 @@ public sealed record BossScriptPoe2
     /// (<c>define_shared_checkpoint_state</c>): the fight's reset leaves them as they are.</summary>
     public IReadOnlyList<string> CheckpointStates { get; init; } = [];
 
+    /// <summary>Shared states sent as set from its creation on. The client may take one sent without flag 0x02 as the 0 it came with, not as its .ot
+    /// default (<see cref="MonsterObjectPoe2.ServerSet"/>).</summary>
+    public IReadOnlyList<(string State, int Value)> FixedStates { get; init; } = [];
+
     /// <summary>How one that cannot die leaves after <see cref="BeatenStates"/>, or null: he is gone at once.</summary>
     public BossFlightPoe2? Flight { get; init; }
     public BossArenaPoe2? Arena { get; init; }

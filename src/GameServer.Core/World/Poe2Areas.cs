@@ -304,7 +304,8 @@ public static class Poe2Areas
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
             // There it is the connection's, as the caravan's exits have it (Poe2Travel.CaravanDoors), where the line names one.
             exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? EntranceIndex(o.Way) - 1 ?? exits.Count : null,
-                Rotation: o.Rotation, Model: o.Model, OpenFlag: o.OpenFlag, Way: o.Way, OpenedBy: o.OpenedBy) { Height = o.Height, Pose = o.Pose });
+                Rotation: o.Rotation, Model: o.Model, OpenFlag: o.OpenFlag, Way: o.Way, OpenedBy: o.OpenedBy)
+                { Height = o.Height, Pose = o.Pose, ArenaBoss = Poe2ScriptedWays.HiddenInArena.GetValueOrDefault((area.Id, destination)) });
         }
         // The client's exit index stays the one it had among all the ways out, the unused ones included.
         foreach (var ((areaId, destination), (x, y)) in MainExit)

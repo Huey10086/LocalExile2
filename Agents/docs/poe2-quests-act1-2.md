@@ -161,7 +161,7 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | Grim Tangle → Cemetery (G1_7) | RequiredFlags UnaGrimTangleOpenRoots; the roots blockers until GrimTangleRootsUnblocked | blockers sent (O) | **fixed** |
 | Cemetery → arena | the memorial gate blockers until GraveyardKeysUsed | sent (O) | **fixed** |
 | Cemetery arena → Hunting Grounds (G1_11 …) | RequiredFlags BitterGuyDestroyed + GraveyardKeysUsed; the exit gate until BitterGuyDestroyed | sent (B or K) | **fixed** |
-| Ogham Village → Manor (G1_14, G1_15) | RequiredFlags ExecutionerSlain | no object in the files gates it | works (data) |
+| Ogham Village → Manor (G1_14, G1_15) | RequiredFlags ExecutionerSlain; the client hides the exit in the Executioner's arena (`hide_teleports`, PORTING-POE2.md) | his death shows it (`FixedStates`); on a later visit it is walked into (`InstanceSessionPoe2.ArenaExits.cs`) | **fixed**: hidden after two kills, named and clicked after the change (live 2026-12-29) |
 | Root Hollow (G1_10) | RequiredFlags IronCountKilled | – | works (data) |
 | Waypoints | an area's waypoint activates when walked up to; the World panel lists the activated ones | `InstanceSessionPoe2.Quests.cs` | works (live, wave 27) |
 | Note | entering an area grants its RequiredFlags (`Poe2LaterQuests.Granted`, for characters Auth drops in): an exit the client lets through skips the steps those flags stand for. The blockers above are what holds a player back in the official game too | | open: whether the official server refuses a transfer into an area whose RequiredFlags the character lacks is not in the client files |
