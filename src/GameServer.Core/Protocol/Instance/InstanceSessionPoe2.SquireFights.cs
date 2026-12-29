@@ -46,6 +46,13 @@ public sealed partial class InstanceSessionPoe2
         ("CommandSquireLeapSlamPlayer", "LeapSlamSquire"), ("CommandSquireShieldWallPlayer", "ShieldWallSquire"), ("CommandSquireWarcryPlayer", "WarcrySquire"),
     ];
 
+    /// <summary>His leap ends the client as he is made: its ActiveSkills row (leap_slam_squire) names a script the game does not have,
+    /// Metadata/Skills/leap_slam_squire/leap_slam_squire.geal, the only one missing of the 151 that rows name (build 27643583; seen live on
+    /// 2026-12-29). So he is not given it, and its Command does nothing; Game_POE2_UNTRIED opens it by its name.</summary>
+    internal const string SquireLeapEffect = "LeapSlamSquire";
+
+    private bool SquireLacks(string effect) => effect == SquireLeapEffect && RefusesClientEnders && !Untried.Contains(effect);
+
     private SquireSkill? _squireUses;       // what he does now, or did last: its supports and stats are his hits'
     private DamagePoe2? _squireParts;       // the hit being dealt, by type
     private int _squireStun;                // its stun build-up, percent more
@@ -97,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
         skills.Add(otherStats is null ? plain : plain with { Other = InOffHand(plain, otherStats) });
 
         for (int k = 0; k < SquireCommands.Length; k++)
-            if (_gemTable.Triggered(SquireCommands[k].Effect) is { } his && Made(his, level, [], SquireOwnId + (uint)k) is { } skill)
+            if (!SquireLacks(SquireCommands[k].Effect) && _gemTable.Triggered(SquireCommands[k].Effect) is { } his && Made(his, level, [], SquireOwnId + (uint)k) is { } skill)
                 skills.Add(skill with { Command = SquireCommands[k].Command });
 
         var sockets = SupportsOf(slot).ToList();

@@ -749,6 +749,27 @@ public sealed class SquireFightsPoe2Tests : SharedState
 
     // ---- the client ----
 
+    // The script its row names is not in the game: the real client ended as he was made (2026-12-29).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(90)]
+    public void The_real_client_is_told_of_no_leap_unless_it_is_opened_by_name(int level)
+    {
+        if (!Ready) return;
+        uint[] Told(bool refuses, string opened)
+        {
+            var s = Fight([Mace()], level: level);
+            (s.RefusesClientEnders, s.Untried) = (refuses, InstanceSessionPoe2.UntriedFrom(opened));
+            Run(s, 1, 3);
+            return [.. ((Poe2Monster)Field2(Call(s, "FindMinion", Him(s))!, "Monster")).Object.Skills!.Select(k => k.Id)];
+        }
+        Assert.Equal([Attack, Bulwark, Cry], Told(true, ""));
+        Assert.Equal([Attack, Bulwark, Cry], Told(true, "all"));
+        Assert.Equal([Attack, Leap, Bulwark, Cry], Told(true, InstanceSessionPoe2.SquireLeapEffect));
+        Assert.Equal([Attack, Leap, Bulwark, Cry], Told(false, ""));
+        Assert.Null(InstanceSessionPoe2.UntriedUnknown(InstanceSessionPoe2.SquireLeapEffect));
+    }
+
     [Fact]
     public void His_actor_and_his_look_follow_his_equipment()
     {
