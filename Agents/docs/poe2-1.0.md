@@ -761,18 +761,16 @@ blocks the destination cell, or redirects a pending chest interaction with a gro
 The test ticks for 2.5 seconds per leg, checks the arrival and stays in the same session.
 It then moves 14 cells away and approaches the landing again to take the stairs back.
 
-A separate 1.0 server run replayed the seed 1 G1_15 layout with local terrain. The upstream
-layout yielded the two pairs below. Each row passed all four scenarios. The blocked case
-removes just the destination cell from the walkable grid.
+Each stair leads to its telepad point beside the partner. On the seed 1 G1_15 floor of 1.0.1
+(tile hash 3278178045):
 
-| From | Normal landing | Landing with the destination blocked |
-|---|---|---|
-| (551,2553) | (390,1305) | (390,1304) |
-| (390,1305) | (551,2553) | (551,2552) |
-| (1664,494) | (572,343) | (572,342) |
-| (572,343) | (1664,494) | (1664,493) |
+| Stair | Landing |
+|---|---|
+| S1 (1664,494) | (582,345) |
+| S2 (572,343) | (1682,494) |
+| S3 (390,1305) | (549,2544) |
+| S4 (551,2553) | (392,1282) |
 
-All 16 runs produced one arrival on each leg, no immediate return and no abandoned chest open.
 The [seed-1 replay](../../tests/GameServer.Gateway.Tests/RealWorldPoe2TestsStairs.cs) on Steam build
 27643583 compares walking with a simulated object interaction on every generated stair.
 After each arrival the character walked 14 cells away and used the partner to return in
@@ -786,8 +784,8 @@ network, disposable account). A click on a stair's label is an ordinary interact
 skill `0x2000C266`, the stair's entity ID and its cell. The client does not move itself and waits for
 the server's walk and position set.
 
-- Each of the four stairs was taken by click and by the held move key. Every action gave one `0x1dd`
-  to the normal landing above, without an area change or an automatic return. After walking away the
+- Each of the four stairs was taken by click and, under the rule of that time, by the held move key. Every
+  action gave one `0x1dd` to the partner's own cell, where that version put the player, without an area change or an automatic return. After walking away the
   partner led back in the same session.
 - With (551,2553) made unwalkable in a test-only server build, the click landed on (551,2552).
 - A click on a checkpoint, followed by a click on the stair during that walk, took the stair once.
@@ -802,6 +800,28 @@ which stairs and checkpoint travel send before the `0x1dd` when the player is wa
 standing and needs none. With the stop, the picture and the server's cell agreed after every arrival.
 Checkpoint travel was seen live only from a standstill; travel during a walk is covered by
 `CheckpointTravelPoe2Tests`.
+
+**Live on 1.0.1** (Steam build 27643583, server `1b5ccd15`, 2026-12-28, loopback only, disposable character,
+seed 1, no monsters). The results come from the server's log and the client's message log.
+
+- Nine clicks were followed to an arrival: S1 three times, S2, S3 and S4 twice each. Every one gave one `0x1dd`
+  to the landing above in the same instance, and no second transfer in the next five seconds. Both directions of
+  both pairs were taken again after walking away.
+- Seven began out of reach. The `0x64` stop went out before the `0x1dd`, and the server had the player standing
+  on the landing. The two clicks in reach (8 and 17 cells) sent no stop.
+- Walking over a stair took nothing: S1, S2 and S3 at least twice each, S4 once.
+- S1 clicked 0.42 s after a checkpoint: one arrival, and the checkpoint's map did not open. The checkpoint
+  clicked 0.56 s after S1: no transfer, and the map opened.
+- With (1682,494) closed to the player, S2 landed once on (1681,494). The aid was a quest blocker in the private
+  data that the client is not told of, so this shows the server's choice of cell only.
+- Two clicks on S1 had no arrival, because the client sent a press of the move button on open ground 0.07 s and
+  0.59 s after them. The server followed the later order. Why the first came so soon is not known.
+
+**The player's own ice on the landing.** In a server replay with a simulated player, a stair did nothing while a
+crystal of the player's Frost Wall stood on its landing cell. The server lets the player walk through that ice,
+but the last check before the arrival counted it. It no longer does, and the player arrives on the usual cell.
+`InAreaStairClicksPoe2Tests` covers this and a walk order that follows a click. Not seen in a client: whether it
+lets the player walk out of a crystal.
 
 ## Waystone recovery
 
