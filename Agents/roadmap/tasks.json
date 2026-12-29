@@ -5011,8 +5011,8 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27643583, 28 December 2026, server code of 1b5ccd15, G1_15 seed 1, scripted bosses on, kill shortcuts off. Geonor changed at half of his life in both fights, with one boss bar at a time. Attacks still aimed at him during the change hit nothing, and it gave no kill, drop or quest flag. After a death in the wolf phase he was back with full life and that fight ran to the end. The wolf's death set the kill flags and dropped the loot once, and the same instance placed neither form again. The quest gives no reward item: no known NPC option offers it. Aids and limits: \"Geonor's change and the wolf's death on the frozen client\" in Agents/docs/poe2-act1-bosses.md. BossesAct1Poe2Tests passes."
   },
   {
     "id": "BOSS-05",
