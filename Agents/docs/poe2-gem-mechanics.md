@@ -650,8 +650,12 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
     a speed of its own (no table has a value), Blink's dismount, `ToggleMountMinion`.
   - *The Squire* (`SquireCompanionPlayer`, monster `Companions/SquirePlayerSummoned`; `Poe2Squire`, `InstanceSessionPoe2.Squire.cs`), behind
     `Game_POE2_SQUIRE=1`, off until the real client has been seen with his object type and inventories. Built: he is summoned, follows,
-    dies and comes back, wears equipment, fights with it, uses what is socketed in his gem and obeys his three commands. Nothing of him has
-    been seen in the client yet.
+    dies and comes back, wears equipment, fights with it, uses what is socketed in his gem and obeys his three commands. Seen in the client
+    (1.0.1, 2026-12-29): his basic attack with a mace, beside the player, also after his weapon was changed for a two-handed mace, a spear or nothing; the rest not yet.
+    - His hands: the client starts none of his attacks whose weapon requirement his Actor's hand records do not meet, and says nothing of it: he
+      stands still while the server's hits land. The records must be in his creation data, because the `0x324` right after it does not
+      count for an object made in a stance, and his skills must name the record of weapon set I (source `0x40`), for his type has weapon sets
+      (`0x1421efb50`: with source 0 the client takes the unarmed defaults). His stance it works out itself from what he wears.
     - Fighting (`InstanceSessionPoe2.SquireFights.cs`): his basic attack is his weapon's (time, range, critical chance, damage by type) or
       his fists' (606 ms, range 8, 5 %; 2 to 6 damage is inferred from his type's class of strength and dexterity). With
       `disable_default_attacker_monster_stats` the client leaves the monster's own damage out (`0x1428297a0`). His items' stats and the

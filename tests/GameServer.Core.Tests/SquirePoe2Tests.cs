@@ -66,7 +66,7 @@ public sealed class SquirePoe2Tests : SharedState
         && sent.Count(m => m.SequenceEqual(InstanceGealPoe2.SetValues(him, ("mercenary_owner", InstanceGealPoe2.Value.Object(Player))))) == 1;
 
     static GrantedSkillPoe2 Record(InstanceSessionPoe2 s) => s.PlayerSkills.Single(k => k.Id == Skill);
-    static int Entry(InstanceSessionPoe2 s, uint key) => Record(s).Minions![0].Single(e => e.Key == key).Value;
+    internal static int Entry(InstanceSessionPoe2 s, uint key) => Record(s).Minions![0].Single(e => e.Key == key).Value;
 
     // As a server saves them (a shield gets its display implicit when it is first loaded).
     static IReadOnlyList<SavedItem> Dress() => With(items: With(items: New()).SavedItems).SavedItems;
@@ -249,6 +249,7 @@ public sealed class SquirePoe2Tests : SharedState
     // 6 at gem level 1, 120 at 20.
     [Theory]
     [InlineData(1, 6, 2)]
+    [InlineData(26, 48, 2)]
     [InlineData(90, 120, 5)]
     public void His_attributes_and_sockets_come_from_his_gem(int player, int each, int sockets)
     {
