@@ -8145,8 +8145,8 @@
     "test": "BossPhaseChangesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · BossPhaseChangesPoe2Tests.The_death_of_one_boss_of_two_changes_the_other (6/6 including Sentinels, Ekbab/Iktab, and Sigbert/Godwin) and Sigbert_and_Godwin_both_dead_in_one_tick_starts_no_change_and_reset_brings_both_back passed (7/7): killing either partner starts the survivor's enrage/heal phase once, killing both in one tick starts none, ResetBosses brings both back to full life and phase 0, Gothic variants resolve their partner rules, and Sentinels behave unchanged."
   },
   {
     "id": "WORLD-41",
