@@ -370,6 +370,24 @@ public static partial class Poe2BossesLate
             Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
         ["SentinelUnarmedBoss__"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBoss", 10),
             Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        // Sigbert of the Sullied Oath & Godwin of the Shattered Creed (Conquerors battlefield / Gothic duo, LEAGUE-07):
+        // same pair of enrage skills and states as the two Sentinels of the Sekhemas.
+        ["SentinelMaceBossGothic"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBossGothic", 10),
+            Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelMaceBossGothicCampaignSTANDALONE"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBossGothic", 10),
+            Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelMaceBossGothicSTANDALONE"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBossGothic", 10),
+            Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelUnarmedBossGothic"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBossGothic", 10),
+            Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelUnarmedBossGothicCampaignSTANDALONE"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBossGothic", 10),
+            Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelUnarmedBossGothicSTANDALONE"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBossGothic", 10),
+            Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelMaceConquerorsBossEndGame"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/Conquerors/Bosses/SentinelUnarmedConquerorsBossEndGame", 10),
+            Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelUnarmedConquerorsBossEndGame"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/Conquerors/Bosses/SentinelMaceConquerorsBossEndGame", 10),
+            Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
         // Act 4
         // "Below 50% life: empowered by Sulphite and hasted" (maxroll). The client has the change (EASBlindBeastEnrage, enrage_01 of 6.8 s). How much faster no
         // source says, and what puts him into the ACT's stance3 with the enraged clips is not known: neither is made.

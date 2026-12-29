@@ -334,6 +334,8 @@ public class BossPhaseChangesPoe2Tests
     [InlineData("Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultist_NecromancerBoss", "Metadata/Monsters/MastodonBoss/MastodonBoss", false)]
     [InlineData("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBoss__", "Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBoss__", true)]
     [InlineData("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBoss__", "Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBoss__", true)]
+    [InlineData("Metadata/Monsters/Conquerors/Bosses/SentinelMaceConquerorsBossEndGame", "Metadata/Monsters/Conquerors/Bosses/SentinelUnarmedConquerorsBossEndGame", true)]
+    [InlineData("Metadata/Monsters/Conquerors/Bosses/SentinelUnarmedConquerorsBossEndGame", "Metadata/Monsters/Conquerors/Bosses/SentinelMaceConquerorsBossEndGame", true)]
     public void The_death_of_one_boss_of_two_changes_the_other(string survivor, string other, bool heals)
     {
         if (Root() is not { } data) return;
@@ -356,6 +358,65 @@ public class BossPhaseChangesPoe2Tests
         Assert.Equal(heals ? Life : Life / 10, s.MonsterLife(0));
         Hit(s, 0, Deadly, t);
         Assert.Equal(0, s.MonsterLife(0));
+    }
+
+    // LEAGUE-07: killing both Sigbert and Godwin in one tick starts no survivor change, and a reset brings both back.
+    [Fact]
+    public void Sigbert_and_Godwin_both_dead_in_one_tick_starts_no_change_and_reset_brings_both_back()
+    {
+        if (Root() is not { } data) return;
+        var world = new World(data);
+        string[] pair = [
+            "Metadata/Monsters/Conquerors/Bosses/SentinelMaceConquerorsBossEndGame",
+            "Metadata/Monsters/Conquerors/Bosses/SentinelUnarmedConquerorsBossEndGame",
+        ];
+
+        // 1. Both killed in the same tick: neither transitions to phase 1 or plays its enrage.
+        var bothDead = world.Session([.. pair.Select(id => world.Table.Find(id)!).Select(b => (b, world.ScriptOf(b).Script))], 1, together: true);
+        double t = 0;
+        for (; t < 60 && !(bothDead.BossFighting(0) && bothDead.BossFighting(1) && !bothDead.BossUnhurt(0, t) && !bothDead.BossUnhurt(1, t)); t += Step)
+            bothDead.Tick(t).ToList();
+        Assert.True(bothDead.BossFighting(0) && bothDead.BossFighting(1));
+        Hit(bothDead, 0, Deadly, t);
+        Hit(bothDead, 1, Deadly, t);
+        Assert.Equal((0, 0), (bothDead.MonsterLife(0), bothDead.MonsterLife(1)));
+        var b0 = world.Table.Find(pair[0])!;
+        var b1 = world.Table.Find(pair[1])!;
+        for (double to = t + 15; t < to; t += Step)
+        {
+            foreach (var m in bothDead.Tick(t))
+            {
+                Assert.NotEqual("EAAMarakethSentinelMaceBossEnrage", Action(m, 0, b0));
+                Assert.NotEqual("EAAMarakethSentinelUnarmedBossEnrage", Action(m, 1, b1));
+            }
+        }
+        Assert.Equal((0, 0), (bothDead.BossPhase(0), bothDead.BossPhase(1)));
+
+        // 2. Arena reset brings both damaged bosses back to full life and phase 0.
+        var reset = world.Session([.. pair.Select(id => world.Table.Find(id)!).Select(b => (b, world.ScriptOf(b).Script))], 1, together: true);
+        double rt = 0;
+        for (; rt < 60 && !(reset.BossFighting(0) && reset.BossFighting(1) && !reset.BossUnhurt(0, rt) && !reset.BossUnhurt(1, rt)); rt += Step)
+            reset.Tick(rt).ToList();
+        Hit(reset, 0, Life / 2, rt);
+        Hit(reset, 1, Life / 2, rt);
+        Assert.Equal((Life / 2, Life / 2), (reset.MonsterLife(0), reset.MonsterLife(1)));
+        _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("ResetBosses",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(reset, [rt])!).ToList();
+        Assert.False(reset.BossFighting(0));
+        Assert.False(reset.BossFighting(1));
+        Assert.Equal((Life, Life), (reset.MonsterLife(0), reset.MonsterLife(1)));
+        Assert.Equal((0, 0), (reset.BossPhase(0), reset.BossPhase(1)));
+
+        // 3. Gothic campaign/standalone variants of Sigbert and Godwin also resolve their partner phase rules.
+        foreach (string id in new[]
+        {
+            "Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBossGothic",
+            "Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBossGothic",
+        })
+        {
+            var phase = Assert.Single(Poe2BossesLate.PhasesOf(new Poe2BossesLate.Boss(id, 0, id, [])));
+            Assert.NotNull(phase.Partner);
+        }
     }
 
     // The map copy of a campaign boss with an own script goes through his phases, with its own moves.
