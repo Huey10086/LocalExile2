@@ -1,9 +1,10 @@
+using System.Text.Json;
 using GameServer.Core.Accounts;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
-/// <summary>Currency used on items (PORTING-POE2.md, wave 39): C→S 0x8f names the orb and the target, the server rolls
+/// <summary>Currency used on items (PORTING-POE2.md, wave 39): C鈫扴 0x8f names the orb and the target, the server rolls
 /// the change (<see cref="Poe2Currency"/>), replaces the target and spends one orb, each as an inventory change (0xde).
 /// The crafted item is saved with its rarity and mods (<see cref="SavedItem"/>), the main hand's too.</summary>
 public sealed partial class InstanceSessionPoe2
@@ -53,13 +54,13 @@ public sealed partial class InstanceSessionPoe2
     public static bool IsOmen(Poe2Items.ItemType type) =>
         type.Components.Contains("Toggleable") || type.Id.Contains("/Omens/", StringComparison.Ordinal);
 
-    // C→S 0x70 on an omen: it becomes active, or inactive again. The client shows it from the item's own data, so the
+    // C鈫扴 0x70 on an omen: it becomes active, or inactive again. The client shows it from the item's own data, so the
     // item is replaced. An active omen only counts in the main inventory (ClientStrings: "Omens can only be triggered while
     // in your main inventory").
     private IReadOnlyList<byte[]> ToggleOmen(Poe2Inventory.Entry omen) =>
         _mainInventory.Replace(omen.Id, omen.Item with { Active = !omen.Item.Active }) is { } change ? [change] : [];
 
-    // C→S 0x90: the used item is named by its type and its cell. The client sends it instead of 0x8f when it goes on using a
+    // C鈫扴 0x90: the used item is named by its type and its cell. The client sends it instead of 0x8f when it goes on using a
     // currency whose item id it cannot know any more (0x140513b00: byte +0x30 of the use; the cursor's repeated use 0x140bff270).
     private IReadOnlyList<byte[]> UseItemOn(InstanceItemsPoe2.UseTypeOn use, ushort? preview = null)
     {
@@ -118,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
         if (made) ItemsChanged();
     }
 
-    // C→S 0x8f: the target is replaced by what the orb makes of it (a new item id, as PoE1's server does: the client
+    // C鈫扴 0x8f: the target is replaced by what the orb makes of it (a new item id, as PoE1's server does: the client
     // replaces an item only by a removal and an addition), then one orb leaves its stack. An unknown item, an orb used on
     // itself, a currency without an effect here or a target it cannot change gets no answer and spends nothing, but a line in
     // the log (CurrencyLog). A gem in the skill panel is a target too (CraftSlottedGem). Wave 72:
@@ -291,7 +292,7 @@ public sealed partial class InstanceSessionPoe2
 
     private static ItemMod RestoredMod(ModSection section, SavedMod m) => new(section, m.Hash, [.. m.Values]) { Flags = m.Flags, Veil = m.Veil };
 
-    // C→S 0x2ce, or 0x2d0 by the currency's type: what a currency would make of a locked item. Nothing changes; a use the server
+    // C鈫扴 0x2ce, or 0x2d0 by the currency's type: what a currency would make of a locked item. Nothing changes; a use the server
     // would refuse is answered as failed, and so is the form with a second item, whose use it does not know (0x2cf).
     private IReadOnlyList<byte[]> Foresee(InstanceForesightPoe2.Request request)
     {
@@ -321,7 +322,8 @@ public sealed partial class InstanceSessionPoe2
             RequiredLevel: item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
             Name: shown.Name.Count > 0 ? [.. shown.Name] : null, Unidentified: shown.Unidentified, Craft: SavedCraftOf(item),
             Note: string.IsNullOrEmpty(item.Note) ? null : item.Note, GemExperience: item.GemExperience,
-            Tamed: item.Tamed is { } beast ? new(beast.Variety, beast.Rarity, [.. beast.Mods.Select(SavedModOf)]) : null);
+            Tamed: item.Tamed is { } beast ? new(beast.Variety, beast.Rarity, [.. beast.Mods.Select(SavedModOf)]) : null,
+            FlaskCharges: SavedFlaskCharges(inventoryId, item));
     }
 
     /// <summary>What crafting changed beyond the mods (wave 72): quality, corruption, fractured mods, a mirror copy, the
@@ -329,6 +331,7 @@ public sealed partial class InstanceSessionPoe2
     /// runes and old saves. Jewels can carry mods, so keep the whole nested item too.</summary>
     private SavedCraft? SavedCraftOf(Item item)
     {
+        if (item.UnresolvedCraft is { } original) return original;
         var enchants = item.Mods.Where(m => m.Section == ModSection.Enchant).Select(SavedModOf).Concat(item.Kept?.Enchants ?? []).ToList();
         byte fractured = (byte)(item.FracturedCount + (item.Kept?.Fractured.Count ?? 0));
         var sockets = item.Components.Contains("Mods") && item.Components.Contains("Sockets") && item.Sockets.Count > 0
@@ -369,7 +372,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (hash == 0) return new(colour);
         var jewel = craft.Jewels?.GetValueOrDefault(index) is { } record && record.TypeHash == hash ? record : null;
-        if (RestorableType(hash) is not { } type || jewel is not null && (!Poe2Items.IsJewel(type) || IsUnresolvedUnique(jewel)))
+        if (RestorableType(hash, jewel) is not { } type || jewel is not null && (!Poe2Items.IsJewel(type) || IsUnresolvedUnique(jewel)))
             return new(colour) { Unresolved = new(hash, jewel) };
         if (jewel is not null)
         {
@@ -379,12 +382,71 @@ public sealed partial class InstanceSessionPoe2
         return new(colour, Poe2Items.Create(type));
     }
 
+    // A loose gem may still use the equipment hash array, with full records in Jewels
+    // or in an older writer's GemSupports extension. Only promote unambiguous layouts.
+    private static SavedCraft? ImportGemSockets(Item item, SavedCraft craft)
+    {
+        var hashes = craft.Sockets ?? [];
+        if (!item.Components.Contains("Sockets") || item.InherentSkill is not null
+            || hashes.Count > InstanceGemsPoe2.MaximumSupportSockets) return null;
+
+        Dictionary<int, SavedItem> supports = [];
+        bool Add(int index, SavedItem? gem) =>
+            index is >= 0 and < InstanceGemsPoe2.MaximumSupportSockets && gem is { TypeHash: > 0 }
+            && (supports.TryAdd(index, gem) || supports[index] == gem);
+
+        if (craft.InherentSupports is { } current && !current.All(p => Add(p.Key, p.Value))) return null;
+        if (craft.Jewels is { } jewels && !jewels.All(p => Add(p.Key, p.Value))) return null;
+        foreach (var (key, data) in craft.Unknown ?? [])
+        {
+            if (!key.Equals("GemSupports", StringComparison.OrdinalIgnoreCase) || data.ValueKind == JsonValueKind.Null) continue;
+            if (data.ValueKind != JsonValueKind.Object) return null;
+            try
+            {
+                foreach (var property in data.EnumerateObject())
+                    if (!int.TryParse(property.Name, out int index) || !Add(index, property.Value.Deserialize<SavedItem>(InstanceControl.Json)))
+                        return null;
+            }
+            catch (JsonException) { return null; }
+        }
+        for (int i = 0; i < hashes.Count; i++)
+        {
+            if (supports.TryGetValue(i, out var gem))
+            {
+                if (hashes[i] != gem.TypeHash) return null;
+            }
+            else if (hashes[i] != 0) supports[i] = new SavedItem(0, 0, 0, hashes[i], 1);
+        }
+        return craft with
+        {
+            Sockets = null, Jewels = null, InherentSupports = supports,
+            GemSockets = (byte)Math.Max(craft.GemSockets, hashes.Count),
+        };
+    }
+
     private Item WithCraft(Item item, SavedCraft? craft)
     {
         if (craft is null) return item;
+        if (item.Components.Contains("SkillGem") && (craft.Sockets is { Count: > 0 } || craft.Jewels is { Count: > 0 }
+            || craft.Unknown?.Keys.Any(k => k.Equals("GemSupports", StringComparison.OrdinalIgnoreCase)) == true))
+        {
+            if (ImportGemSockets(item, craft) is { } imported) craft = imported;
+            else
+            {
+                // Do not choose one of two incompatible records or send an untrusted layout.
+                // The owner can move the gem. Its original sockets survive every save.
+                item = item with { UnresolvedCraft = craft };
+                craft = craft with { Sockets = null, Jewels = null, InherentSupports = null, GemSockets = 0 };
+            }
+        }
         var enchants = (craft.Enchants ?? []).Select(m => RestoredMod(ModSection.Enchant, m)).Where(_modTable.Fits);
-        var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host) && Poe2Items.IsBejewelled(host)
+        var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host) && Poe2Items.IsBejewelled(host, item)
             ? Poe2Items.JewelSocketColour : Poe2Crafting.AugmentSocketColour;
+        // Keep a filled augment layout from older catalogs. A saved rune must not turn into
+        // an unremovable jewel when a plain base gains unique-specific jewel sockets.
+        if (colour == Poe2Items.JewelSocketColour && host is not null && !Poe2Items.IsBejewelled(host)
+            && craft.Sockets?.Any(h => h != 0 && _itemTypesByHash.TryGetValue(h, out var guest) && guest.Socketable is not null) == true)
+            colour = Poe2Crafting.AugmentSocketColour;
         var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, colour)).ToList();
         // Before the supports: a skill's level gives its sockets.
         if (craft.InherentExperience is { } experience)
@@ -408,7 +470,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (index < 0 || index >> 4 >= slots.Length || (index & 0xf) >= InstanceGemsPoe2.MaximumSupportSockets) continue;
                 // A support, in a meta gem a skill gem too; without a gem table every gem stays as it is.
-                var type = RestorableType(saved.TypeHash);
+                var type = RestorableType(saved.TypeHash, saved);
                 bool usable = type is not null && type.Components.Contains("SkillGem")
                     && (_gemTable.Count == 0 || _gemTable.FindHash(saved.TypeHash) is { } inner && (inner.Kind == Poe2Gems.SupportKind || meta
                         || item.InherentSkills.ElementAtOrDefault(index >> 4) is { } holder && _gemTable.FindHash(holder.TypeHash) is { } holderGem && SocketsInto(holderGem, inner)));
@@ -441,13 +503,27 @@ public sealed partial class InstanceSessionPoe2
     /// that are still the type's, or the type's fixed roll for a save without them: wave 42), and as a magic or rare item
     /// the explicit mods the mod table still knows with a value per stat (an unknown mod would stop the client; it stays
     /// in the save, InstanceSessionPoe2.KeptMods.cs) and a rare's name.</summary>
-    internal Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
-        WithKeptMods(RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item, type, saved);
+    internal Item Restored(Poe2Items.ItemType type, SavedItem saved)
+    {
+        var item = WithKeptMods(RestoredItem(type, saved), type, saved);
+        if (saved.FlaskCharges is int charges && type.Flask is { } flask)
+            item = item with { Charges = Math.Clamp(charges, 0, FlaskMaxCharges(item, type, flask)) };
+        return string.IsNullOrEmpty(saved.Note) ? item : item with { Note = saved.Note };
+    }
+
+    // Without a count, a flask starts full on the bar and empty elsewhere. An explicit zero on the bar matters.
+    private int? SavedFlaskCharges(uint inventory, Item item)
+    {
+        if (_itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { Flask: { } flask } type) return null;
+        int defaultCharges = inventory == _flasks.InventoryId ? FlaskMaxCharges(item, type, flask) : 0;
+        return item.Charges == defaultCharges ? null : item.Charges;
+    }
 
     // A known hash may still need a component the writer cannot encode.
     // Keep the original record in overflow or in its unresolved socket until it can be sent intact.
-    private Poe2Items.ItemType? RestorableType(uint hash) =>
-        _itemTypesByHash.TryGetValue(hash, out var type) && Item.CanSerialize(type.Components) ? type : null;
+    private Poe2Items.ItemType? RestorableType(uint hash, SavedItem? saved = null) =>
+        _itemTypesByHash.TryGetValue(hash, out var type) && Item.CanSerialize(type.Components)
+        && (saved?.FlaskCharges is null || type.Flask is not null) ? type : null;
 
     // A saved unique whose name word is not in the loaded table (data/poe2/uniques.json missing or older than the save).
     // Restored knows only its base, and the next save would then lose the unique for good. The inventory, the stash and the

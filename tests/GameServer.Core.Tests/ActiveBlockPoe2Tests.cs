@@ -7,6 +7,29 @@ namespace GameServer.Core.Tests;
 /// <summary>Raise Shield, Parry's reach, Magma Barrier and Arcane Parry (InstanceSessionPoe2.ActiveBlock.cs).</summary>
 public class ActiveBlockPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : SpiritKitPoe2
 {
+    [Fact]
+    public void Bastion_of_Light_blinds_in_front_at_most_every_quarter_second()
+    {
+        if (!Ready) return;
+        var s = Fight("RollingSlamPlayer", 1, null, 1,
+            monsters: [Still(210, 1_000_000), Still(190, 1_000_000), Still(270, 1_000_000)]);
+        WearOffHand(s, RaisesShield);
+        s.CombatRules = true;
+        s.BonusPlayerStats["inflict_blind_on_enemies_within_x_meters_while_shield_is_raised"] = 3;
+        s.Tick(1.5);
+        Assert.False(s.MonsterBlinded(0, 1.5));
+        s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.BlockingSkillId, 10, 0), 2);
+        s.Tick(2.05);
+        Assert.True(s.MonsterBlinded(0, 2.05));
+        Assert.False(s.MonsterBlinded(1, 2.05));
+        Assert.False(s.MonsterBlinded(2, 2.05));
+        s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.BlockingSkillId, -10, 0), 2.1);
+        s.Tick(2.15);
+        Assert.False(s.MonsterBlinded(1, 2.15));
+        s.Tick(2.32);
+        Assert.True(s.MonsterBlinded(1, 2.32));
+    }
+
     [Theory]
     [Trait("Confirms", "ShieldBlockPlayer")]
     [InlineData(210, 200, true)]     // before the player

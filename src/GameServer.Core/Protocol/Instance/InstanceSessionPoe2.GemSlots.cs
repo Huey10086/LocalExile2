@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
             if (held.Item.Sockets[i].Gem is { } nested && _gemTable.FindHash(nested.TypeHash) is { } inner && (inner.Kind == Poe2Gems.SupportKind || gem.Effect.Is("Meta")))
                 supports[i] = (inner.As(nested), LevelOf(inner, nested));
         // A socketed gem that a slot cannot use, or the server's data does not have, would be lost: the whole gem stays in the hand.
-        if (held.Item.KeptSupports is not null || held.Item.Sockets.Any(s => s.Unresolved is not null) || supports.Count != held.Item.Sockets.Count(s => s.Gem is not null) || held.Item.Sockets.Count > InstanceGemsPoe2.MaximumSupportSockets) return [];
+        if (held.Item.KeptSupports is not null || held.Item.HasUnresolvedSocket || supports.Count != held.Item.Sockets.Count(s => s.Gem is not null) || held.Item.Sockets.Count > InstanceGemsPoe2.MaximumSupportSockets) return [];
         var displaced = _gems.ContainsKey(slot) ? SlotItem(slot) : null;
         var messages = new List<byte[]>();
         messages.AddRange(LeaveSlot(slot));

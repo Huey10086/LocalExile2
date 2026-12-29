@@ -27,10 +27,16 @@ public static partial class Poe2Crafting
 
     // The one jewel base each of these stats lets in, by its HASH32 (0x14213ee5b to 0x14213eec8): Ruby, Emerald, Sapphire, and so
     // neither their Time-Lost kinds nor any other jewel.
+    internal static bool RestrictsJewel(string stat) => OnlyJewels.ContainsKey(stat);
+
     static readonly IReadOnlyDictionary<string, uint> OnlyJewels = new Dictionary<string, uint>(StringComparer.Ordinal)
     {
         ["local_can_only_socket_ruby_gems"] = 0x400e3ab8, ["local_can_only_socket_emerald_gems"] = 0x3f84d517,
         ["local_can_only_socket_sapphire_gems"] = 0xfa642dd7,
+        // The alternate ring catalog expresses the same restriction as a non-zero socket count.
+        ["local_can_socket_x_ruby_jewels_exclude_disallowed_types"] = 0x400e3ab8,
+        ["local_can_socket_x_emerald_jewels_exclude_disallowed_types"] = 0x3f84d517,
+        ["local_can_socket_x_sapphire_jewels_exclude_disallowed_types"] = 0xfa642dd7,
     };
 
     /// <summary>"You can only Socket Ruby / Emerald / Sapphire Jewels in this item" (Safrin's Resolve, Zaida's Longevity,

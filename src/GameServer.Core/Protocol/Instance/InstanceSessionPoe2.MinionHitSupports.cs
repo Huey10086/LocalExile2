@@ -173,17 +173,21 @@ public sealed partial class InstanceSessionPoe2
     // a cull. The minion is the supported skill's user, so the life is its own; it has no mana.
     private List<byte[]> AfterMinionHit(Minion m, int i, int before, DamagePoe2 taken, double now)
     {
-        if (HitSupports(m) is not { } s) return [];
+        var s = HitSupports(m);
+        // A sceptre's Bat Idol applies to physical minion attacks even with no linked gem.
+        int rate = (s?.LifeLeechPermyriad ?? 0) + (m.TotemRadius == 0 && Poe2PassiveStats.Enabled
+            ? S(PassiveStatBag(), "minion_base_life_leech_from_physical_attack_damage_permyriad") : 0);
+        if (s is null && rate <= 0) return [];
         int dealt = Math.Max(0, before - _monsterLife[i]);
         var sent = new List<byte[]>();
-        bool culled = s.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), before / (double)Math.Max(1, (int)_monsters[i].Object.Life));
+        bool culled = s is not null && s.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), before / (double)Math.Max(1, (int)_monsters[i].Object.Life));
         if (culled && _monsterLife[i] > 0) sent.AddRange(DamageMonster(i, _monsterLife[i], now, mitigated: true));
-        if (s.LifeLeechPermyriad > 0 && !CastsSpells(m) && taken.Total > 0)
+        if (rate > 0 && !CastsSpells(m) && m.Casting is null && taken.Physical > 0 && taken.Total > 0)
         {
-            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * s.LifeLeechPermyriad / 10_000.0;
+            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * rate / 10_000.0;
             if (leech > 0) m.Leeches.Add((leech / Poe2CombatRules.LeechSeconds, Poe2CombatRules.LeechSeconds));
         }
-        if (culled && s.LifeOnCullPercent > 0) m.CullRecovery = (m.MaximumLife * s.LifeOnCullPercent / 100.0 / CullRecoverySeconds, CullRecoverySeconds);
+        if (culled && s is { LifeOnCullPercent: > 0 }) m.CullRecovery = (m.MaximumLife * s.LifeOnCullPercent / 100.0 / CullRecoverySeconds, CullRecoverySeconds);
         return sent;
     }
 

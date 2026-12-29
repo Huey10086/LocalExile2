@@ -42,6 +42,10 @@ public sealed class DirectionWalk
     // Cells a second with the slowdown of an action performed while walking.
     private double Going => _speed * (1 - _slowdown);
     private double _remaining = double.PositiveInfinity;
+    private (int X, int Y)? _clickGoal;
+    private bool _finishingClick;
+    // While walking straight, the side of a corner is chosen per spatial step, independent of tick boundaries.
+    private double _stepLeft, _stepX, _stepY;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
     // The way walked now: the direction, unless a turn limit makes the walker come round to it. Degrees a second.
@@ -163,9 +167,12 @@ public sealed class DirectionWalk
     {
         var here = Cell(now);
         _remaining = double.PositiveInfinity;
+        _clickGoal = null;
         _steerUntil = double.NegativeInfinity;   // a new direction searches at once
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
         bool turns = _turnRate is not null && Walking && length > 0;
+        if (length == 0 || Math.Abs(dx / length - _dx) >= 1e-14 || Math.Abs(dy / length - _dy) >= 1e-14)
+            _stepLeft = 0;
         (_dx, _dy) = length > 0 ? (dx / length, dy / length) : (0, 0);
         if (!turns) (_headX, _headY) = (_dx, _dy);
         if (length == 0) _moves = false;
@@ -191,6 +198,8 @@ public sealed class DirectionWalk
         MoveTo(x + 0.5, y + 0.5);
         _moves = false;
         _since = Math.Max(_since, now);
+        _stepLeft = 0;
+        if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
         Remember(now);
     }
 
@@ -200,6 +209,8 @@ public sealed class DirectionWalk
         Advance(now);
         for (int i = 0; i < (_past?.Count ?? 0); i++) _past![i] = (_past[i].At, _past[i].X + dx, _past[i].Y + dy);
         MoveTo(_x + dx, _y + dy);
+        _stepLeft = 0;
+        if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
         _moves = false;
         _since = Math.Max(_since, now);
         Remember(now);
@@ -241,6 +252,8 @@ public sealed class DirectionWalk
     {
         MoveTo(x + 0.5, y + 0.5);
         _moves = false;
+        _stepLeft = 0;
+        _clickGoal = null;
         (_since, _dx, _dy) = (now, 0, 0);
         Remember(now);
     }
@@ -257,6 +270,14 @@ public sealed class DirectionWalk
     public void WalkTo(int x, int y, double now)
     {
         Advance(now);
+        _clickGoal = (x, y);
+        _finishingClick = false;
+        AimAt(x, y);
+    }
+
+    private void AimAt(int x, int y)
+    {
+        _stepLeft = 0;
         double dx = x + 0.5 - _x, dy = y + 0.5 - _y;
         _remaining = Math.Sqrt(dx * dx + dy * dy);
         (_dx, _dy) = _remaining > 0 ? (dx / _remaining, dy / _remaining) : (0, 0);
@@ -314,6 +335,7 @@ public sealed class DirectionWalk
                 {
                     (_steer, _steerUntil) = (Steer(Here, _moves ? (_x - 0.5, _y - 0.5) : null, (_headX, _headY), t), t + RepathEvery);
                     _leg = 0;
+                    if (_steer is not null) _stepLeft = 0;
                     _noWay = _steer is { Count: 0 };
                     if (_noWay) _moves = false;
                 }
@@ -331,10 +353,25 @@ public sealed class DirectionWalk
         }
         double distance = Going * (Pace?.Seconds(from, now) ?? elapsed);
         if (!double.IsFinite(distance)) return;
-        distance = Math.Min(distance, _remaining);
-        _remaining -= distance;
-        AdvanceDistance(distance);
-        if (_remaining <= 0) (_dx, _dy) = (0, 0);
+        double leg = Math.Min(distance, _remaining);
+        _remaining -= leg;
+        bool completed = AdvanceDistance(leg);
+        if (_remaining > 0) return;
+        // A slide can spend the last part of a click beside its waypoint. Pay for at most one
+        // adjacent, open leg. A blocked corner never gains a free step or another retry.
+        if (completed && !_finishingClick && _clickGoal is { } goal && Here != goal && _walkable is not null
+            && Math.Abs((long)goal.X - Here.X) <= 1 && Math.Abs((long)goal.Y - Here.Y) <= 1
+            && _walkable(goal.X, goal.Y) && CanEnter(goal.X, goal.Y))
+        {
+            _finishingClick = true;
+            AimAt(goal.X, goal.Y);
+            double last = Math.Min(distance - leg, _remaining);
+            _remaining -= last;
+            if (AdvanceDistance(last) && _remaining > 0) return;
+        }
+        _stepLeft = 0;
+        _clickGoal = null;
+        (_dx, _dy) = (0, 0);
     }
 
     // From waypoint to waypoint: the part of the distance until the last one, from where the way on is searched at once.
@@ -371,8 +408,15 @@ public sealed class DirectionWalk
         }
     }
 
-    private void AdvanceDistance(double distance)
+    private bool AdvanceDistance(double distance)
     {
+        if (_walkable is not null && (_headX, _headY) == (_dx, _dy))
+        {
+            if (AdvanceStraight(distance)) return true;
+            if (double.IsFinite(_remaining)) _remaining = 0;
+            return false;
+        }
+        _stepLeft = 0;
         while (distance > 0)
         {
             bool turning = (_headX, _headY) != (_dx, _dy);
@@ -388,8 +432,58 @@ public sealed class DirectionWalk
                 // A walker still coming round to its direction turns on against the wall: the client turns by its frame
                 // time (0x1421ffa01, set at 0x14220028a), not by the way gone.
                 else if (turning) continue;
-                return;
+                return false;
             }
+        }
+        return true;
+    }
+
+    private bool AdvanceStraight(double distance)
+    {
+        while (distance > 0)
+        {
+            if (_stepLeft <= 0)
+            {
+                double step = Math.Min(MaxStep, distance + _remaining);
+                if (!Plan(_headX, _headY, step))
+                {
+                    var (a, b) = ((Math.Sign(_headX), 0), (0, Math.Sign(_headY)));
+                    if (Math.Abs(_headY) > Math.Abs(_headX)) (a, b) = (b, a);
+                    if (!Plan(a.Item1, a.Item2, step) && !Plan(b.Item1, b.Item2, step))
+                    {
+                        // A sample short of a closed door may move right up to it. Stay on this
+                        // side of the grid's rounding tolerance, even when the next frame is late.
+                        var cell = Here;
+                        double edge = Math.Min(ToEdge(_x, _headX, cell.X), ToEdge(_y, _headY, cell.Y));
+                        if (distance < edge) return TryStep(_headX * distance, _headY * distance);
+                        double contact = Math.Min(step, edge) - 1e-9;
+                        if (contact > 0) TryStep(_headX * contact, _headY * contact);
+                        return false;
+                    }
+                }
+            }
+            double used = Math.Min(distance, _stepLeft);
+            double x = used == _stepLeft ? _stepX : _x + (_stepX - _x) * (used / _stepLeft);
+            double y = used == _stepLeft ? _stepY : _y + (_stepY - _y) * (used / _stepLeft);
+            var next = CellOf(x, y);
+            // Recheck a planned partial step: quest doors and blockers can change between updates.
+            if (!CanEnter(next.X, next.Y)) { _stepLeft = 0; continue; }
+            MoveTo(x, y);
+            _stepLeft -= used;
+            distance -= used;
+        }
+        return true;
+
+        static double ToEdge(double at, double heading, int cell) =>
+            heading == 0 ? double.PositiveInfinity : (cell + (heading > 0 ? 1d : 0) - EdgeTolerance - at) / heading;
+
+        bool Plan(double dx, double dy, double step)
+        {
+            if (dx == 0 && dy == 0) return false;
+            var next = CellOf(_x + dx * step, _y + dy * step);
+            if (!CanEnter(next.X, next.Y)) return false;
+            (_stepX, _stepY, _stepLeft) = (_x + dx * step, _y + dy * step, step);
+            return true;
         }
     }
 
@@ -419,14 +513,20 @@ public sealed class DirectionWalk
     private bool TryStep(double dx, double dy)
     {
         double x = _x + dx, y = _y + dy;
+        var next = CellOf(x, y);
+        if (!CanEnter(next.X, next.Y)) return false;
+        MoveTo(x, y);
+        return true;
+    }
+
+    private bool CanEnter(int nextX, int nextY)
+    {
         var here = Here;
-        var (nextX, nextY) = CellOf(x, y);
         if (_walkable!(here.X, here.Y))
         {
             if ((nextX, nextY) != here && !_walkable(nextX, nextY)) return false;
             if (nextX != here.X && nextY != here.Y && !(_walkable(nextX, here.Y) && _walkable(here.X, nextY))) return false;
         }
-        MoveTo(x, y);
         return true;
     }
 }

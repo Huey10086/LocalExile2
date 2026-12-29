@@ -99,7 +99,8 @@ public sealed partial class InstanceSessionPoe2
         return HitWith(elements == Poe2SkillKinds.Element.None ? m.Elements : elements, m, () =>
         {
             var taken = DamagePoe2.From(t => t == DamageType.Physical ? PhysicalHitTaken(i, parts.Physical, now)
-                : parts[t] <= 0 ? 0 : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: false));
+                : parts[t] <= 0 ? 0 : t == DamageType.Fire && HitSupports(m)?.IgnoreFireResistance == true ? parts.Fire
+                : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: false));
             int before = _monsterLife[i];
             var sent = WithChaosShare(taken.Chaos, taken.Total, () => DamageMonster(i, WholeHit(taken.Total), now, stun, mitigated: true), taken.Physical);
             sent.AddRange(AfterMinionHit(m, i, before, taken, now));
@@ -158,8 +159,8 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(BarColdLightning(i, Math.Round(freezing), 0, more, false, 0, 0, now));
         }
         if (taken.Lightning > 0 && !ConsumedLately(i, "shocked", now) && !mods.NeverInflicts.Contains(AilmentPoe2.Shock)
-            && AilmentRandom.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(taken.Lightning, threshold, Poe2CombatRules.ShockChanceMultiplier))
-                * (1 + Stat("active_skill_shock_chance_+%_final") / 100.0) * (MinionArchon(m, now) ? 2 : 1) / 100)
+            && (ShockDrenched(mods, i, now) || AilmentRandom.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(taken.Lightning, threshold, Poe2CombatRules.ShockChanceMultiplier))
+                * (1 + Stat("active_skill_shock_chance_+%_final") / 100.0) * (MinionArchon(m, now) ? 2 : 1) / 100))
         {
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             LayShock(i, ShockMore * mods.AilmentEffectOf(AilmentPoe2.Shock), shocks, now, skillId: m.SkillId);
@@ -173,11 +174,12 @@ public sealed partial class InstanceSessionPoe2
                 sent.AddRange(SpellAddDot(i, "ignite", hit.Fire * IgnitePerSecond * mods.AilmentEffectOf(AilmentPoe2.Ignite) * damaging,
                     now + IgniteSeconds * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
         }
+        var admixture = AdmixtureOn(mods, i, now);
         if (hit.Physical + hit.Chaos > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Poison) && Rolled(mods.AilmentChanceOf(AilmentPoe2.Poison, Stat("global_poison_on_hit") > 0 ? 100 : Stat("base_chance_to_poison_on_hit_%")) / 100))
-            sent.AddRange(AddPoison(i, "poison", (hit.Physical + hit.Chaos) * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Poison) * damaging,
+            sent.AddRange(AddPoison(i, "poison", (hit.Physical + hit.Chaos) * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Poison) * damaging * admixture.Poison,
                 Poe2AilmentConstants.PoisonSeconds * mods.AilmentDurationOf(AilmentPoe2.Poison), 1 + Math.Max(0, mods.AdditionalPoisonStacks), null, now));
         if (hit.Physical > 0 && !mods.NeverInflicts.Contains(AilmentPoe2.Bleed) && Rolled(mods.AilmentChanceOf(AilmentPoe2.Bleed, Stat("base_chance_to_inflict_bleeding_%") + Stat("bleed_on_hit_with_attacks_%")) / 100))
-            sent.AddRange(SpellAddDot(i, "bleeding", BleedMore * hit.Physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Bleed) * damaging,
+            sent.AddRange(SpellAddDot(i, "bleeding", BleedMore * hit.Physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60 * mods.AilmentEffectOf(AilmentPoe2.Bleed) * damaging * admixture.Bleed,
                 now + BleedSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding"));
         if (Rolled(MinionStat(m, "minions_have_%_chance_to_inflict_wither_on_hit") / 100.0)) sent.AddRange(Wither(i, MinionWitherSeconds, m.SkillId, now));
         if (Rolled((Stat("maim_on_hit_%") + (Stat("global_maim_on_hit") > 0 ? 100 : 0)) / 100.0)) sent.AddRange(MaimMonster(MaimMovePercent, m.SkillId, i, MaimSeconds, now));

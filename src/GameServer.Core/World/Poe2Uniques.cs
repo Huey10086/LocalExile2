@@ -32,9 +32,15 @@ public sealed class Poe2Uniques
 
     // The empty augment sockets a unique comes with (The Bringer of Rain, Darkness Enthroned). WebAugmentSockets is poe2db's "Has N Augment
     // Sockets (Hidden)": the client has the number nowhere, and that a drop has them all is inferred from the word "Has".
-    static IReadOnlyList<ItemSocket> SocketsOf(Unique unique, Item item) =>
-        unique.WebAugmentSockets > 0 && item.Sockets.Count == 0 && item.Components.Contains("Sockets")
+    static IReadOnlyList<ItemSocket> SocketsOf(Unique unique, Item item)
+    {
+        if (item.Sockets.Count > 0 || !item.Components.Contains("Sockets")) return item.Sockets;
+        // The colour-restricted rings have no socket implicit on their base.
+        if (unique.Mods.Any(m => m.Stats.Any(s => s.Min > 0 && Poe2Crafting.RestrictsJewel(s.Id))))
+            return [new ItemSocket(Poe2Items.JewelSocketColour)];
+        return unique.WebAugmentSockets > 0
             ? [.. Enumerable.Repeat(new ItemSocket(Poe2Crafting.AugmentSocketColour), unique.WebAugmentSockets)] : item.Sockets;
+    }
 
     /// <summary>The gems each value of unique_jewel_specific_skill_level_+_skill names (SkillGemsForUniqueStat by Index): "+3 to Level of
     /// all Fireball Skills" (Prism of Belief).</summary>
@@ -137,7 +143,7 @@ public sealed class Poe2Uniques
 
     // One of the unique's kinds on its base, each as likely as the others (inferred: no weights in the data).
     Unique AnyKind(Unique unique, Random random) =>
-        _all.Where(u => u.Name == unique.Name && u.Base == unique.Base).ToList() is { Count: > 1 } kinds ? kinds[random.Next(kinds.Count)] : unique;
+        _all.Where(u => u.Name == unique.Name && u.Base == unique.Base && u.Source == unique.Source).ToList() is { Count: > 1 } kinds ? kinds[random.Next(kinds.Count)] : unique;
 
     /// <summary>The unique of a name word made anew on the same base, in any of the kinds that base has; null when the word names none there.</summary>
     public Item? Another(uint word, string baseId, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Random random, int itemLevel) =>
@@ -192,7 +198,7 @@ public sealed class Poe2Uniques
         BossUniques.SelectMany(b => b.Uniques.Select(u => (Name: u, From: (IReadOnlyList<string>?)b.Varieties))).Append(("Goldshaper", null)).ToDictionary(x => x.Item1, x => x.Item2);
 
     // From anywhere: what the general drops, an Orb of Chance and an Omen of the Ancients can give.
-    private static bool General(Unique u) => u.Word is not null && (Sources.TryGetValue(u.Name, out var from) ? from is null : !u.Legacy);
+    private static bool General(Unique u) => u.Source is null && u.Word is not null && (Sources.TryGetValue(u.Name, out var from) ? from is null : !u.Legacy);
 
     /// <summary>The uniques that may drop at an item level: in this client's unique collection (not legacy) or of a known source (<see cref="Sources"/>), with a name
     /// word, a base the server knows and can send and that holds modifiers, and its drop level reached (<see cref="DropLevel"/>). No weights:

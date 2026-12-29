@@ -99,6 +99,48 @@ public class SlamSupportsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         SupportProof.Of(support, "slam_aftershock_chance_%");
     }
 
+    [Theory]
+    [InlineData(499, 0, 0, 0, 15)]
+    [InlineData(500, 0, 0, 0, 30)]
+    [InlineData(500, 100, 0, 0, 15)]
+    [InlineData(500, 100, 0, 750, 45)]
+    [InlineData(499, 0, 1000, 0, 45)]
+    public void Aftershock_III_uses_whole_quarters_of_the_average_attack_time(int main, int speed, int off, int minimum, int extra)
+    {
+        List<(uint, int)> stats = [(Poe2AttackTime.MainHandTotalBaseAttackDurationStat, main), (Poe2AttackTime.MainHandAttackSpeedStat, speed)];
+        if (off != 0) stats.Add((Poe2AttackTime.OffHandTotalBaseAttackDurationStat, off));
+        Assert.Equal(extra, InstanceGemsPoe2.TimedAftershockChance(15, stats, minimum));
+    }
+
+    [Fact]
+    public void Aftershock_III_uses_the_timed_chance_of_the_record_for_the_hit()
+    {
+        if (!Ready) return;
+        var s = World("Leap Slam", ["Aftershock III"], (212, 200));
+        var skill = s.PlayerSkills.Single(k => k.Id == InstanceGemsPoe2.GemSkillId(0));
+        var attack = AttackPoe2.Of(skill)!;
+        var gem = Gem("Leap Slam");
+        var combat = gem.At(20)!.Combat!;
+        double seconds = Math.Max(AttacksPoe2.AttackSeconds(attack.AttackMs, combat), gem.Effect.Stat(combat, 0, "skill_minimum_use_time_ms") / 1000.0);
+        int chance = 15 + 15 * ((int)Math.Round(seconds * 1000, MidpointRounding.AwayFromZero) / 250);
+        Assert.True(chance > 15);
+        Assert.Contains((InstanceGemsPoe2.AftershockChanceStat, chance), skill.SkillStats!);
+        Assert.Contains((InstanceGemsPoe2.AftershockChanceStat + 1, chance), skill.SkillStats!);
+        int extra = 0;
+        for (int n = 1; n <= 8; n++)
+        {
+            double t = n * 5;
+            s.Walk.Place(200, 200, t);
+            Slam(s, t, 212, 200);
+            var seq = InstanceSessionPoe2.ActionSequence(n);
+            int count = InstanceSessionPoe2.Aftershocks(chance, seq, s.PlayerId);
+            extra += count - InstanceSessionPoe2.Aftershocks(15, seq, s.PlayerId);
+            Assert.Equal(1 + count, Losses(s, 0, t + 0.02, t + 4).Count);
+        }
+        Assert.True(extra > 0);
+        SupportProof.Of("Aftershock III", "slam_aftershock_chance_%", InstanceGemsPoe2.AftershockPerQuarter);
+    }
+
     [Fact]
     public void Tectonic_slams_have_a_pair_of_weaker_aftershocks_ahead()
     {

@@ -176,6 +176,7 @@ partial class Program
         Poe2InventorySaves? inventorySaves = null;
         Poe2AtlasSaves? atlasSaves = null;
         Task frameLoop = Task.CompletedTask;
+        Action? flushFlasks = null;
         Action<bool>? leaveInstance = null;   // wave 107; whether everything was saved
         uint entered = 0;   // the ticket whose character Auth has in the instance
         Poe2LiveSessions.Entry? live = null;
@@ -630,6 +631,7 @@ partial class Program
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_VERBOSE") == "1" ||
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_AREA") == Poe2AreaId(area)) : null;
                 if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
+                flushFlasks = session.FlushFlaskCharges;
                 double? leavingSince = null;
                 string? refused = null;
                 uint tourSeed = 0;
@@ -707,6 +709,8 @@ partial class Program
                         // The client may choose Play again as soon as it has the reason: that login has to find everything saved.
                         playing.Cancel();
                         await frameLoop;
+                        session.FlushFlaskCharges();
+                        flushFlasks = null;
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
                         bool told = await inventorySaves.TransferOnceSaved(() =>
                             Send(InstanceProtocolPoe2.Disconnect(InstanceProtocolPoe2.NoDisconnectReason), "0x28 disconnect"));
@@ -725,6 +729,8 @@ partial class Program
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
                     {
                         transferred = true;
+                        session.FlushFlaskCharges();
+                        flushFlasks = null;   // the outgoing area must not save over the new one
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
                         bool sent = false;
                         bool saved = await inventorySaves.TransferOnceSaved(async () =>
@@ -783,7 +789,7 @@ partial class Program
             finally
             {
                 closed.Cancel();
-                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason;
+                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves, replaced ? null : flushFlasks) ?? reason;
                 leaveInstance?.Invoke(inventorySaves is null || await inventorySaves.Drain());
                 // Auth counts the instance's lifetime from here, also when the game was closed. One who went on to another area it
                 // has moved already; a session that took this one's place is still in the instance.
@@ -796,9 +802,11 @@ partial class Program
     }
 
     // A final frame can still enqueue a save. Observe both queues only after it has stopped.
-    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas)
+    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas,
+        Action? flushFlasks = null)
     {
         await frameLoop;
+        flushFlasks?.Invoke();
         bool itemsOk = inventory is null || await inventory.Drain();
         bool atlasOk = atlas is null || await atlas.Drain();
         return !atlasOk ? "Atlas save failed" : !itemsOk ? "inventory save failed" : null;

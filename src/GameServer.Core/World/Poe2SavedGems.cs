@@ -34,6 +34,32 @@ public static class Poe2SavedGems
         return (inPlay, kept);
     }
 
+    // Older row saves (#242) paired levels above 15 with a level-15 fallback for the same
+    // gem, slot and socket. The tag now looks like a level >= 48 in a different socket.
+    // Only fold exact pairs at real gem levels (through 40), irrespective of save sorting.
+    // Native slot, quality, support state and five-socket encodings stay unchanged.
+    internal static IReadOnlyCollection<int> FoldSupportPairs(IReadOnlyCollection<int> rows)
+    {
+        Dictionary<int, int>? upgraded = null;
+        HashSet<int>? tags = null;
+        foreach (int tag in rows)
+        {
+            int slot = tag >> 24 & 0x7f, socket = tag >> 16 & 0xf;
+            if (tag >= 0 || slot is < 0x30 or >= 0x3f || socket < 2) continue;
+            int level = (tag >> 20 & 15) | (socket >> 1) << 4;
+            if (level > 40) continue;
+            int row = tag & 0xffff;
+            int fallback = Poe2Gems.EncodeSupport(row, 15, slot & 15, socket & 1);
+            if (!rows.Contains(fallback)) continue;
+            upgraded ??= [];
+            if (!upgraded.TryAdd(fallback, Poe2Gems.EncodeSupport(row, level, slot & 15, socket & 1)))
+                return rows; // two possible levels for a single socket
+            (tags ??= []).Add(tag);
+        }
+        if (upgraded is null) return rows;
+        return [.. rows.Where(v => !tags!.Contains(v)).Select(v => upgraded.GetValueOrDefault(v, v))];
+    }
+
     /// <summary>The session's list: the gems in play. The others go to <paramref name="unknown"/> (<see cref="Split"/>).</summary>
     public static IReadOnlyList<int> ToRows(Poe2Gems table, IEnumerable<SavedGem> saved, out IReadOnlyList<SavedGem> unknown)
     {

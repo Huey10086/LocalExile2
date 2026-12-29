@@ -258,6 +258,13 @@ public sealed class SkillModifiers
 
     // Critical hits and accuracy.
     public double CriticalChanceMore { get; set; } = 1;
+    internal double BlindsideChanceMore { get; set; } = 1;
+    internal double BlindsideBonusMore { get; set; } = 1;
+    internal int CriticalVsImmobilised { get; set; }
+    internal bool IgnoreFireResistance { get; set; }
+    internal bool ShockDrenched { get; set; }
+    internal double PoisonVsBleeding { get; set; } = 1;
+    internal double BleedVsPoisoned { get; set; } = 1;
     public int CriticalChanceIncrease { get; set; }
     public bool CannotCrit { get; set; }
     public double AccuracyMore { get; set; } = 1;
@@ -920,6 +927,9 @@ public static class SupportsPoe2
         double more = 1 + value / 100.0;
         switch (stat)
         {
+            case "always_shock_wet_enemies": m.ShockDrenched |= value != 0; return "ShockDrenched";
+            case "hits_ignore_enemy_fire_resistance": m.IgnoreFireResistance |= value != 0; return "IgnoreFireResistance";
+
             // Cost.
             case var s when s.StartsWith("support_") && s.EndsWith("cost_+%_final") && !s.Contains("spirit") && !s.Contains("life_cost"):
                 m.CostMultiplier *= more; m.SupportCostFinal *= more; return "CostMultiplier";
@@ -985,6 +995,8 @@ public static class SupportsPoe2
             case "support_overpower_hit_damage_stun_multiplier_+%_final": m.HitStunMore *= Math.Max(0, more); return "HitStunMore";
             case "base_chance_to_inflict_bleeding_%": Add(m.AilmentChance, AilmentPoe2.Bleed, value); return "AilmentChance";
             case "base_chance_to_poison_on_hit_%": Add(m.AilmentChance, AilmentPoe2.Poison, value); return "AilmentChance";
+            case "mixed_maladies_poison_effect_+%_final_vs_bleeding": m.PoisonVsBleeding *= Math.Max(0, more); return "PoisonVsBleeding";
+            case "mixed_maladies_bleed_effect_+%_final_vs_poisoned": m.BleedVsPoisoned *= Math.Max(0, more); return "BleedVsPoisoned";
             case "base_chance_to_ignite_%" or "base_chance_to_freeze_%" or "base_chance_to_shock_%":
                 Add(m.AilmentChance, AilmentIn(stat)!.Value, value); return "AilmentChance";
             case "number_of_additional_poison_stacks": m.AdditionalPoisonStacks += value; return "AdditionalPoisonStacks";
@@ -1019,6 +1031,9 @@ public static class SupportsPoe2
                 return "AilmentFaster";
             // Critical hits, accuracy.
             case "global_cannot_crit": m.CannotCrit = true; return "CannotCrit";
+            case "critical_strike_chance_+%_vs_immobilised_enemies": m.CriticalVsImmobilised += value; return "CriticalVsImmobilised";
+            case "support_unseen_critical_strike_chance_+%_final_vs_blinded_enemies": m.BlindsideChanceMore *= more; return "BlindsideChanceMore";
+            case "support_unseen_critical_damage_multiplier_+%_final_vs_blinded_enemies": m.BlindsideBonusMore *= more; return "BlindsideBonusMore";
             case var s when s.StartsWith("support_") && s.EndsWith("critical_strike_chance_+%_final") && !Conditional(s):
                 m.CriticalChanceMore *= more; return "CriticalChanceMore";
             case "critical_strike_chance_+%" or "base_critical_strike_chance_+%": m.CriticalChanceIncrease += value; return "CriticalChanceIncrease";

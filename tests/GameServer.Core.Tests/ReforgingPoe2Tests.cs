@@ -930,6 +930,7 @@ public class ReforgingPoe2Tests : SharedState
     public void A_ring_takes_only_the_jewel_it_names(string name, string jewel)
     {
         if (!Ready || ItemWorldPoe2.Uniques.Create(name, ItemWorldPoe2.Types, new Random(1), 80) is not { } ring) return;
+        Assert.Equal(Poe2Items.JewelSocketColour, Assert.Single(ring.Sockets).Colour);
         var taken = ItemWorldPoe2.Types.Values.Where(t => Poe2Items.IsJewel(t) && Poe2Crafting.JewelAllowed(t.Hash, ring, TypeOf(ring), Mods, ItemWorldPoe2.Uniques));
         Assert.Equal(jewel, Assert.Single(taken).Name);
     }

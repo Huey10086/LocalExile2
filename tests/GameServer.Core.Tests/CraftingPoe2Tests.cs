@@ -17,6 +17,24 @@ public partial class CraftingPoe2Tests
         303032520, 1, 3, 1, 35395, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Wieldable", "Quality", "Sockets"],
         ItemClass: 8, Stance: 2, Wieldable: 2, StartingClasses: [1], ClassName: "Wand", Tags: ["default", "wand", "onehand"],
         Implicits: [new("WandImplicit", 777, [new("spell_damage_+%", 5, 10)])]);
+    [Theory]
+    [InlineData("ruby", 0x400e3ab8u)]
+    [InlineData("emerald", 0x3f84d517u)]
+    [InlineData("sapphire", 0xfa642dd7u)]
+    public void Each_colour_of_jewel_is_restricted_by_both_catalog_spellings(string colour, uint allowed)
+    {
+        var type = new Poe2Items.ItemType("TestRing", 1, "Test Ring", 97, 1, 1, 1, 1, ["Base", "Mods", "Sockets"], ClassName: "Ring");
+        foreach (string stat in new[] { $"local_can_only_socket_{colour}_gems", $"local_can_socket_x_{colour}_jewels_exclude_disallowed_types" })
+        {
+            var unique = new Poe2Uniques.Unique("Test Ring", 123, type.Id, null, null, 1, null, "other", null, false,
+                [new("TestOnly", 9876, [new(stat, 1, 1)])]);
+            var book = new Poe2Uniques([unique]);
+            var ring = Poe2Items.Create(type) with { Rarity = ItemRarity.Unique, NameWords = [123], Mods = [new ItemMod(ModSection.Explicit, 9876, [1])] };
+            foreach (uint test in new[] { 0x400e3ab8u, 0x3f84d517u, 0xfa642dd7u, 99u })
+                Assert.Equal(test == allowed, Poe2Crafting.JewelAllowed(test, ring, type, null, book));
+        }
+    }
+
     static readonly Poe2Items.ItemType Cuirass = new("Metadata/Items/Armours/BodyArmours/FourBodyStr1", 2259, "Rusted Cuirass",
         2537089471, 2, 3, 1, 45422, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Quality", "Armour", "Sockets"],
         Armour: new(45, 0, 0), ClassName: "Body Armour", Tags: ["default", "armour", "body_armour", "str_armour"]);
