@@ -7878,8 +7878,8 @@
     "test": "InstanceRegistryTests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · InstanceRegistryTests.Party_membership_enforces_invite_accept_kick_leave_and_size_limit passed (30/30): Poe2PartyRegistry enforces PoE2's 6-player size limit, single-party membership per character, single-use invites, leader-only kicks, leader promotion on leave, and disband when the last member leaves."
   },
   {
     "id": "PARTY-04",

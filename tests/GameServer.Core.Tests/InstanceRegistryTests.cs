@@ -328,4 +328,71 @@ public class InstanceRegistryTests
         Assert.Contains("A", town.Players);
         Assert.DoesNotContain("A", coast.Players);
     }
+
+    [Fact]
+    public void Party_membership_enforces_invite_accept_kick_leave_and_size_limit()
+    {
+        var parties = new Poe2PartyRegistry();
+        Assert.Equal(6, parties.MaxSize);
+
+        // Invite creates party with Alice as leader and Bob invited; second invite to same target is refused.
+        var invited = parties.Invite("Alice", "Bob");
+        Assert.True(invited.Ok);
+        uint id = invited.Party!.Id;
+        Assert.Equal("Alice", invited.Party.Leader);
+        Assert.Equal(["Alice"], invited.Party.Members);
+        Assert.Equal(["Bob"], invited.Party.Invites);
+        Assert.Equal(Poe2PartyRegistry.PartyError.AlreadyInvited, parties.Invite("Alice", "bob").Error);
+
+        // Accept joins once; a second accept of the same invite is refused both while in party and after leaving.
+        var accepted = parties.Accept("Bob", id);
+        Assert.True(accepted.Ok);
+        Assert.Equal(["Alice", "Bob"], accepted.Party!.Members);
+        Assert.Empty(accepted.Party.Invites);
+        Assert.Equal(Poe2PartyRegistry.PartyError.AlreadyInParty, parties.Accept("Bob", id).Error);
+
+        // No character is ever in two parties: Bob cannot accept a second party's invite while in Alice's party.
+        var otherInvite = parties.Invite("Dave", "Bob");
+        Assert.Equal(Poe2PartyRegistry.PartyError.AlreadyInParty, otherInvite.Error);
+        var caraInvitedByAlice = parties.Invite("Alice", "Cara");
+        var caraInvitedByDave = parties.Invite("Dave", "Cara");
+        Assert.True(caraInvitedByAlice.Ok);
+        Assert.True(caraInvitedByDave.Ok);
+        Assert.True(parties.Accept("Cara", id).Ok);
+        Assert.Equal(Poe2PartyRegistry.PartyError.AlreadyInParty, parties.Accept("Cara", caraInvitedByDave.Party!.Id).Error);
+        Assert.Equal(id, parties.Of("Cara")!.Id);
+
+        // Non-leader kick is refused; leader kick succeeds.
+        Assert.Equal(Poe2PartyRegistry.PartyError.NotLeader, parties.Kick("Bob", "Cara").Error);
+        Assert.Equal(["Alice", "Bob", "Cara"], parties.Of("Alice")!.Members);
+        var kicked = parties.Kick("Alice", "Cara");
+        Assert.True(kicked.Ok);
+        Assert.Null(parties.Of("Cara"));
+        Assert.Equal(Poe2PartyRegistry.PartyError.InviteNotFound, parties.Accept("Cara", id).Error);
+
+        // Size limit (6): fill up to 6, 7th invite is refused.
+        foreach (string name in new[] { "P3", "P4", "P5", "P6" })
+        {
+            Assert.True(parties.Invite("Alice", name).Ok);
+            Assert.True(parties.Accept(name, id).Ok);
+        }
+        Assert.Equal(6, parties.Of("Alice")!.Members.Count);
+        Assert.Equal(Poe2PartyRegistry.PartyError.PartyFull, parties.Invite("Alice", "P7").Error);
+
+        // Leader leaving promotes the next member (Bob) and removes Alice.
+        var leaderLeft = parties.Leave("Alice");
+        Assert.True(leaderLeft.Ok);
+        Assert.Null(parties.Of("Alice"));
+        Assert.Equal("Bob", leaderLeft.Party!.Leader);
+        Assert.Equal(Poe2PartyRegistry.PartyError.NotInParty, parties.Kick("Alice", "P3").Error);
+
+        // Remaining members leave; last member leaving disbands the party cleanly.
+        foreach (string name in new[] { "Bob", "P3", "P4", "P5" })
+            Assert.True(parties.Leave(name).Ok);
+        var lastLeft = parties.Leave("P6");
+        Assert.True(lastLeft.Ok);
+        Assert.Null(lastLeft.Party);
+        Assert.Null(parties.Of("P6"));
+        Assert.Equal(Poe2PartyRegistry.PartyError.NotInParty, parties.Leave("P6").Error);
+    }
 }
