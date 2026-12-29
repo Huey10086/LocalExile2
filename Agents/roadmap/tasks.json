@@ -6832,8 +6832,8 @@
     "needs": [
       "ATLAS-03"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · EndgamePoe2Tests.Replaying_a_stale_hub_return_after_a_replacement_run_leaves_the_new_run_intact_and_its_current_portal_works passed (159/159): replaying the old hub return click after opening a replacement run on a new instance causes no transfer and leaves the replacement run and its portal intact, while a current hub portal transfers cleanly to the replacement instance."
   },
   {
     "id": "ATLAS-12",
