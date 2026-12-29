@@ -7114,8 +7114,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · EndgamePoe2Tests.Map_activation_and_kill_credit_match_the_live_named_boss_count passed (159/159): verifies two live named bosses + rare (only bosses count, last boss saves once), one live boss + zero-life boss + rare, and both named bosses inactive (bossed area has no fallback objective while bossless area uses the live rare)."
   },
   {
     "id": "ATLAS-27",
