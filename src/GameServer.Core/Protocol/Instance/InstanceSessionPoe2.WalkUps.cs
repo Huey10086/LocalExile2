@@ -247,7 +247,21 @@ public sealed partial class InstanceSessionPoe2
         var e = _exits[exit];
         var from = Walk.Cell(now);
         var started = StartPlayerAction(from.X, from.Y, e.GridX, e.GridY, use.SkillId, use.Flags, ExitId(exit));
-        _exitWalk = new(exit, WayInto(from, (e.GridX, e.GridY), cell => InInteractionRange(cell, (e.GridX, e.GridY), ExitObjectSize), now), started);
+        var way = WayInto(from, (e.GridX, e.GridY), cell => InInteractionRange(cell, (e.GridX, e.GridY), ExitObjectSize), now);
+        // Label interactions use this path, not ClickMove. A long approach can stall on a wall
+        // before reaching the lobby door. Only substitute a complete, collision-checked route.
+        if (!way.Reaches && TrialRoutesOn && _walkArea is not null && e.InAreaTarget is null &&
+            _area?.Id is Foyer or Poe2ChaosTrial.Airlock)
+        {
+            var target = ExitTrigger(e);
+            var path = TrialEntrancePath(from, target, [], BodiesNear(from, now));
+            if (path.Count > 0)
+                way = new GroundWay([from, .. path], now, _walkSpeed)
+                {
+                    Reaches = InInteractionRange(path[^1], (e.GridX, e.GridY), ExitObjectSize)
+                };
+        }
+        _exitWalk = new(exit, way, started);
         return [started];
     }
 

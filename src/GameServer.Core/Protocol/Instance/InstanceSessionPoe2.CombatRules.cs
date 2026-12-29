@@ -194,7 +194,8 @@ public sealed partial class InstanceSessionPoe2
         double valour = 1 + _valour / 100.0;   // "1% more Armour and Evasion per 1 Valour"
         // The Standards' "to Total" comes after every increase and "more" (0x14272cebe, 0x142728135).
         var (a, e) = Poe2PassiveStats.ArmourAndEvasion(s, armour * valour * Math.Max(0, 1 + S(s, "armour_+%_final") / 100.0) * (1 + S(s, "arctic_tomb_total_armour_+%_final") / 100.0), evasion * WindDancerEvasionMore * Math.Max(0, 1 + S(s, Poe2CharacterStats.HandWrapsMore) / 100.0) * valour * (1 + (BlindOnYou(s) is not 0 and var own ? own : PlayerDebuffStat(BlindEvasion)) / 100.0));
-        return (a + S(s, "base_total_armour_+"), e + S(s, "base_total_evasion_+"));
+        return (SekhemasDefence(true, a + S(s, "base_total_armour_+")),
+            SekhemasDefence(false, e + S(s, "base_total_evasion_+")));
     }
 
     /// <summary>The player's evasion rating: 7 (Character.ot) plus the worn pieces' and base_evasion_rating, Ã— the

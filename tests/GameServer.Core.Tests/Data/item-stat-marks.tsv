@@ -628,7 +628,7 @@ veiled_mod_X_remaining_rerolls	server	ReforgingPoe2Tests.Abyssal_echoes_gives_on
 reforged_currency_hash	server	ReforgingPoe2Tests.A_forgemark_holds_the_modifiers_place_and_the_bench_makes_it_fractured
 reforged_from_mod_database_hash	server	ReforgingPoe2Tests.A_forgemark_holds_the_modifiers_place_and_the_bench_makes_it_fractured
 /mod_granted_passive_hash(_[234]|_essence)?/	server	ReforgingPoe2Tests.A_worn_amulet_allocates_its_passive_skill
-/sanctum_.*|gain_x_sanctum_gold_on_room_completion|local_unique_relic_.*/	open	content we do not have: the Trial of the Sekhemas and its honour are not on the server, and this stat works only there
+/sanctum_.*|gain_x_sanctum_gold_on_room_completion|local_unique_relic_.*/	open	the opt-in trial reads tier hashes and relic effects separately. Their correspondence with each catalog stat still needs measurement
 /(expedition|abyss|ritual|breach|incursion|delirium)_additional_core_league_level/	open	content we do not have: no map of the endgame has this league encounter with a level of its own
 /expedition_(elite_pack_size|monsters_logbook_chance)_\+%/	open	content we do not have: no Expedition in maps
 /maps_with_powerful_bosses_.*/	open	content we do not have: the tablets' powerful map bosses are not placed

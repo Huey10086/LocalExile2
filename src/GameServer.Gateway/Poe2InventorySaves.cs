@@ -5,7 +5,7 @@ using GameServer.Core.Protocol.Instance;
 // connection, so one is outstanding at a time: an old snapshot cannot overwrite a newer one, and an area change waits for
 // all of them. A null stash means unchanged, [] means emptied.
 internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, CancellationToken, Task<ControlResponse>> send,
-    Action<string> failed)
+    Action<string> failed) : ITrialSaveScopePoe2
 {
     readonly object _gate = new();
     Task<bool> _tail = Task.FromResult(true);
@@ -75,6 +75,44 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         lock (_gate) _atlas = atlas;
     }
 
+    ControlRequest? _trial;
+
+    // No other thread can append between the callbacks for a key hand-in, a class change or a reward.
+    // The monitor is reentrant. A nested action shares the outer snapshot and never sends a partial one.
+    public T SaveTrial<T>(Func<T> mutation)
+    {
+        lock (_gate)
+        {
+            var outer = _trial;
+            var start = _trial ??= new ControlRequest { Op = "set_trial", Ticket = ticket };
+            try
+            {
+                var result = mutation();
+                if (outer is null)
+                {
+                    var complete = _trial;
+                    _trial = null;
+                    if (!ReferenceEquals(start, complete)) _tail = WriteAfter(_tail, complete);
+                }
+                return result;
+            }
+            catch
+            {
+                _trial = outer;
+                throw;
+            }
+        }
+    }
+
+    public void SaveSekhemasCheckpoint(string checkpoint) =>
+        Queue(new ControlRequest { Op = "set_trial", Ticket = ticket, SekhemasCheckpoint = checkpoint });
+
+    public void SaveTrialFlags(IReadOnlyCollection<string> flags) =>
+        Queue(new ControlRequest { Op = "set_quest_flags", Ticket = ticket, Flags = [.. flags] });
+
+    public void SaveTrialPassives(IReadOnlyCollection<int> nodes) =>
+        Queue(new ControlRequest { Op = "set_passives", Ticket = ticket, Values = [.. nodes] });
+
     Task<bool> Queue(ControlRequest request)
     {
         lock (_gate)
@@ -90,6 +128,23 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
                 }, null);
             if (request.Op == "set_items" && _merchant is { } merchant) (request, _merchant) = (request with { Merchant = merchant }, null);
             if (request.Op == "set_items" && _atlas is { } atlas) (request, _atlas) = (request with { Atlas = atlas }, null);
+            if (_trial is not null)
+            {
+                if (undo is not null || request.SkillGems is not null || request.Atlas is not null ||
+                    request.Stash is not null || request.GuildStash is not null || request.Merchant is not null)
+                    throw new InvalidOperationException("A trial cannot mutate account, gem, map or vendor data.");
+                _trial = request.Op switch
+                {
+                    "set_items" => _trial with { Items = request.Items, Flags = request.Flags ?? _trial.Flags,
+                        Values = request.Values ?? _trial.Values, Progress = request.Progress ?? _trial.Progress },
+                    "set_trial" => _trial with { SekhemasCheckpoint = request.SekhemasCheckpoint },
+                    "set_quest_flags" => _trial with { Flags = request.Flags },
+                    "set_passives" => _trial with { Values = request.Values },
+                    "set_progress" => _trial with { Progress = new SavedProgress(request.Experience, request.Gold) },
+                    _ => throw new InvalidOperationException("Unexpected trial operation.")
+                };
+                return _tail;
+            }
             return _tail = WriteAfter(_tail, request, undo: undo);
         }
     }

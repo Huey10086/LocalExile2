@@ -15,7 +15,10 @@ public sealed partial class InstanceSessionPoe2
 
     // Ground uses and 0x1a8 give offsets. The other cursor updates name absolute cells.
     // Release ends retargeting, but a short click still walks all the way to the destination.
-    private IReadOnlyList<byte[]> ClickMove(int x, int y, double now, bool absoluteCell = false)
+    private IReadOnlyList<byte[]> ClickMove(int x, int y, double now, bool absoluteCell = false) =>
+        FollowClick(x, y, now, absoluteCell, trialExit: false);
+
+    private IReadOnlyList<byte[]> FollowClick(int x, int y, double now, bool absoluteCell, bool trialExit)
     {
         var from = Walk.Cell(now);
         long dx = absoluteCell ? (long)x - from.X : x, dy = absoluteCell ? (long)y - from.Y : y;
@@ -39,6 +42,7 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         _clickHeld = true;
+        if (trialExit && _walkArea is not null) path = TrialEntrancePath(from, goal, path, BodiesNear(from, now));
         PrepareMove((int)dx, (int)dy, now);
         _clickPath = new(path.SkipWhile(p => p == from));
         return [NextClickLeg(now)];
