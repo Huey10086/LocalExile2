@@ -58,6 +58,51 @@ listed bosses, the stages of one fight. What the suffixes, the numbers and `forc
 use these points yet. Some seeds of some areas cannot be generated at all
 ([level generation](re/011-level-generation.md#seeds-that-stop-the-generator)).
 
+## The walk to the bosses of Acts 4 and 5
+
+`RealWorldPoe2TestsLateBosses.A_melee_character_can_walk_up_to_the_boss`, client build 27643583, generated levels of seeds 1 and 2.
+Steps are counted up, down, left and right on the walk map, from the arrival or from the end of the area's last door, to where the
+two bodies touch: the boss's targeting size + 1 + the player's 4 cells, the least any melee attack reaches. The test asks for the
+place of the boss alone. It does not ask whether the server can build it or open the doors and force fields on the way.
+
+| Area | Boss | Reach | Steps, seed 1 | Steps, seed 2 |
+|---|---|---|---|---|
+| `G4_1_1` | The Blind Beast (`ArenaBeastBoss`) | 16 | 2330 | 2748 |
+| `G4_1_2` | Krutog, Lord of Kin (`GoblinGiantBoss`) | 10 | 3756 | 3109 |
+| `G4_2_2` | Captain Hartlin (`CaptainRothBoss`) | 10 | 4551 | 3573 |
+| `G4_3_1` | Great White One (`GreatWhiteOne`) | 15 | 2481 | 2403 |
+| `G4_4_2` | Yama The White (`YamaBoss`) | 10 | 3979 | 3951 |
+| `G4_5_2` | The Prisoner (`PrisonerBoss`) | 10 | 4983 | 4695 |
+| `G4_7` | Scourge of the Skies (`MutantBird2NOUltimatum`) | 11 | 8361 | 6365 |
+| `G4_8b` | Torvian, Hand of the Saviour (`TwilightOrderGuardBoss`) | 9 | 5357 | 5621 |
+| `G4_10` | Benedictus, First Herald of Utopia (`TwilightOrderOverlord`) | 11 | 3619 | 3995 |
+| `G4_11_2` | Tavakai, the Chieftain (`KaruiCaptainBoss`) | 9 | 3775 | 4569 |
+| `G5_1` | Odyg, the Watch Sergeant (`HarbourGuardBoss`) | 13 | 4589 | 4443 |
+| `G5_2` | Ursea, Matron of the Slumborn (`MidwifeBoss`) | 11 | 3786 | 3772 |
+| `G5_3_1` | The Vermin Lord (`RatKing`) | 35 | 3959 | 4033 |
+| `G5_3_2` | Ice Wendigo (`IceWendigo`) | 9 | 2347 | 1513 |
+| `G5_4` | Armando, the Showman (`DwarvenPipeBoss`) | 12 | 2748 | 2350 |
+| `G5_5` | The Profane Colossus (`FountainStatueBoss`) | 23 | 2485 | 2485 |
+| `G5_6` | Thrax, Cyclops of Trarthus (`CyclopsBoss_`) | 14 | 5049 | 5071 |
+| `G5_7` | Phanos, Last Disciple of Auria (`FallenGodMiniboss_`) | 11 | 2119 | 2184 |
+| `G5_8_2` | Heart of the Blight (`PrimordialBlightedCore`) | 13 | 3511 | 3469 |
+| `G5_11` | Siro, the Tortured Beast (`GemlingBoss`) | 17 | 530 | 530 |
+| `G5_13` | Paulius, Protector of the Nine (`EssiePaulius_Paulius`) | 11 | 92 (door) | 92 (door) |
+| `G5_14` | Nero, Pontifex of Utopia (`TwilightOrderHighPriestBoss`) | 10 | 2793 | 2795 |
+| `G5_15` | Magnus, Gavel of the Saviour (`TwilightOrderTenderizer`) | 13 | 6877 | 7389 |
+| `G5_16` | Lumerius, the Saviour (`LumeriusBoss`) | 11 | 7335 | 7265 |
+
+The door in `G5_13` opens with `Act5CradleFoundCeremony`. The Heart of the Blight's own cell is not open ground; the cells around it are.
+
+Nobody can walk up to these on entering. The test lists each with its reason and fails if one of them changes:
+
+| Area | Boss | Why |
+|---|---|---|
+| `G4_11_2` | Tavakai's `KaruiCaptainBoss_2` and `KaruiCaptainBoss_3` | not placed: later forms of the fight, which come where the first stood |
+| `G5_8_2` | Blighted Revulsion (`PrimordialBlightBoss`) | not placed: the second form of the Heart of the Blight's fight |
+| `G4_3_2` | Diamora (`SirenBoss`) | **placed out of reach (open)**: `bossman_new.arm` puts her in the middle of a pool closed to walking. The nearest ground is 42 cells away and her reach is 12. No client file found opens the pool or brings her ashore |
+| `G5_8_1` | Caelus (`ImperialGraveyardKnight`) | **not placed (open)**: no room of the level names a place for him. `boss_yard.arm` has no `mapboss` point and no `BossRoomMinimapIcon` |
+
 ## Repeat the check
 
 `BossesLateScriptsPoe2Tests` needs no private data. For the samples, follow the

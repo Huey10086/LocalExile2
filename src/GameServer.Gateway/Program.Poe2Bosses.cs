@@ -57,7 +57,7 @@ partial class Program
             line => Console.WriteLine($"[gateway] {remote} {area}: {line}"), map);
     }
 
-    static IReadOnlyList<Poe2Areas.PlacedObject> Poe2PlaceBosses(Poe2Bosses table, string area, IReadOnlyList<Poe2Areas.PlacedObject> objects,
+    internal static IReadOnlyList<Poe2Areas.PlacedObject> Poe2PlaceBosses(Poe2Bosses table, string area, IReadOnlyList<Poe2Areas.PlacedObject> objects,
         ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> killed, Action<string>? log = null, ServerLevelsPoe2.AreaData? map = null) =>
         table.Place(area, objects, table.SpotsOf(area, layout.Bosses, objects,
             [.. layout.Points.Select(p => (Point: p, At: Poe2BossSpot(p, map)))

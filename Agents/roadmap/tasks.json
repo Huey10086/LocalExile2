@@ -8546,8 +8546,8 @@
     "test": "RealWorldPoe2TestsLateBosses",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · RealWorldPoe2TestsLateBosses.A_melee_character_can_walk_up_to_the_boss passed with a private stage for all 26 boss areas of Acts 4 and 5, seeds 1 and 2: 24 bosses are reached. Three later forms of a fight, Diamora (G4_3_2, in a pool closed to walking) and Caelus (G5_8_1, no place in the level) are listed by name with the reason. Area, seed, distance and reach are in poe2-late-bosses.md."
   },
   {
     "id": "QUEST-32",
