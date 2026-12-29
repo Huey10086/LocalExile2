@@ -1,4 +1,14 @@
+extern alias auth;
+
+using System.Net;
+using System.Net.Sockets;
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
+using GameServer.Storage;
+using InstanceDirectory = auth::InstanceDirectory;
 
 namespace GameServer.Gateway.Tests;
 
@@ -119,5 +129,78 @@ public class Poe2GatewaySessionsTests
         foreach (var one in stalled) one.SetResult();
         Assert.True(await sessions.StopAsync(TimeSpan.FromSeconds(20)));
         Assert.Equal([1, 1, 1, 1], cleaned);
+    }
+
+    [Fact]
+    public async Task Two_characters_of_one_league_share_the_same_town_instance_while_another_league_gets_its_own()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"party04-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        var sockets = new List<TcpClient>();
+        try
+        {
+            using var db = new SaveDatabase(Path.Combine(folder, "saves.db"));
+            var accounts = new AccountService(new SqliteAccountStore(db));
+            var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
+            var live = new Poe2LiveSessions();
+
+            var a1 = accounts.Register("PlayerOne", "pw1234").Value!.Id;
+            var a2 = accounts.Register("PlayerTwo", "pw1234").Value!.Id;
+            var a3 = accounts.Register("PlayerThree", "pw1234").Value!.Id;
+            Assert.True(accounts.CreateCharacter(a1, "One", CharacterClass.Witch, "Standard").Ok);
+            Assert.True(accounts.CreateCharacter(a2, "Two", CharacterClass.Warrior, "Standard").Ok);
+            Assert.True(accounts.CreateCharacter(a3, "HcOne", CharacterClass.Ranger, "Hardcore").Ok);
+
+            async Task<(uint Ticket, ControlResponse Resolved, TcpClient Client, TcpClient Peer, Poe2LiveSessions.Entry Live, Func<bool> IsClosed)> EnterTown(string account)
+            {
+                using var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                var client = new TcpClient();
+                sockets.Add(client);
+                await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+                var peer = await listener.AcceptTcpClientAsync();
+                sockets.Add(peer);
+
+                InstanceDirectory.LoginLink? link = null;
+                var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
+                link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, account, LoginDialect.Poe2V100);
+                session.Handle(new AccountLogin(2, account, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
+                    new byte[32], false, false, 0x40, 0));
+                var assigned = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
+                var resolved = directory.Handle(new ControlRequest { Op = "resolve", Ticket = assigned.U32_38 });
+                Assert.True(resolved.Ok, resolved.Error);
+                bool closed = false;
+                var entry = live.Enter(resolved.Character!, resolved.Session, () => { closed = true; client.Close(); });
+                return (assigned.U32_38, resolved, client, peer, entry, () => closed);
+            }
+
+            var one = await EnterTown("PlayerOne");
+            var two = await EnterTown("PlayerTwo");
+            var hc = await EnterTown("PlayerThree");
+
+            // Two characters in Standard share the exact same town instance, seed, and area.
+            Assert.Equal((one.Resolved.Instance, one.Resolved.Seed, one.Resolved.Area),
+                (two.Resolved.Instance, two.Resolved.Seed, two.Resolved.Area));
+
+            // A character in Hardcore gets a different town instance number for the same town area.
+            Assert.Equal(one.Resolved.Area, hc.Resolved.Area);
+            Assert.NotEqual(one.Resolved.Instance, hc.Resolved.Instance);
+
+            // Closing One's local connection leaves Two's connection open and active.
+            one.Client.Close();
+            one.Peer.Close();
+            live.Leave(one.Live);
+            Assert.True(directory.Handle(new ControlRequest { Op = "leave", Ticket = one.Ticket }).Ok);
+            Assert.False(two.IsClosed());
+            Assert.True(two.Client.Connected);
+            Assert.True(two.Peer.Connected);
+            live.Leave(two.Live);
+            live.Leave(hc.Live);
+        }
+        finally
+        {
+            foreach (var s in sockets) s.Dispose();
+            Directory.Delete(folder, recursive: true);
+        }
     }
 }

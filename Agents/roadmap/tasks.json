@@ -7896,8 +7896,8 @@
     "test": "Poe2GatewaySessionsTests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · Poe2GatewaySessionsTests.Two_characters_of_one_league_share_the_same_town_instance_while_another_league_gets_its_own passed (7/7): two Standard characters on separate local loopback connections resolve the same town instance number, seed, and area; a Hardcore character gets a distinct instance; closing one connection leaves the other open."
   },
   {
     "id": "PARTY-05",
