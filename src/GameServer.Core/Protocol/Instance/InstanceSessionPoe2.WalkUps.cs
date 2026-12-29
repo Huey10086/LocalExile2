@@ -156,7 +156,10 @@ public sealed partial class InstanceSessionPoe2
     // The client starts the interaction only in range. The line test is left out here: an object set into a wall or a cliff
     // has no open line to it, and the client has walked as far as it can.
     private bool Reached(GroundWay way, (int X, int Y) target, int objectSize, int distanceOverride = 0) =>
-        Poe2ClientReach.InRange(way.Stop, target, 0, InteractionMaximum(objectSize, distanceOverride),
+        ReachedFrom(way.Stop, target, objectSize, distanceOverride);
+
+    private bool ReachedFrom((int X, int Y) cell, (int X, int Y) target, int objectSize, int distanceOverride) =>
+        Poe2ClientReach.InRange(cell, target, 0, InteractionMaximum(objectSize, distanceOverride),
             Poe2ClientReach.Player, Poe2ClientReach.Body.Monster(objectSize), needsLineOfSight: false);
 
     // The last open cell the player was seen on.

@@ -210,6 +210,30 @@ public class CheckpointTravelPoe2Tests
         Assert.Empty(session.Tick(1.5));                       // already current there
     }
 
+    // Live 2026-12-29, the Vastiri Outskirts: the walk-up stopped (12, 16) and (4, 19) cells from the checkpoint, the map opened and four
+    // picks were refused. From wherever the map opens, a pick travels.
+    [Theory]
+    [InlineData(45, 0)]
+    [InlineData(0, 45)]
+    [InlineData(-45, 0)]
+    [InlineData(0, -45)]
+    [InlineData(34, -45)]
+    [InlineData(10, -45)]
+    [InlineData(-40, 40)]
+    public void A_pick_travels_from_where_the_walk_up_opened_the_map(int dx, int dy)
+    {
+        var logged = new List<string>();
+        var session = Session(new Saved(), activated: [1, 0], x: 300 + dx, y: 300 + dy, objects: [Checkpoint(300, 300), Checkpoint(600, 600)]);
+        session.CheckpointLog = logged.Add;
+        session.Handle(Click(0x1001), 0);
+        double t = 0;
+        while (t < 20 && !session.Tick(t += 0.1).Any(m => Is(m, InstanceWaypointsPoe2.OpenUiId))) { }
+        Assert.True(t < 20, "the map did not open");
+
+        Assert.Contains(session.Handle(Pick(2), t + 1), m => Is(m, InstanceMovementPoe2.TeleportId));
+        Assert.Equal(["checkpoint travel to checkpoint 1 at (600, 600)"], logged);
+    }
+
     [Fact]
     public void A_pick_while_walking_stops_the_walk_before_the_travel()
     {

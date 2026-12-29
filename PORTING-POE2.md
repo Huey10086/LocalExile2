@@ -11750,8 +11750,9 @@ in `scripts/re/poe2` still carry the older addresses.
   as its position among the area's checkpoints + 1) goes out on entering once a checkpoint is lit, whenever it changes,
   and in answer to `0x354` in an area with checkpoints. A click on a checkpoint walks up, activates it (or makes it
   current) and sends `0x98` kind `0x2a` (its object, its number). A pick (`0x356`) travels when the player stands
-  within 12 cells of a lit checkpoint and the number is another lit checkpoint (then current, `0x6b`) or the activated
-  waypoint; anything else is refused and logged ("checkpoint travel to number … refused: …"). The guess before (a
+  within the interaction's range of a lit checkpoint, where the walk-up stops (until 2026-12-29 within 12 cells on each axis: a
+  walk-up that stopped farther off opened the map and had every pick refused), and the number is another lit checkpoint
+  (then current, `0x6b`) or the activated waypoint; anything else is refused and logged ("checkpoint travel to number … refused: …"). The guess before (a
   click on a far lit checkpoint teleported) is gone: such a click now walks up. On by default;
   `Game_POE2_CHECKPOINT_TRAVEL=0` turns the list, the map and the pick off. The Gateway logs
   `0x352 checkpoint list (wire 0x355)` and `0x98 open ui kind 42 (area map, checkpoint travel)`.
