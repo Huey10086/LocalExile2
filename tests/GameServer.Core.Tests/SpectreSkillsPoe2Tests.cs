@@ -89,9 +89,9 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
     // Skills that lie round their user, belong to its death or deal nothing must not take the attack away that it has without them.
     [Theory]
     [InlineData("HeadlessIceGoblin/HeadlessIceGoblin")]
-    [InlineData("Hags/TrenchHag")]
     [InlineData("ManOWar/ManoWar")]
-    [InlineData("PitifulFabrications/PitifulFabrication02")]
+    [InlineData("Pirates/PirateCannon")]
+    [InlineData("BrineMaiden/BrineMaiden")]
     [InlineData("SoulGemMonster/SoulGemlingHost")]
     [InlineData("TumourMonsters/Statue06/TumourStatue6")]
     [InlineData("Skeletons/BoneRabble/BoneRabblePriest")]

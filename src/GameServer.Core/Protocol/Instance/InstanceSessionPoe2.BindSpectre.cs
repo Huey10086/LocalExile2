@@ -91,9 +91,16 @@ public sealed partial class InstanceSessionPoe2
         : Poe2GeometryAttack.StartsFrom(shape, null, monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1, null, 0, 40)?.Far;
 
     /// <summary>Whether a variety's skills give its spectre something to fight with by itself: a swing, or a move of its own that deals
-    /// damage. Without one it keeps its plain attack (<see cref="Poe2MonsterSkills.Equip"/>), as before it carried skills.</summary>
-    internal static bool SpectreFights(Poe2Monster monster) => SpectreCanSwing(monster) || monster.Kit is { } kit && kit.Moves.Any(x => SpectreStarts(kit, x)
-        && (SpectreLeap(monster, x) is not null || !x.CarriesItself && (x.Damage.Max > 0 || IsSpectreSoulrend(x)) && x.Kind switch
+    /// damage. Its curse aura and its damaging ground count too.
+    /// Without any it keeps its plain attack (<see cref="Poe2MonsterSkills.Equip"/>), as before it carried skills.</summary>
+    internal static bool SpectreFights(Poe2Monster monster) => SpectreCanSwing(monster) || monster.Kit is { } kit
+        && (SpectreRevival(monster) is not null || IsVineSlam(kit)) || monster.Kit is { } moves && SpectreStrikesByMoves(monster, moves);
+
+    private static bool IsVineSlam(MonsterKit kit) => kit.Own?.Skill is { Id: "GAFungusBehemothVineSlam", GeometryShape: not null };
+
+    private static bool SpectreStrikesByMoves(Poe2Monster monster, MonsterKit kit) => kit.Moves.Any(x => SpectreStarts(kit, x)
+        && (SpectreLeap(monster, x) is not null || IsFabricationAura(x) || !x.CarriesItself && IsSpectreGround(monster, x) && x.Ground!.Stat("ground_tar_art_variation") <= 0
+            || !x.CarriesItself && (x.Damage.Max > 0 || IsSpectreSoulrend(x)) && x.Kind switch
         {
             MonsterMoveKind.Melee => monster.Attack is not null && kit.CompanionMoves.Any(o => o.SkillId == x.SkillId && o.Kind == CompanionMoveKind.Strike),
             MonsterMoveKind.Area => SpectreShapeReach(monster, x) is not null,
@@ -101,13 +108,36 @@ public sealed partial class InstanceSessionPoe2
             _ => false,
         }));
 
+    // Whether a use begun now takes a target that stays: its shape from where the spectre stands, and its shot by the clip its next
+    // action plays. A volley leaves from the clip's contact and flies on beside the line to the target, so it can pass a slender one.
+    // One that has no swing to take instead shoots all the same.
+    private bool SpectreTakes(Minion m, MonsterMove x, int target, (int X, int Y) at, (int X, int Y) aim, double now)
+    {
+        double scale = m.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
+        if (x is { Kind: MonsterMoveKind.Area, Released: null, Geometry: { } around } && !SpectreWavePart(m, x, out _, out _))
+            return around.WithMoreArea(AllyAreaModifier(m, now)).Place(at, aim, scale) is { } cast
+                && Poe2GeometryAttack.Steps(cast).Any(s => Poe2GeometryAttack.Contains(cast, aim, MonsterBody(target).TargetingSize, s.Band));
+        if (x is not { Kind: MonsterMoveKind.Projectile, CarriesItself: false, Shot.Volley: { } original } || !SpectreCanSwing(m)) return true;
+        var volley = TamedVolley(m, original);
+        var swing = ClockedSwing(m.Monster, x.Animation, at, aim, (int)Math.Round(x.ActionSeconds * 1000), melee: false, UpcomingSequence(m.Id));
+        int contacts = swing is { ContactsSeconds.Count: > 0 and var clip } ? clip : 1, fired = 0;
+        for (int n = 0; n < contacts; n++)
+        {
+            var place = swing?.ContactsAt is { } places && n < places.Count && places[n] is { } p ? ((float X, float Y)?)(p.X * (float)scale, p.Y * (float)scale) : null;
+            var flights = volley.Fly(at, aim, contacts, fired, place, ShotOpen());
+            fired += flights.Count;
+            if (flights.Any(f => ProjectileTouches(target, f.Start, Poe2Projectiles.StartRadius, now) || f.Cells.Any(c => ProjectileTouches(target, c, volley.CollisionRadius, now)))) return true;
+        }
+        return false;
+    }
+
     // One that cannot swing has to come as near as its own shapes need.
     private static double SpectreStopsAt(Minion m, double swing)
     {
         if (SpectreCanSwing(m) || m.Monster.Kit is not { } kit) return swing;
         var reaches = kit.Moves.Where(x => SpectreStarts(kit, x) && x is { Kind: MonsterMoveKind.Area, CarriesItself: false, Damage.Max: > 0 })
             .Select(x => SpectreShapeReach(m.Monster, x)).OfType<int>().ToList();
-        return reaches.Count == 0 ? swing : Math.Min(swing, Math.Max(1, reaches.Max() - 1));
+        return reaches.Count == 0 ? swing : Math.Min(swing, Math.Max(1, reaches.Max() - Poe2ClientReach.Player.TargetingSize));
     }
 
     private static CompanionMove? SpectreLeap(Poe2Monster monster, MonsterMove move)
@@ -171,9 +201,7 @@ public sealed partial class InstanceSessionPoe2
             }
             else if (!CastReaches(x, d, reach, true)) continue;
             // A shape is placed from its user: beyond it the use would hit nothing.
-            else if (x is { Kind: MonsterMoveKind.Area, Released: null, Geometry: { } around } && !SpectreWavePart(m, x, out _, out _)
-                && !Poe2GeometryAttack.Reaches(around.WithMoreArea(AllyAreaModifier(m, now)), null, at, aim, aim,
-                    m.Monster.Variety is { ModelSizeMultiplier: > 0 } size ? size.ModelSizeMultiplier / 100.0 : 1, null)) continue;
+            else if (!SpectreTakes(m, x, target, at, aim, now)) continue;
             var action = SpectreLeap(m, x);
             if (action is null)
             {
@@ -236,12 +264,14 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private static bool IsSpectreGround(Minion m, MonsterMove x)
+    private static bool IsSpectreGround(Minion m, MonsterMove x) => IsSpectreGround(m.Monster, x);
+
+    private static bool IsSpectreGround(Poe2Monster monster, MonsterMove x)
     {
         if (x is not { Kind: MonsterMoveKind.Action, Active: GroundEffectSkillKind, Ground: { } skill }
             || skill.Id != x.Effect || skill.Stat("base_skill_effect_duration") <= 0) return false;
         if (skill.Stat("ground_tar_art_variation") > 0) return skill.Stat("base_movement_velocity_+%") < 0;
-        return Poe2MonsterSkills.DotOf(skill, m.Monster.Level, scale: 1)?.Type switch
+        return Poe2MonsterSkills.DotOf(skill, monster.Level, scale: 1)?.Type switch
         {
             "cold" => skill.Stat("ground_maelstrom_art_variation") > 0,
             "physical" => skill.Stat("ground_blood_art_variation") > 0,

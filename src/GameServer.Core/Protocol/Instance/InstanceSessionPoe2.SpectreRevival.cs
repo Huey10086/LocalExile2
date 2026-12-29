@@ -6,11 +6,13 @@ public sealed partial class InstanceSessionPoe2
 {
     // Only this effect identifies its subject as a fallen skeleton. Neither the Trench Hag nor
     // the Golemancer identifies the same target family. Do not use their animations as substitutes.
-    private static MonsterMove? SpectreRevival(Minion m) =>
-        m.Monster.Kit is { Moves: [var x] } kit && x is
+    private static MonsterMove? SpectreRevival(Minion m) => SpectreRevival(m.Monster);
+
+    private static MonsterMove? SpectreRevival(Poe2Monster monster) =>
+        monster.Kit is { Moves: [var x] } kit && x is
             { Effect: "BoneCultistReviveSkeletons", Active: "execute_geal", Kind: MonsterMoveKind.Action,
               Animation: "Revive", CooldownSeconds: > 0, Channels: false, EndsIt: false }
-        && kit.Records.Any(r => r.Id == x.SkillId) && m.Monster.Object.Skills?.Any(r => r.Id == x.SkillId) == true
+        && kit.Records.Any(r => r.Id == x.SkillId) && monster.Object.Skills?.Any(r => r.Id == x.SkillId) == true
             ? x : null;
 
     // A support-only spectre. Its decisions do not need a synthetic melee attack or a hostile target.
