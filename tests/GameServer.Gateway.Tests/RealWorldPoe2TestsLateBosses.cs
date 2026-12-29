@@ -14,6 +14,7 @@ public sealed class RealWorldPoe2TestsLateBosses(ITestOutputHelper output, Local
 {
     static string? NoStage => RealWorldPoe2Tests.SkipReason;
 
+    sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = NoStage; }
     sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = NoStage; }
 
     // install_data.py --late-bosses adds bosses-late.json to the private stage.
@@ -92,5 +93,110 @@ public sealed class RealWorldPoe2TestsLateBosses(ITestOutputHelper output, Local
         var fallback = BossScriptPoe2.FromData(Poe2Bosses.Load(LocalStage.Of(Poe2Bosses.DefaultPath)).Find(boss)!);
         Assert.NotEmpty(Assert.Single(fallback.Phases).Moves);
         output.WriteLine($"{boss.Split('/')[^1]}: moves per phase {string.Join(", ", script.Phases.Select(p => p.Moves.Count))}; bosses.json alone {fallback.Phases[0].Moves.Count}, first {fallback.Phases[0].Moves[0].Effect}");
+    }
+
+    // The bosses of Acts 4 and 5 that nobody can walk up to when the area is entered: whether one is placed, and the reason.
+    static readonly Dictionary<string, (bool Placed, string Why)> NotWalkedTo = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [M + "KaruiChieftain/KaruiCaptainBoss_2"] = (false, "the second form of Tavakai's fight, which comes where the first stood"),
+        [M + "KaruiChieftain/KaruiCaptainBoss_3"] = (false, "the third form of Tavakai's fight, which comes where the first stood"),
+        [M + "PrimordialBlightBoss/PrimordialBlightBoss"] = (false, "the second form of the Heart of the Blight's fight"),
+        [M + "ImperialGraveyardKnight/ImperialGraveyardKnight"] = (false, "no room of G5_8_1 names a place for him: boss_yard.arm has no mapboss point and no BossRoomMinimapIcon"),
+        [M + "SirenMonster/SirenBoss"] = (true, "bossman_new.arm puts her in the middle of a pool closed to walking, 42 cells from the ring of ground around it"),
+    };
+
+    static readonly string[] LateBossAreas = ["G4_1_1", "G4_1_2", "G4_2_2", "G4_3_1", "G4_3_2", "G4_4_2", "G4_5_2", "G4_7", "G4_8b", "G4_10", "G4_11_2",
+        "G5_1", "G5_2", "G5_3_1", "G5_3_2", "G5_4", "G5_5", "G5_6", "G5_7", "G5_8_1", "G5_8_2", "G5_11", "G5_13", "G5_14", "G5_15", "G5_16"];
+
+    public static TheoryData<string, uint> LateBossLevels()
+    {
+        var data = new TheoryData<string, uint>();
+        foreach (string area in LateBossAreas)
+            foreach (uint seed in new uint[] { 1, 2 }) data.Add(area, seed);
+        return data;
+    }
+
+    [LocalWorldFact]
+    public void Every_boss_area_of_Acts_4_and_5_is_walked()
+    {
+        var table = Poe2Bosses.Load(LocalStage.Of(Poe2Bosses.DefaultPath));
+        Assert.Equal(LateBossAreas.Order(StringComparer.Ordinal), table.All.SelectMany(b => b.Areas).Select(a => a.Area)
+            .Where(a => a.StartsWith("G4_", StringComparison.Ordinal) || a.StartsWith("G5_", StringComparison.Ordinal)).Distinct().Order(StringComparer.Ordinal));
+        Assert.All(NotWalkedTo.Keys, id => Assert.NotNull(table.Find(id)));
+    }
+
+    /// <summary>From where a character enters, through the area's own doors, to where the two bodies touch: the least any melee attack
+    /// reaches (<see cref="Poe2ClientReach.InRange"/>). It is the walk map's way; closed doors and force fields are not on it.</summary>
+    [LocalWorldTheory]
+    [MemberData(nameof(LateBossLevels))]
+    public void A_melee_character_can_walk_up_to_the_boss(string id, uint seed)
+    {
+        Program.UsePoe2LaterActs(ServerLevelsPoe2.ReadGameFile);
+        try
+        {
+            var area = Poe2Areas.ById(id)!;
+            var layout = ServerLevelsPoe2.From(bundles.Generate(id, seed));
+            var (exits, objects) = Program.Poe2Layout("test", area.Hash, seed, layout);
+            var table = Poe2Bosses.Load(LocalStage.Of(Poe2Bosses.DefaultPath));
+            var varieties = Poe2Monsters.Load(LocalStage.Of("data/poe2/monster-varieties-later.json"));
+            var log = new List<string>();
+            var placed = Program.Poe2PlaceBosses(table, id, objects, layout, new HashSet<string>(), log.Add);
+            var regions = Walked(layout.Walkable!, Program.Poe2Spawn("test", 0xc0ffee09, area.Hash, exits, objects, layout.Walkable, layout.Points), exits);
+
+            var failures = new List<string>();
+            foreach (var boss in table.InArea(id))
+            {
+                int reach = varieties[boss.Id].Body.TargetingSize + 1 + Poe2ClientReach.Player.Size;
+                string line = $"{id} seed {seed}: {boss.Name} ({boss.Id.Split('/')[^1]})";
+                var at = placed.SingleOrDefault(o => string.Equals(o.Type, boss.Id, StringComparison.OrdinalIgnoreCase));
+                bool reached = false;
+                if (at is null) line += " is not placed";
+                else
+                {
+                    double Off((int X, int Y) c) => Math.Sqrt(Math.Pow(c.X - at.X, 2) + Math.Pow(c.Y - at.Y, 2));
+                    var (from, steps) = regions.MinBy(r => r.Steps.Keys.Min(Off));
+                    double off = steps.Keys.Min(Off);
+                    reached = off <= reach;
+                    line += $" at ({at.X}, {at.Y}), reach {reach}: " + (reached ? $"{steps.Where(c => Off(c.Key) <= reach).Min(c => c.Value)} steps from {from}"
+                        : $"the nearest ground walked to from {from} is {off:0.#} cells away");
+                }
+                bool listed = NotWalkedTo.TryGetValue(boss.Id, out var gap);
+                output.WriteLine(line + (listed ? $" [{gap.Why}]" : ""));
+                if (listed ? reached || gap.Placed != at is not null : !reached) failures.Add(line + (listed ? $", but is listed: {gap.Why}" : ""));
+            }
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures.Concat(log)));
+        }
+        finally
+        {
+            Poe2Areas.ServeLaterActs([]);
+            (Poe2Travel.Enabled, Poe2Travel.Current) = (false, null);
+        }
+    }
+
+    // The ground walked to from the arrival, then from the end of each of the area's own doors that stands on it, with the steps
+    // (up, down, left, right) to each cell. A door that waits for something names it.
+    static List<(string From, Dictionary<(int X, int Y), int> Steps)> Walked(Func<int, int, bool> walkable, (int X, int Y) arrival, IReadOnlyList<AreaTransitionObjectPoe2> exits)
+    {
+        var regions = new List<(string From, Dictionary<(int X, int Y), int> Steps)>();
+        var seen = new HashSet<(int X, int Y)>();
+        var starts = new Queue<(string From, (int X, int Y) Cell)>([($"the arrival ({arrival.X}, {arrival.Y})", arrival)]);
+        while (starts.TryDequeue(out var start))
+        {
+            if (!walkable(start.Cell.X, start.Cell.Y) || !seen.Add(start.Cell)) continue;
+            var steps = new Dictionary<(int X, int Y), int> { [start.Cell] = 0 };
+            var next = new Queue<(int X, int Y)>([start.Cell]);
+            while (next.TryDequeue(out var c))
+                foreach (var n in new[] { (X: c.X + 1, c.Y), (X: c.X - 1, c.Y), (c.X, Y: c.Y + 1), (c.X, Y: c.Y - 1) })
+                    if (walkable(n.X, n.Y) && seen.Add(n)) { steps[n] = steps[c] + 1; next.Enqueue(n); }
+            regions.Add((start.From, steps));
+            foreach (var door in exits)
+            {
+                if (door.InAreaTarget is not { } to || !steps.ContainsKey(InstanceSessionPoe2.ExitTrigger(door.GridX, door.GridY, walkable))) continue;
+                string waits = (door.OpenFlag ?? door.OpenedBy?.Split('/')[^1]) is { } key ? $" (opens with {key})" : "";
+                starts.Enqueue(($"the door at ({door.GridX}, {door.GridY}){waits}", InstanceSessionPoe2.ExitTrigger(to.X, to.Y, walkable)));
+            }
+        }
+        Assert.NotEmpty(regions);   // the arrival is on open ground
+        return regions;
     }
 }
