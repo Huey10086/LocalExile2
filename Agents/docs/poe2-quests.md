@@ -118,7 +118,7 @@ book, AscentToPower2's key, HornOfTheVastiri's key); CleanseTheSnakePit's three 
 | A Crown of Stone (20, PryTheFlameRuby) | partial | the Titan seals themselves (their flag comes at a seal's marker: ours) |
 | Tradition's Toll (23, FindTheSuicideNote) | works (tests) | none (the note lies on the first of the four Fallen Dekhara searched, `SpireCorpseChest` of G2_8: inferred from their flags; which one has it in the game is not known) |
 | Ancient Vows (24, MysteriousRelics) | works (tests) | none known (the relics and the altar: PORTING-POE2.md, wave 67; the window is not seen live) |
-| Ascent to Power (25, AscentToPower) | partial | the Salt Golem's seen / killed flags, the Sanctum relic altar and ascendancy device flags, HaveAscendancy (the Trial of the Sekhemas is not served) |
+| Ascent to Power (25, AscentToPower) | partial | the Salt Golem's seen / killed flags, the Sanctum relic altar and ascendancy device flags, HaveAscendancy (the Trial of the Sekhemas is not served). A right-click keeps Balbala's Barya: only the Relic Altar takes it |
 | Legacy of the Vaal (26, SearchForTheVaalRepository) | partial | 19 flags: the time portal, the generators, the water level, Alva's summons, Aggorat's entrance (the objects are not served) |
 | The Slithering Dead (28, CleanseTheSnakePit) | partial | CrazySnakeLadySeen, CrazySnakeLadyChestOpened |
 | Treasures of Utzaal (29, RaidTheTreasureVault) | partial | Oswald's summon in the vault (TreasureVaultSummonedOswald, …SummonAllySeen, …OswaldLoreHeard) |

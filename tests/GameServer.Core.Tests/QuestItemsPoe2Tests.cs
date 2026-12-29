@@ -158,6 +158,25 @@ public class QuestItemsPoe2Tests
         Assert.Single(session.MainInventory, e => e.Item.TypeHash == Book.Hash);
     }
 
+    [Fact]
+    public void A_click_on_the_trials_key_keeps_it_and_the_way_to_another_one()
+    {
+        // QuestItems' row of Balbala's Barya: a "used" flag and a Script, as a book has, but the Script is not a book's.
+        const string key = "Metadata/Items/QuestItems/Sanctum/SanctumKeyQuest", held = "SanctumIntroNewHaveQuestTexts", used = "SanctumDeleteQuestKey";
+        var type = new Poe2Items.ItemType(key, 1959, "Balbala's Barya", 3430458596, 1, 1, 22, 44993, ["Base", "Quest", "Usable", "Stack"]);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [key] = type }, items: [new SavedItem(Main, 0, 0, type.Hash, 1)], questFlags: [held],
+            quests: new([held, used], [], questItems: new Dictionary<string, Poe2Quests.QuestItem> { [key] = new(held, used, "grant_quest_flag_trigger_npc_audio") }),
+            area: Poe2Areas.ById("G1_town"));
+        session.Handle(AreaGenerated, 0);
+
+        Assert.Empty(session.Handle(Use(Main, session.MainInventory.Single().Id), 1));
+
+        Assert.Equal(type.Hash, session.MainInventory.Single().Item.TypeHash);
+        Assert.Contains(held, session.QuestFlags);
+        Assert.DoesNotContain(used, session.QuestFlags);
+    }
+
     // An NPC with one QuestReward option of a direct offer without a "taken" flag, its book on the shape of the Beast's (2 x 2).
     const string Held = "BeastKilledSkillBookHeld", Used = "BeastKilled-InterludeFinalSkillBookUsed";
 

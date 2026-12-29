@@ -95,16 +95,21 @@ public sealed partial class InstanceSessionPoe2
             : Poe2Currency.RollDropRarity(item with { RequiredLevel = type.DropLevel }, type, _modTable, _random, 0, rarity, rarity));
     }
 
+    private const string VoicedKeyScript = "grant_quest_flag_trigger_npc_audio";
+
     // C→S 0x70 from the main inventory (the inventory panel's right-click, 0x140479ffd → 0x14211f5f0): a quest item with a
     // "used" flag the character does not have yet is consumed (0xde removal) and the flag set; the held flag goes with
     // the last item of its type. Only an item whose QuestItems row has a Script is used this way (the client builds just
     // those with the Usable component); the others' "used" flag is their hand-in's, so a right-click on one Runed Artifact
     // must not forge all three. Anything else (a currency, an item already used, an unknown id) changes nothing.
+    // Not Balbala's Barya either, the one row with VoicedKeyScript: by its name the click has an NPC speak (not served), and the Relic
+    // Altar takes the key. Its "used" flag also hides Balbala's "Attempt Trials Again", the only way to another key.
     private IReadOnlyList<byte[]> UseItem(uint itemId)
     {
         if (_mainInventory.Find(itemId) is not { } entry || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
         if (IsOmen(type)) return ToggleOmen(entry);   // wave 72
         if (_quests.QuestItemOf(type.Id) is not { Used: { } used, Script.Length: > 0 } quest || _questFlags.Contains(used)) return [];
+        if (quest.Script == VoicedKeyScript) return [];
         if (_mainInventory.Remove(entry.Id) is not { } removed) return [];
         using var together = SaveTogether();   // the item is gone only with what it gave
         ItemsChanged();
