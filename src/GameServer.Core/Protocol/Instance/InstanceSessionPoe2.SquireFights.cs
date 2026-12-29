@@ -48,10 +48,30 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>His leap ends the client as he is made: its ActiveSkills row (leap_slam_squire) names a script the game does not have,
     /// Metadata/Skills/leap_slam_squire/leap_slam_squire.geal, the only one missing of the 151 that rows name (build 27643583; seen live on
-    /// 2026-12-29). So he is not given it, and its Command does nothing; Game_POE2_UNTRIED opens it by its name.</summary>
+    /// 2026-12-29). The client is told of the player's Leap Slam in its place, the same action (0x9779) without a script, with
+    /// is_commandable_skill in its record, by which the Commands count his skills (0x141c7daa0); what it does stays his own leap's.
+    /// Game_POE2_UNTRIED sends his own by its name.</summary>
     internal const string SquireLeapEffect = "LeapSlamSquire";
 
-    private bool SquireLacks(string effect) => effect == SquireLeapEffect && RefusesClientEnders && !Untried.Contains(effect);
+    private const string LeapInItsPlace = "LeapSlamPlayer";
+
+    /// <summary>The stat is_commandable_skill.</summary>
+    internal const uint CommandableSkill = 0x45cb;
+
+    private SquireSkill AsTheClientHas(SquireSkill skill, string effect, int level)
+    {
+        if (effect != SquireLeapEffect || !RefusesClientEnders || Untried.Contains(effect)) return skill;
+        var like = _gemTable.Gems.First(g => g.Effect.Id == LeapInItsPlace);
+        var row = like.At(level) ?? like.Levels[0];
+        return skill with
+        {
+            Record = skill.Record with
+            {
+                EffectsPerLevelRow = row.EffectsPerLevelRow, StatSetsPerLevelRow = row.StatSetRows[0],
+                SkillStats = [.. (skill.Record.SkillStats ?? []).Where(s => s.Key != CommandableSkill), (CommandableSkill, 1)],
+            },
+        };
+    }
 
     private SquireSkill? _squireUses;       // what he does now, or did last: its supports and stats are his hits'
     private DamagePoe2? _squireParts;       // the hit being dealt, by type
@@ -104,8 +124,8 @@ public sealed partial class InstanceSessionPoe2
         skills.Add(otherStats is null ? plain : plain with { Other = InOffHand(plain, otherStats) });
 
         for (int k = 0; k < SquireCommands.Length; k++)
-            if (!SquireLacks(SquireCommands[k].Effect) && _gemTable.Triggered(SquireCommands[k].Effect) is { } his && Made(his, level, [], SquireOwnId + (uint)k) is { } skill)
-                skills.Add(skill with { Command = SquireCommands[k].Command });
+            if (_gemTable.Triggered(SquireCommands[k].Effect) is { } his && Made(his, level, [], SquireOwnId + (uint)k) is { } skill)
+                skills.Add(AsTheClientHas(skill, SquireCommands[k].Effect, level) with { Command = SquireCommands[k].Command });
 
         var sockets = SupportsOf(slot).ToList();
         var supports = sockets.Where(s => s.Gem.Kind == Poe2Gems.SupportKind).ToList();

@@ -753,20 +753,30 @@ public sealed class SquireFightsPoe2Tests : SharedState
     [Theory]
     [InlineData(1)]
     [InlineData(90)]
-    public void The_real_client_is_told_of_no_leap_unless_it_is_opened_by_name(int level)
+    public void The_client_is_told_of_the_players_Leap_Slam_in_place_of_his_own(int level)
     {
         if (!Ready) return;
-        uint[] Told(bool refuses, string opened)
+        GrantedSkillPoe2 Told(bool refuses, string opened)
         {
             var s = Fight([Mace()], level: level);
             (s.RefusesClientEnders, s.Untried) = (refuses, InstanceSessionPoe2.UntriedFrom(opened));
             Run(s, 1, 3);
-            return [.. ((Poe2Monster)Field2(Call(s, "FindMinion", Him(s))!, "Monster")).Object.Skills!.Select(k => k.Id)];
+            var skills = ((Poe2Monster)Field2(Call(s, "FindMinion", Him(s))!, "Monster")).Object.Skills!;
+            Assert.Equal([Attack, Leap, Bulwark, Cry], skills.Select(k => k.Id));
+            return skills[1];
         }
-        Assert.Equal([Attack, Bulwark, Cry], Told(true, ""));
-        Assert.Equal([Attack, Bulwark, Cry], Told(true, "all"));
-        Assert.Equal([Attack, Leap, Bulwark, Cry], Told(true, InstanceSessionPoe2.SquireLeapEffect));
-        Assert.Equal([Attack, Leap, Bulwark, Cry], Told(false, ""));
+        // The same action for the client; the row of its own level.
+        var (his, players) = (PresetWorldPoe2.Gems.Triggered(InstanceSessionPoe2.SquireLeapEffect)!, PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "LeapSlamPlayer"));
+        Assert.Equal(players.Effect.Action, his.Effect.Action);
+        int at = level == 1 ? 1 : 20;
+        foreach (string closed in (string[])["", "all"])
+        {
+            var told = Told(true, closed);
+            Assert.Equal((players.At(at)!.EffectsPerLevelRow, players.At(at)!.StatSetRows[0]), (told.EffectsPerLevelRow, told.StatSetsPerLevelRow));
+            Assert.Contains((InstanceSessionPoe2.CommandableSkill, 1), told.RecordStats!);
+        }
+        foreach (var own in (GrantedSkillPoe2[])[Told(true, InstanceSessionPoe2.SquireLeapEffect), Told(false, "")])
+            Assert.Equal((his.At(at)!.EffectsPerLevelRow, his.At(at)!.StatSetRows[0]), (own.EffectsPerLevelRow, own.StatSetsPerLevelRow));
         Assert.Null(InstanceSessionPoe2.UntriedUnknown(InstanceSessionPoe2.SquireLeapEffect));
     }
 

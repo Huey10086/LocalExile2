@@ -112,7 +112,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>What <c>all</c> opens.</summary>
     public static IEnumerable<string> UntriedNames => [.. UntriedSkills, .. UntriedBuffs, .. UntriedMessages, .. ItemAttacks, .. ArmourAttacks, .. ItemSkillsUnseen];
 
-    /// <summary>What opens only by its own name: the skills that hung the client (<see cref="HangRefused"/>) and the Squire's leap, which ended it.</summary>
+    /// <summary>What opens only by its own name: the skills that hung the client (<see cref="HangRefused"/>) and the Squire's own leap, which ended it.</summary>
     public static IEnumerable<string> UntriedOnlyByName => [.. HangsTheClient, SquireLeapEffect];
 
     /// <summary>What <c>Game_POE2_UNTRIED</c> opens: the default of each session's <see cref="Untried"/>.</summary>
