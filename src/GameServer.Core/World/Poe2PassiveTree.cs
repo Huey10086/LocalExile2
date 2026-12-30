@@ -129,7 +129,12 @@ public sealed class Poe2PassiveTree
         foreach (var (graphId, set) in allocations.OrderBy(a => a.Key))
         {
             if (Find(graphId) is not { } n) continue;
-            if (!n.UnlockedBy.All(u => allocations.ContainsKey(u) || choices.Contains(u))
+            // A multiple-choice option is a separate free node, unlike a choice stored on the parent.
+            // Path Seeker and Traditions of Combat each allow exactly one branch. Check both directions
+            // so a second choice cannot displace the first based on graph id or change an old save.
+            if (n.Option && n.Adjacent.Any(a => Find(a) is { MultipleChoice: true } parent &&
+                    (!allocations.ContainsKey(a) || parent.Adjacent.Any(b => b != graphId && allocations.ContainsKey(b) && Find(b)?.Option == true)))
+                || !n.UnlockedBy.All(u => allocations.ContainsKey(u) || choices.Contains(u))
                 || n.QuestFlag is { } flag && !flags.Contains(flag)
                 || n.SetOnly && (set == 0 || !masteries.Add(set)))
                 locked.Add(graphId);

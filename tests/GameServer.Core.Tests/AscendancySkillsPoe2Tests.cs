@@ -68,6 +68,87 @@ public class AscendancySkillsPoe2Tests : SharedState
         Assert.Equal(gem, InstanceSessionPoe2.GrantedGemLevel(character));
     }
 
+    [Theory]
+    [InlineData(16433, 12795, 57253)]
+    [InlineData(16433, 57253, 12795)]
+    [InlineData(34566, 37, 1718)]
+    [InlineData(34566, 1718, 49874)]
+    [InlineData(34566, 49874, 37)]
+    public void A_branch_choice_cannot_stack_a_sibling_or_keep_its_bonus_twice(ushort parent, ushort first, ushort other)
+    {
+        if (!Ready) return;
+        var (character, number) = OwnerOf(parent)!.Value;
+        int[] path = parent == 16433 ? [12183, parent] : [45394, Poe2Passives.Encode(30726, 19496), 27144, parent];
+        var s = PresetWorldPoe2.WithTree(character, [.. path, Poe2Passives.EncodeAscendancy(number)], 90,
+            questFlags: ["AscendancyPoints1", "AscendancyPoints2", "AscendancyPoints3", "AscendancyPoints4", "HaveAscendancy"]);
+        int before = s.PassivePointsLeft, unspent = s.AscendancyPointsLeft;
+        void Pick(ushort node, double at) => s.Handle(new LoginWriter().U16(InstancePassivesPoe2.AllocateId)
+            .U8(0).U16(node).U8(0).U16(0).U8(0).ToArray(), at);
+        Pick(first, 1);
+        Assert.True(s.Allocations().ContainsKey(first));
+        Pick(other, 2);
+        Assert.False(s.Allocations().ContainsKey(other));
+        Assert.Equal(before + (parent == 16433 ? 4 : 0), s.PassivePointsLeft);
+        Assert.Equal(unspent, s.AscendancyPointsLeft);
+        s.Handle(Refund(first), 3);
+        Assert.Equal(before, s.PassivePointsLeft);
+        Pick(other, 4);
+        Assert.True(s.Allocations().ContainsKey(other));
+        Assert.False(s.Allocations().ContainsKey(first));
+    }
+
+    [Fact]
+    public void A_granted_skill_checks_its_open_supports_but_never_loses_one_below_its_required_level()
+    {
+        if (!Ready) return;
+        var mirage = PresetWorldPoe2.Gems.Gems.First(g => g.Id == PresetWorldPoe2.PassiveNodes.Find(MirageDeadeye)!.GrantedGem);
+        var support = PresetWorldPoe2.Gems.Gems.First(g => g.Kind == Poe2Gems.SupportKind && g.RequiredLevel(1) is > 2 and <= 90
+            && SupportsPoe2.Compatible(mirage, [(g, 1)]).Any());
+        const byte slot = InstanceGemsPoe2.FirstAscendancySlot;
+        uint id = InstanceGemsPoe2.GemSkillId(slot);
+        int needs = support.RequiredLevel(1)!.Value;
+        var low = With(MirageDeadeye, needs - 1, [new(mirage.Hash, 1, slot), new(support.Hash, 1, slot, 0)]);
+        Assert.True((bool)WornStats.Call(low, "GemUnusable", id, 1d)!);
+        Assert.Equal(support.Hash, Assert.Single(low.SupportsOf(slot)).Gem.Hash);
+        var high = With(MirageDeadeye, needs, low.SavedGems);
+        Assert.False((bool)WornStats.Call(high, "GemUnusable", id, 1d)!);
+        Assert.Equal(support.Hash, Assert.Single(high.SupportsOf(slot)).Gem.Hash);
+    }
+
+    [Theory]
+    [InlineData(35, 10, 3)]
+    [InlineData(63, 15, 4)]
+    [InlineData(89, 20, 5)]
+    public void A_level_up_adds_one_passive_and_refreshes_the_granted_skill_in_place(byte level, int gemLevel, int sockets)
+    {
+        if (!Ready) return;
+        Poe2ModSkills.Current = ItemWorldPoe2.ModSkills;
+        var (character, number) = OwnerOf(MirageDeadeye)!.Value;
+        var mirage = PresetWorldPoe2.Gems.Gems.First(g => g.Id == PresetWorldPoe2.PassiveNodes.Find(MirageDeadeye)!.GrantedGem);
+        var support = PresetWorldPoe2.Gems.Gems.First(g => g.Kind == Poe2Gems.SupportKind && (g.RequiredLevel(1) ?? 0) <= level
+            && SupportsPoe2.Compatible(mirage, [(g, 1)]).Any());
+        const byte slot = InstanceGemsPoe2.FirstAscendancySlot;
+        var target = new Poe2Monster("Training", 1, level, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents),
+            LevelStats: new Poe2Monsters.LevelStats(level, 1, 0, 50000, 0, 0, 0));
+        var s = PresetWorldPoe2.WithTree(character, [MirageDeadeye, Poe2Passives.EncodeAscendancy(number)], level,
+            [new(mirage.Hash, gemLevel - 1, slot), new(support.Hash, 1, slot, 0)], monsters: [target], questFlags: ["AscendancyPoints1"]);
+        // Cap this fixture just beyond the threshold even under the alternate experience curves.
+        s._levelStarts = s._levelStarts.Take(level + 1).ToArray();
+        int free = s.PassivePointsLeft, ascendancy = s.AscendancyPointsLeft;
+        Assert.Equal(sockets - 1, Assert.Single(s.AscendancySkills).Item.Sockets.Count);
+        foreach (var _ in s.DamageMonster(0, 20, 1, mitigated: true)) { }
+        Assert.Equal(level + 1, s.Level);
+        Assert.Equal(free + 1, s.PassivePointsLeft);
+        Assert.Equal(ascendancy, s.AscendancyPointsLeft);
+        Assert.Equal(gemLevel, Assert.Single(s.SavedGems, x => x.TypeHash == mirage.Hash).Level);
+        Assert.Equal(sockets, Assert.Single(s.AscendancySkills).Item.Sockets.Count);
+        Assert.Equal(support.Hash, Assert.Single(s.SupportsOf(slot)).Gem.Hash);
+        var again = With(MirageDeadeye, s.Level, s.SavedGems);
+        Assert.Equal(free + 1, again.PassivePointsLeft);
+        Assert.Equal(sockets, Assert.Single(again.AscendancySkills).Item.Sockets.Count);
+        Assert.Equal(support.Hash, Assert.Single(again.SupportsOf(slot)).Gem.Hash);
+    }
+
     [Fact]
     public void Its_supports_stay_over_a_login_and_come_back_with_the_refund()
     {

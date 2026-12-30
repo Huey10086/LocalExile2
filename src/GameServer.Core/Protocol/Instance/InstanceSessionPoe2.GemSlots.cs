@@ -122,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
         if (_level < needed) return false;
         var stats = PlayerStatBag();
         if (S(stats, "global_no_attribute_requirements") != 0 || S(stats, "global_skill_gems_no_attribute_requirements") != 0) return true;
-        int percent = 100 + S(stats, "global_gem_attribute_requirements_+%") + S(stats, "global_item_attribute_requirements_+%");
+        int percent = 100 + GemRequirementPercent(stats);
         int Of(int share) => (int)Math.Max(0, Math.Round(Poe2Gems.RequiredAttribute(needed, share) * percent / 100.0, MidpointRounding.AwayFromZero));
         var sheet = CurrentSheet();
         int needStrength = Of(gem.Strength), needDexterity = Of(gem.Dexterity), needIntelligence = Of(gem.Intelligence);

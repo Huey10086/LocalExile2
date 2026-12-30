@@ -54,7 +54,8 @@ public sealed partial class InstanceSessionPoe2
             int saved = _gems[(byte)slot].Level;
             if (g.Gem.AskedLevel(saved) is var level && level > _level) return ("level", $"{level}", $"{_level}");
             var have = CurrentSheet().ForGems;
-            var needs = Poe2GemRequirements.Of(g.Gem, saved, S(CombatStatsLocked(now), "global_item_attribute_requirements_+%")) ?? default;
+            var stats = CombatStatsLocked(now);
+            var needs = Poe2GemRequirements.Of(g.Gem, saved, GemRequirementPercent(stats)) ?? default;
             return ("attribute", $"{needs.Strength} Str {needs.Dexterity} Dex {needs.Intelligence} Int", $"{have.Strength} Str {have.Dexterity} Dex {have.Intelligence} Int");
         }
         if (FormRefused(skillId, now))

@@ -78,6 +78,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 _gems[slot] = (gem, level);
                 messages.AddRange(RenewSlottedGem(entry.Id, slot));
+                if (!entering) GemChanged(slot);
                 changed = true;
             }
         }
@@ -98,8 +99,8 @@ public sealed partial class InstanceSessionPoe2
         {
             var ids = added.Select(s => s.Id).ToHashSet();
             _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => !ids.Contains(s.Id)), .. added] };
-            if (entering) _clientSkills.UnionWith(ids);
-            else messages.AddRange([SkillsUpdate(added), SkillListUpdate(ids)]);
+            _clientSkills.UnionWith(ids);
+            if (!entering) messages.AddRange([SkillsUpdate(added), SkillListUpdate(ids)]);
         }
         if (changed) GemsAndItemsChanged();
         return messages;

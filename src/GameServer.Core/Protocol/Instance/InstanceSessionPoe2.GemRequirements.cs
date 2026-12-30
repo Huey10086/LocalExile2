@@ -9,6 +9,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
+    private static int GemRequirementPercent(IReadOnlyDictionary<string, int> stats) =>
+        S(stats, "global_item_attribute_requirements_+%") + S(stats, "global_gem_attribute_requirements_+%");
+
     // Whether the gem behind a skill id cannot be used now: its level requirement or a socketed support's is above the
     // character's level, or an attribute is short (the client's 0x14210b480). The attributes are the ones the client
     // checks against, of the weapon set in use. False for a skill of no gem, and for a gem whose requirements gems.json
@@ -16,11 +19,14 @@ public sealed partial class InstanceSessionPoe2
     private bool GemUnusable(uint skillId, double now)
     {
         uint slot = InstanceGemsPoe2.SlotOf(skillId);
-        if (slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return false;
+        if (slot >= InstanceGemsPoe2.GemSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return false;
         if (SupportsOf((byte)slot).Any(s => s.Gem.RequiredLevel(s.Level) > _level)) return true;
+        // Granted skills scale with the character. Only the supports in currently unlocked sockets
+        // can gate them, not attribute requirements inherited from a gem template.
+        if (IsGranted((byte)slot)) return false;
         var stats = CombatStatsLocked(now);
         // The saved level, not EquippedLevel: the client takes it from the gem's item.
-        if (Poe2GemRequirements.Of(g.Gem, g.Level, S(stats, "global_item_attribute_requirements_+%")) is not { } needs) return false;
+        if (Poe2GemRequirements.Of(g.Gem, g.Level, GemRequirementPercent(stats)) is not { } needs) return false;
         var (strength, dexterity, intelligence) = CurrentSheet().ForGems;
         if (S(stats, "can_fulfill_dexterity_requirements_with_intelligence") != 0) dexterity = Math.Max(dexterity, intelligence);
         if (needs.Level <= _level && needs.Strength <= strength && needs.Dexterity <= dexterity && needs.Intelligence <= intelligence) return false;

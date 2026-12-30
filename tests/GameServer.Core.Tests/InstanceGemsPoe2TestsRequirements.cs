@@ -425,6 +425,15 @@ public class InstanceGemsPoe2TestsRequirements
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData(28, false)]
+    [InlineData(31, true)]
+    public void An_increased_gem_requirement_applies_to_socketed_gems_too(int strength, bool enough)
+    {
+        var s = InWorld(ring: WornRing(strength - Warrior.Strength), passive: [("global_gem_attribute_requirements_+%", 0, 10)]);
+        Assert.Equal(enough, Try(s, 1).Started);
+    }
+
     [Fact]
     public void An_attribute_node_chosen_again_takes_and_gives_back_the_right_to_the_gem()
     {

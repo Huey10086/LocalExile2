@@ -459,7 +459,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private string LockedWhy(Poe2PassiveTree.Node node, byte set) =>
-        node.QuestFlag is { } flag && !_questFlags.Contains(flag) ? $"needs the quest flag {flag}"
+        node.Option && node.Adjacent.Any(a => _passiveTree.Find(a)?.MultipleChoice == true) ? "allocate the parent and choose just one branch"
+        : node.QuestFlag is { } flag && !_questFlags.Contains(flag) ? $"needs the quest flag {flag}"
         : node.SetOnly && set == 0 ? "only on a weapon set"
         : node.SetOnly && node.UnlockedBy.Count == 0 ? "the weapon set has a mastery already"
         : $"needs {string.Join(", ", node.UnlockedBy)}";
