@@ -11,14 +11,14 @@ Everybody works on [client 1.0.1, Steam build 27643583](../ClientBuild.md). Use 
 - [A rare monster's Hinder aura](poe2-hinder-aura.md)
 - [NPCs and dialogue](poe2-npcs.md)
 - [Skill gem requirements](poe2-gem-requirements.md)
-- [Quest state and rewards](poe2-quests.md), [Act 1 and 2 steps](poe2-quests-act1-2.md) and [Act 3, Act 4 and interlude steps](poe2-quests-act3-4.md)
+- [Quest state and rewards](poe2-quests.md), [Act 1 and 2 steps](poe2-quests-act1-2.md), [Act 3, Act 4 and interlude steps](poe2-quests-act3-4.md) and [Act 4 and 5 quest chests](poe2-quest-landmarks.md)
 - [What opens the endgame hub](poe2-endgame-unlock.md)
 - [Act 1 bosses](poe2-act1-bosses.md), [tormented spirits](poe2-tormented-spirits.md) and [monster skills](poe2-monster-skill-delivery.md)
 - [Late bosses: from record to place](poe2-late-bosses.md)
 - Boss facts the client does not hold: [thresholds and chained moves](poe2-boss-fights-web.md) and the [ability lists](poe2-boss-abilities-web.md) they come from; [from how far they start](poe2-boss-start-distance.md)
 - [Gem mechanics](poe2-gem-mechanics.md)
 - [Passive tree](poe2-passive-tree.md)
-- [Local Sekhemas and Chaos trials](poe2-trials-local.md)
+- [Local Sekhemas and Chaos trials](poe2-trials-local.md) and [ascendancy progression checks](poe2-progression-checks.md)
 - Generated and kept local, not in Git: which gem, passive node, keystone, currency, item stat and unique is proven by which test (`scripts/re/poe2/ledgers.py`)
 - [Offence formulas](poe2-offence-calc.md) read from the client's stat calculators
 - [The order of a hit's damage](poe2-damage-order.md): what adds, what multiplies, with a worked example

@@ -243,10 +243,15 @@ public class SekhemasRouteTests
         Assert.Equal(1, s.AscendancyClass);
         Assert.Contains(Have, saved.Flags);
         Assert.Equal(0, s.AscendancyPoints);
+        Assert.DoesNotContain("AscendancyDevice1Used", saved.Flags);
         Click(s, 2);
         Assert.Equal(2, s.AscendancyPoints);
         Click(s, 3);
-        Assert.Equal(2, saved.Enter(reload: true).AscendancyPoints);
+        var returned = saved.Enter(reload: true);
+        Assert.Equal(2, returned.AscendancyPoints);
+        Assert.Contains(Cleared, returned.QuestFlags);
+        Assert.Contains("AscendancyDevice1Used", returned.QuestFlags);
+        Assert.DoesNotContain("AscendancyPoints2", returned.QuestFlags);
     }
 
     [Fact]

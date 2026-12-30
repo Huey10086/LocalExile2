@@ -74,8 +74,13 @@ public sealed partial class InstanceSessionPoe2
     private static int BoltOf(BossState b, int next) => b.Script.Phases.Take(next + 1).Count(p => p.NeedsBallista);
 
     // Ready: the levers up and lit, the ballistas loaded and aimed at the bolt's place. Else the light goes and the aim is the chest again.
+    // QuestStates 433 ("Use a Ballista") lasts only as long as the levers are live.
+    // The spelling is the one in QuestFlags. Timeout, impact and encounter reset all disarm them here.
+    private const string PrisonerKneeling = "Act4SolitaryConfinmentPrisonerKneeling";
+
     private IEnumerable<byte[]> Levers(bool ready, int bolt = 0)
     {
+        foreach (var m in ready ? SetQuestFlags([PrisonerKneeling]) : ClearQuestFlags(PrisonerKneeling)) yield return m;
         foreach (int k in ObjectsOf(Poe2QuestObjects.BallistaLever))
         {
             if (ready) foreach (var m in ObjectState(k, "fired", 0)) yield return m;

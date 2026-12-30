@@ -76,6 +76,8 @@ public class Act2And3QuestsPoe2Tests
                 Script: "triggerer.FinishNPCChat(); triggerer.SetQuestFlag( OswaldG3IntroSeen ); DirtyTransition();"),
             new(11, "Quests", Requires: ["TreasureVaultHamerHeld"], Start: ["TreasureVaultHamerDelivered"], Finish: "TreasureVaultHamerDelivered",
                 Script: "globals.craftingbenchthreetoone.DirtyTransition();"),
+            new(12, "Quests", Requires: ["TreasureVaultBossDefeated"], Excludes: ["TreasureVaultHamerDelivered"],
+                Start: ["TreasureVaultHamerDelivered"], Finish: "TreasureVaultHamerDelivered", Voiced: true, Text: "Forgemaster"),
         ], NpcRow: 403);
 
     static readonly Poe2ServerObjects.ObjectType DoryaniTalk = new("Metadata/NPC/Four_Act3/DoryaniStandIn", NpcComponents,
@@ -863,6 +865,33 @@ public class Act2And3QuestsPoe2Tests
         Assert.Empty(on.MainInventory);
         Assert.Contains("EyeOfTheTitanUsed", on.QuestFlags);
         Assert.DoesNotContain("FlameRubyHeld", on.QuestFlags);
+    }
+
+    [Fact]
+    public void TalkingAboutTheForgemasterCannotDeliverOrConsumeTheHammer()
+    {
+        string[] killed = ["OswaldG3IntroSeen", "TreasureVaultBossDefeated"];
+        foreach (bool carried in new[] { false, true })
+        {
+            var s = Session(true, carried ? [.. killed, "TreasureVaultHamerHeld"] : killed,
+                carried ? [new SavedItem(Main, 0, 0, Types[Hammer].Hash, 1)] : [], Oswald);
+            Open(s, 0x1001);
+            var topic = s.ServerObjects[0].Talks[12];
+            Assert.True(topic.Available(s.QuestFlags));
+            Assert.Empty(topic.StartFlags);
+            Assert.Empty(topic.FinishFlags);
+            s.Handle(Option(12), 2);
+            s.Handle(Goodbye, 3);
+            Assert.DoesNotContain("TreasureVaultHamerDelivered", s.QuestFlags);
+            Assert.DoesNotContain(Poe2Benches.VaalHammerUsed, s.QuestFlags);
+            if (carried) Assert.Single(s.MainInventory);
+            else Assert.Empty(s.MainInventory);
+        }
+        var stale = Session(true, [.. killed, "TreasureVaultHamerHeld"], [], Oswald);
+        Open(stale, 0x1001);
+        stale.Handle(Option(11), 2);
+        stale.Handle(Goodbye, 3);
+        Assert.DoesNotContain("TreasureVaultHamerDelivered", stale.QuestFlags);
     }
 
     [Fact]

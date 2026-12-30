@@ -63,6 +63,6 @@ partial class Program
     /// <summary>The level's own chests and the quest's, as far as this server sends them: placed the same at every entry.</summary>
     internal static IReadOnlyList<ChestObjectPoe2> Poe2StandingChests(IReadOnlyList<Poe2Areas.PlacedObject> objects, ServerLevelsPoe2.AreaData layout, Poe2Chests.Table table, bool chests, bool quests) =>
         [.. chests ? Poe2Chests.FromLevel(Poe2ChestPlaces(objects, layout), table, new Random(0)) : [],
-            .. quests ? Poe2QuestObjects.ChestsIn(Poe2QuestChestPlaces(layout)).Where(p => table.Types.TryGetValue(p.Type, out var t) && Poe2Chests.Writable(t))
+            .. quests ? Poe2QuestObjects.ChestsIn(Poe2QuestChestPlaces(layout)).Select(p => p with { Type = Poe2QuestObjects.ChestTemplate(p.Type) }).Where(p => table.Types.TryGetValue(p.Type, out var t) && Poe2Chests.Writable(t))
                 .Select(p => Poe2Chests.Of(table.Types[p.Type], p.X, p.Y, p.Rotation)) : []];
 }

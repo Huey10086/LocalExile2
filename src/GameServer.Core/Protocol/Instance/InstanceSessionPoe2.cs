@@ -490,7 +490,7 @@ public sealed partial class InstanceSessionPoe2
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x3a0).
         if (InWorld && HandleBench(message) is { } bench) return bench;
-        if (InWorld && ChooseRelic(message) is { } relic) return relic;
+        if (InWorld && ChooseRelic(message, now) is { } relic) return relic;
         if (InWorld && ChooseJustice(message) is { } justice) return justice;
         if (InWorld && HandleTownPortal(message, now) is { } townPortal) return townPortal;   // C→S 0xd0, a Portal Scroll, a portal's click
         // Checkpoint travel: the destination list asked for (wire 0x381) and a node of the area map picked (wire 0x383).

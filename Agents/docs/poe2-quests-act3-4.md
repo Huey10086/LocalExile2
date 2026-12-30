@@ -54,7 +54,26 @@ their areas (build 27491293; Act 4's town leads straight to G5_1), and Maxroll s
 | QuadrillaBossDropUsed | +10 strength | – | the item's used flag | not obtainable in 1.0 |
 | PoEM_ACT3_CutsceneComplete | −30% to all resistances and chaos resistance | – | – | open: the act penalty flag; the combat rules apply the elemental penalty by area level already (wave 104), the chaos part is not served |
 
-## Rewards no NPC offers
+## Hammer hand-in and Trials of Chaos (1.0.1)
+
+The four Oswald variants mark both the boss topic and the hammer hand-in with the same delivery flag.
+The boss topic must not deliver a hammer or unlock a reward. The actual hand-in checks inventory before
+running the bench script. See Act2And3QuestsPoe2Tests and ReforgingPoe2Tests.
+
+The campaign simulation includes the Chimeral Wetlands encounter's key when trial routes are enabled.
+The key alone is not credit for the trial. The actual challenge and reward checks live in ChaosTrialTests.
+
+## Island rewards and local prompts
+
+The 1.0.1 quest rows have no speaker for the Scourge, Siren or Prisoner offers. Our local pickup point is the
+Hooded One in Kingsmarch after the regular dialogue, one offer per new interaction. This uses the existing
+reward window and requires the matching kill and an unclaimed offer. Cancelling keeps the offer available.
+This choice of speaker is unconfirmed. The generic gem rows and the Blind Beast potion are not handed out here.
+
+The Prisoner fight shows the ballista instruction (1.0.1 QuestStates 433) only during a lever opportunity.
+A hit, timeout, fight reset or a new area session removes the prompt.
+
+## Rewards without a client dialogue row
 
 QuestRewardOffers rows no NPCTalk row names (client): GraveyardFight, TheIronCount (Act 1; see
 [poe2-quests-act1-2.md](poe2-quests-act1-2.md)), Act4KillGoblinBeast (the Sulphite Potion), Act4ScourgeSkies (four
@@ -201,7 +220,7 @@ Open: who hands them over (likely the boss's death or an NPC's generic reward op
 | 312 | The Forgemaster has dropped a Hammer. This could be of interest to Oswald. Pick it up a… | TreasureVaultBossDefeatedJustNow | Poe2LaterQuests | server code | works (code) |
 | 311 | You have defeated the Forgemaster. Return to Ziggurat Encampment and speak to Oswald. | TreasureVaultBossDefeated | Poe2LaterQuests | server code | works (code) |
 | 310 | The Hammer of Kamasa could be of interest to Oswald. Bring it back to him in Ziggurat E… | TreasureVaultHamerHeld | held:VaalForgermasterHammer | client | works (data) |
-| 309 | Quest Complete - You have delivered The Hammer of Kamasa to Oswald and have been reward… | TreasureVaultHamerDelivered | later:OswaldIntro#11; later:OswaldIntro#12 | client | works (data) |
+| 309 | Quest Complete - You have delivered The Hammer of Kamasa to Oswald and have been reward… | TreasureVaultHamerDelivered | Oswald #11 with the hammer in the bag. #12 stays a conversation | local guard | covered |
 
 ### Tribal Vengeance (Quest 30, KillTheBogWitch)
 
@@ -326,7 +345,7 @@ Open: who hands them over (likely the boss's death or an NPC's generic reward op
 |---|---|---|---|---|---|
 | 414 | Travel to Arastas. | TwilightOrderOnThisIslandSeen | later:TwilightOrder#9 | client | works (data) |
 | 413 | Explore Arastas. | Visited-G4_8a | enter:G4_8a; granted:G4_town | client | works (data) |
-| 412 | Quest Complete - You have explored Arastas and have found nothing of interest... for now. | ArastasClericSeen | – | none | open |
+| 412 | Quest Complete - You have explored Arastas and have found nothing of interest... for now. | ArastasClericSeen | ClericArastas introduction | ours | covered |
 
 ### Whakapanu Island (Quest 36, Act4KillSiren)
 

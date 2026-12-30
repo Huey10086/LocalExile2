@@ -304,7 +304,9 @@ public static class Poe2LaterQuests
         {
             var needy = area.Connections.Where(c => c != area.Id && quests.GrantedFlags(c).Count > 0)
                 .SelectMany(quests.EnteredFlags).ToHashSet(StringComparer.Ordinal);
-            granted = granted.Where(f => !needy.Contains(f));
+            // The unused Precursor Forge (1.0.1) has no connection in the served town graph.
+            // Do not mark it visited on arriving in Kingsmarch.
+            granted = granted.Where(f => !needy.Contains(f) && !(area.Id == "G4_town" && f == "Visited-G4_12"));
         }
         return [.. granted];
     }

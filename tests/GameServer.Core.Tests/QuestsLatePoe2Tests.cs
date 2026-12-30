@@ -10,6 +10,18 @@ namespace GameServer.Core.Tests;
 /// flags the tracker reads, what entering an area grants, Asala at the caravan's council and the encampment's waypoint.</summary>
 public class QuestsLatePoe2Tests
 {
+    [Fact]
+    public void UtopiaRequiresMeetingTheClericAndAnOldLeverPromptDoesNotSurviveEntry()
+    {
+        const string prompt = "Act4SolitaryConfinmentPrisonerKneeling";
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), questFlags: [prompt, "Visited-G4_8a"]);
+        Assert.DoesNotContain(prompt, s.QuestFlags);
+        Assert.DoesNotContain("ArastasClericSeen", s.QuestFlags);
+        _ = s.SetQuestFlags(["ClericIntroductionSeen"]).ToList();
+        Assert.Contains("ArastasClericSeen", s.QuestFlags);
+        Assert.DoesNotContain("Act4HoodedMentorSummonThirdPieceConvoSeen", s.QuestFlags);
+    }
+
     const string M = "Metadata/Monsters/", Chief = M + "KaruiChieftain/KaruiCaptainBoss", Fallen = Chief + "_2", Consumed = Chief + "_3",
         Heart = InstanceSessionPoe2.HeartOfTheBlight, Revulsion = InstanceSessionPoe2.BlightedRevulsion,
         BeastTwo = M + "TheBeast/Phase2/TheBeastPhase2_", BeastThree = M + "TheBeast/Phase3/TheBeastPhase3";
@@ -294,7 +306,7 @@ public class QuestsLatePoe2Tests
             entered: new Dictionary<string, string[]> { ["G4_town"] = ["Visited-G4_Town"], ["G4_7"] = ["Visited-G4_7"], ["G4_13"] = ["Visited-G4_13"] },
             granted: new Dictionary<string, string[]>
             {
-                ["G4_town"] = ["DoryaniGoToZigguratPresentSeen", "Visited-G4_7", "Visited-G4_13"],
+                ["G4_town"] = ["DoryaniGoToZigguratPresentSeen", "Visited-G4_7", "Visited-G4_13", "Visited-G4_12"],
                 ["G4_7"] = ["MakoruSetSail"], ["G4_13"] = ["Act4TreasureMapsTurnedIn4"],
                 ["G5_1"] = ["Act4BossDefeated"], ["G5_town"] = ["TwilightOrderBossBruteKilled"], ["G1_town"] = ["MillerDefeated"],
             });

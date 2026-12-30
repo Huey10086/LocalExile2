@@ -214,6 +214,11 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
             foreach (var done in quests.Definitions.Values.Where(d => d.Act == 1).SelectMany(d => d.States).SelectMany(s => s.Present)) flags.Add(done);
             arrivals.Enqueue(("G1_town", "G2_1"));
             await Settle();
+            // A boss drop can be across the arena until the local transition is taken (Mektul).
+            // Report only items still unreachable once every available interaction has settled, before giving any missing state.
+            foreach (var p in places.Values)
+                foreach (var (item, x, y) in p.Ground)
+                    if (!p.Reaches(x, y, ItemReach)) Log.Add($"  {p.Area.Id}: {item.Split('/')[^1]} falls at ({x}, {y}), OUT OF REACH");
 
             var broken = new List<Broken>();
             foreach (var (quest, step) in steps)
@@ -332,8 +337,9 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                     Chests = [.. Poe2QuestObjects.ChestsIn(Program.Poe2QuestChestPlaces(layout))],
                     Tests = Poe2ArenaTests.In(to, all), Foes = [.. Program.Poe2ArenaTestMonsters("chain", to, all, 50, new Random(1), varieties, stats, affixes)], Forms = forms, Triggers = [.. Poe2QuestMarkers.Triggers(all.Concat(layout.QuestMarkers).DistinctBy(o => (o.Type, o.X, o.Y)))],
                 };
+                var questChests = place.Chests.Select(c => c.Type).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var kind in all.Where(o => !o.Type.StartsWith("Metadata/Monsters/", StringComparison.Ordinal) || o.Type.Contains("/NPC/")).GroupBy(o => o.Type))
-                    Log.Add($"  {to} has {kind.Key} {string.Join(" ", kind.Select(o => $"({o.X}, {o.Y})").Distinct().Take(4))}{(types.ContainsKey(kind.Key) ? "" : " not served")}");
+                    Log.Add($"  {to} has {kind.Key} {string.Join(" ", kind.Select(o => $"({o.X}, {o.Y})").Distinct().Take(4))}{(types.ContainsKey(kind.Key) ? "" : questChests.Contains(Poe2QuestObjects.ChestSpawners.GetValueOrDefault(kind.Key, kind.Key)) ? " quest chest" : " not served")}");
             }
             var points = place.Layout.Points.Select(p => new Poe2Bosses.RoomPoint(p.Name, p.X, p.Y, p.Angle, p.Room)).ToList();
             // As Poe2Spawn has it: a way that ends at a point of its own.
@@ -343,6 +349,9 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                 ?? Poe2Travel.FallbackArrival(place.Objects, place.Exits, place.Layout.Walkable);
             if (at is null || !place.Enter(at.Value)) { if (at is null) Log.Add($"  {from} → {to}: NO ARRIVAL"); }
             else Log.Add($"   {from} → {to} at {at}");
+            // MissedDelayedFlags on a new session finishes Cedrus' directions when leaving mid-dialogue.
+            if (flags.Contains("CedrusIntroductionInterrogationSeen"))
+                Set([Poe2QuestObjects.TownDirections], "reload after interrogation");
             Set(quests.EnteredFlags(to), $"enter {to}");
             // The server gives a player what the area requires (Poe2LaterQuests.Granted). Here nothing comes that way: a flag
             // not reached before is a missing step.
@@ -381,7 +390,9 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
 
         IEnumerable<Deed> Used() =>
             from item in questItems ??= [.. itemTypes.Keys.Select(quests.QuestItemOf).OfType<Poe2Quests.QuestItem>()]
+            // Trial keys are spent by the actual encounter, not right-clicked as quest consumables.
             where flags.Contains(item.Held) && item is { Used: not null, Script.Length: > 0 }
+                && item.Script != "grant_quest_flag_trigger_npc_audio" && item.Held != "UltimatumQuestKeyHeld"
             select new Deed($"use {item.Held}", [item.Used!, .. new[] { item.Reward }.OfType<string>()]);
         List<Poe2Quests.QuestItem>? questItems;
 
@@ -397,7 +408,6 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                 || quests.QuestItemOf(item) is { } quest && had.Contains(quest.Held)) return;
             if (!itemTypes.ContainsKey(item)) { Log.Add($"  {p.Area.Id}: {item} IS NO ITEM TYPE, nothing falls"); return; }
             p.Ground.Add((item, x, y));
-            if (!p.Reaches(x, y, ItemReach)) Log.Add($"  {p.Area.Id}: {item.Split('/')[^1]} falls at ({x}, {y}), OUT OF REACH");
         }
 
         IEnumerable<Deed> Items(Place p) =>
@@ -496,6 +506,7 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
         IEnumerable<Deed> Chests(Place p) =>
             from c in p.Chests
             let chest = Poe2QuestObjects.Chests[c.Type]
+            where c.Type != Poe2QuestObjects.RafeStash || flags.Contains(Poe2QuestObjects.NearRafeStash)
             where !p.Opened.Contains(c) && !chest.DoneFlags.Any(f => flags.Contains(f) || had.Contains(f)) && p.Reaches(c.X, c.Y, ClickReach)
             select new Deed($"{p.Area.Id} open {c.Type.Split('/')[^1]}", chest.Flags, () => { p.Opened.Add(c); Drop(p, chest.Drop, c.X, c.Y); });
 
@@ -533,7 +544,21 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                 while (p.Forms.FirstOrDefault(f => string.Equals(f.Value, forms[^1].Id, StringComparison.OrdinalIgnoreCase)).Key is { } next && bosses.Find(next) is { } later) forms.Add(later);
                 var loot = Poe2Bosses.LootCell(boss.Id, (o.X, o.Y), (o.X, o.Y), Poe2Bosses.LootPlaces(p.Objects, p.Exits), p.Layout.Walkable, ItemReach);
                 yield return new($"{p.Area.Id} boss {boss.Id.Split('/')[^1]}", [.. forms.SelectMany(Death)],
-                    () => { p.Killed.Add(o.Placement ?? o.Type); foreach (var form in forms) { p.Killed.Add(form.Id); p.Openers.Add(form.Id); Drop(p, Poe2LaterQuests.BossQuestItems.GetValueOrDefault(form.Id), loot.X, loot.Y); } });
+                    () =>
+                    {
+                        p.Killed.Add(o.Placement ?? o.Type);
+                        foreach (var form in forms)
+                        {
+                            p.Killed.Add(form.Id);
+                            p.Openers.Add(form.Id);
+                            Drop(p, Poe2LaterQuests.BossQuestItems.GetValueOrDefault(form.Id), loot.X, loot.Y);
+                            Drop(p, Poe2LaterQuests.BossRewardItems.GetValueOrDefault(form.Id), loot.X, loot.Y);
+                            // Mirror ChaosTrialKeyDrop, never award a clear or the points in a route simulation.
+                            if (Program.TrialRoutesEnabled && p.Area.Id == Poe2ChaosTrial.Wetlands && form.Id == Poe2ChaosTrial.Chimera &&
+                                !flags.Contains(Poe2ChaosTrial.Cleared) && !flags.Contains("AscendancyPoints2") && !flags.Contains("AscendancyDevice2Used"))
+                                Drop(p, Poe2ChaosTrial.Key, loot.X, loot.Y);
+                        }
+                    });
             }
         }
 
@@ -553,8 +578,15 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                     yield return new($"-- {p.Area.Id} ({e.GridX}, {e.GridY}) → {at} within", way?.Sets ?? [], () => { p.Taken.Add(i); p.Enter(at); flags.ExceptWith(way?.Drops ?? []); dropped.UnionWith(way?.Drops ?? []); });
                 }
                 else if (Poe2Areas.ByHash(e.DestinationHash16) is { Act: > 1 } to)
+                {
+                    // Walk to the reachable door marker before queuing the crossing. Otherwise Visited-G5_11
+                    // outranks it and the player seemingly returns to the Estates between departure and arrival.
+                    // If the marker is missing or unreachable, leave the crossing and its diagnostic intact.
+                    if (p.Area.Id == "G5_10" && to.Id == "G5_11" && !flags.Contains("ElwynianDoorSequenceSeen") &&
+                        Markers(p).Any(m => m.Sets.Contains("ElwynianDoorSequenceSeen"))) continue;
                     yield return new($"-- {p.Area.Id} ({e.GridX}, {e.GridY}) → {to.Id}", places.ContainsKey(to.Id) ? [] : quests.EnteredFlags(to.Id),
                         () => { p.Taken.Add(i); arrivals.Enqueue((p.Area.Id, to.Id)); });
+                }
             }
             // The World panel from a town, and the caravan's Desert Map.
             if (!p.Area.Town) yield break;

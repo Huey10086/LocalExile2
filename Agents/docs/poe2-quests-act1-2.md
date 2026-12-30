@@ -1,5 +1,9 @@
 # PoE2 Act 1 and Act 2 main quests, step by step (Steam build 26744644)
 
+Ancient Vows (1.0.1) now starts with the first relic picked up. Selection requires a carried or
+installed relic and interaction range at a present altar. The equipment reward remains exclusive
+on changing the active relic. The route simulator leaves the first trial ticket for its encounter.
+
 Every step of the Act 1 and Act 2 main quests (Quest Type 0) as the client's QuestStates table lists them, what each
 step needs, what sets it on our server, and its status. The overview, the reward window and the side quests are in
 [poe2-quests.md](poe2-quests.md); the NPCs and their options in [poe2-npcs.md](poe2-npcs.md).

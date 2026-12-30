@@ -85,6 +85,13 @@ public static class Poe2Chests
     public static ChestObjectPoe2 Of(ChestType type, int x, int y, float rotation = 0, string? model = null, byte rarity = 0) =>
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model)
         {
+            // Mark the named landmark only when opened. Keep the ordinary chest, its position and its loot.
+            QuestFlags = type.Id switch
+            {
+                "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/StolenArtLandmarkChest" => ["Act5CisternStolenArtChestLooted"],
+                "Metadata/Terrain/Gallows/Act5/5_8_2/Objects/SarcophagusLandmarkChest_Rare" => ["Act5BlightedCryptSarcophagusLooted"],
+                _ => [],
+            },
             ItemRarity = type.ItemRarity ?? 0, Breakable = type.Breakable, Drops = Math.Max(0, type.Drops), ObjectSize = Math.Max(1, type.ObjectSize),
             States = type.States, StateDefaults = type.States, Rarity = rarity, StateRules = type.Rules,
             BodySize = type.Blocks && !type.ClosesGround ? Math.Max(1, type.ObjectSize) : 0, OpeningDestroys = type.Destroyed ?? true,

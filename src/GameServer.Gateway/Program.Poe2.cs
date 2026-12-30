@@ -1611,6 +1611,8 @@ partial class Program
             Poe2PlacedPrisons[instanceKey] = Poe2PrisonsWith(Poe2PlacedPrisons[instanceKey], imprisoned);
         }
         monsters = [.. monsters, .. Poe2CampMonsters(remote, id, layout, monsters, level, random)];
+        if (Poe2QuestObjectsOn && id == "G4_3_2")
+            monsters = [.. monsters, .. Poe2SirenGuards(Poe2QuestChestPlaces(layout), level, notes, Poe2Varieties.Value, Poe2MonsterLevels.Value)];
         monsters = Poe2SkilledMonsters(remote, id, monsters, @class);   // wave 96, Game_POE2_MONSTER_SKILLS=1
         monsters = Poe2EmergeMonsters(remote, id, monsters);
         if (Poe2RoomMonsters.Enabled)

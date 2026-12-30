@@ -36,7 +36,7 @@ public class Act1QuestObjectDataPoe2Tests
         if (chests.Types.Count == 0) return;
         foreach (string id in Poe2QuestObjects.Chests.Keys)
         {
-            Assert.True(chests.Types.TryGetValue(id, out var type), id);
+            Assert.True(chests.Types.TryGetValue(Poe2QuestObjects.ChestTemplate(id), out var type), id);
             Assert.True(Poe2Chests.Writable(type), id);
         }
     }

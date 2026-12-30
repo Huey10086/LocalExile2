@@ -79,6 +79,43 @@ public class QuestRewardWindowPoe2Tests
         return session;
     }
 
+    [Theory]
+    [InlineData("G4_7ScourgeKilled", "Act4ScourgeSkies", "G4_7-ScourgeSkiesTrophyQuestFinished", 4)]
+    [InlineData("G4_3_2SirenBossKilled", "Act4KillSiren", "Act4KillSirenRewardTaken", 1)]
+    [InlineData("G4_5_2PrisonerBossKilled", "Act4KillPrisoner", "Act4PrisonerRewardTaken", 3)]
+    public void IslandRewardsRequireTheRightKillAndOnlyCommitOneChoice(string kill, string offer, string taken, int count)
+    {
+        var mentor = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act4/HoodedMentorKingsmarch", NpcComponents,
+            Talk: [new(8, "IdentifyItems")], NpcRow: 527);
+        Poe2Quests quests = new([kill, taken], [new("G4_town", 1, 1, true)],
+            offers: [new(offer, taken, [.. Enumerable.Repeat((SkillGem, 1, 1), count)], Row: 33)]);
+        InstanceSessionPoe2 Visit(IEnumerable<string> flags, bool enabled = true, string zone = "G4_town")
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6),
+                walkSpeed: 10, itemTypes: Types, serverObjects: [Poe2ServerObjects.Of(mentor, 210, 200)],
+                questFlags: [.. flags, "Act4TownIntroComplete"], quests: quests, area: new(zone, 1, 45, [], Town: true, Act: 4))
+                { RewardWindow = enabled, LaterActsTravel = true };
+            s.Handle(AreaGenerated, 0);
+            s.Handle(Click(0x1001), 0);
+            s.Handle(InstanceCombatPoe2Tests.Release, 0);
+            s.Tick(3).ToList();
+            return s;
+        }
+        Assert.Empty(Visit(["Act4PrisonerSeen"]).RewardChoices);
+        Assert.Empty(Visit([kill], false).RewardChoices);
+        Assert.Empty(Visit([kill], zone: "G4_7").RewardChoices);
+        var left = Visit([kill]);
+        Assert.Equal(count, left.RewardChoices.Count);
+        Assert.DoesNotContain(taken, left.QuestFlags);
+        var retry = Visit(left.QuestFlags);
+        uint chosen = retry.RewardChoices.Last();
+        retry.Handle(Buy(chosen, MainInventoryId, 3, 2), 5);
+        retry.Handle(Buy(chosen, MainInventoryId, 3, 2), 6);
+        Assert.Single(retry.MainInventory);
+        Assert.Contains(taken, retry.QuestFlags);
+        Assert.Empty(Visit(retry.QuestFlags).RewardChoices);
+    }
+
     static uint MainInventoryId => InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
 
     [Fact]

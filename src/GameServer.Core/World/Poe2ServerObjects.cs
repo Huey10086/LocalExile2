@@ -43,7 +43,17 @@ public static class Poe2ServerObjects
         InteractionKeys? Interaction = null, Poe2QuestBlocking.Keys? Body = null, bool ClientMade = false)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
-            (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
+            (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => Dialogue(g.First()));
+
+        // All four Oswald variants have two options writing the same delivery flag in 1.0.1.
+        // The boss-only "Forgemaster" topic has no hand-in script. Keep its voice and text, but
+        // reserve delivery and the following rewards for "The Hammer" with the actual item.
+        static NpcTalk Dialogue(NpcTalk talk)
+        {
+            if (talk.Finish != "TreasureVaultHamerDelivered" || talk.Requires?.Contains("TreasureVaultBossDefeated") != true ||
+                talk.Requires.Contains("TreasureVaultHamerHeld") || !string.IsNullOrEmpty(talk.Script)) return talk;
+            return talk with { Start = talk.Start?.Where(f => f != talk.Finish).ToArray(), Finish = null };
+        }
 
         public IReadOnlyList<(string Name, int Default)> States =>
             [.. (SharedStates ?? []).Select(s => (s[0].GetString()!, s[1].GetInt32()))];

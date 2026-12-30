@@ -63,6 +63,7 @@ public sealed partial class InstanceSessionPoe2
         (_quests, _area, _onQuestFlags, _onWaypoints) = (quests ?? Poe2Quests.Empty, area, onQuestFlags, onWaypoints);
         _questFlags.UnionWith(questFlags ?? []);
         _questFlags.Remove(Poe2QuestObjects.DreamBarrierFlag);
+        _questFlags.Remove(PrisonerKneeling);   // never restore a lever prompt from a previous arena
         _questFlags.Remove(ExitsOff);   // of a fight that is over
         _waypoints.UnionWith(waypoints ?? []);
         if (area is not null)
@@ -140,6 +141,18 @@ public sealed partial class InstanceSessionPoe2
         if (added.Count == 0) yield break;
         // One still to come with its own delay (UnaWalkUnblock) is not implied before.
         added.AddRange(Poe2QuestTriggers.Implied(_questFlags).Concat(CountedFlags()).Where(f => !_delayedFlags.Any(d => d.Flag == f)).ToList().Where(_questFlags.Add));
+        if (added.Contains(Poe2QuestObjects.NearRafeStash))
+        {
+            for (int k = 0; k < _chests.Length; k++)
+            {
+                var chest = _chests[k];
+                if (chest.TypePath != Poe2QuestObjects.RafeStash || chest.Opened) continue;
+                int component = chest.ComponentIndex("StateMachine");
+                if (component < 0) continue;
+                _chests[k] = chest.ForFlags(_questFlags);
+                yield return InstanceProgressionPoe2.ComponentUpdate(ChestId(k), (byte)component, _chests[k].StateMachineData());
+            }
+        }
         if (added.Contains(Poe2QuestObjects.FreythornBossDefeated)) foreach (var m in ClearQuestFlags(ExitsOff)) yield return m;
         // A quest item handed over (wave 97: Una's lute for UnaLuteQuestDeliveredLute, the Runed Artifacts to Renly)
         // leaves the inventory with its held flag; using one from the inventory removed it already.

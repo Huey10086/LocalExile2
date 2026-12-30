@@ -1,5 +1,17 @@
 # PoE2 quests: state, rewards and per-quest status (Steam build 26744644)
 
+## Later campaign notes (1.0.1)
+
+The two Act 5 specialisation books finish Dear Veronica and Pleasure and Pain only with their
+corresponding objectives. Rafe uses the base Undercroft actor's standing state. The three leads
+accept previously completed objectives. Both crypt enemies, Armando and opening the stash are
+required in addition to the introduction. The Cisterns controller places a single stash. Proximity
+reveals it locally in lieu of the wall switch animation. The estate marker records reaching the
+door after the summons, without simulating the cutscene.
+
+The campaign simulation now includes optional boss reward items and Cedrus' delayed directions
+on changing zones. Its flag trace does not test rendering, inventory capacity or combat inputs.
+
 How the Gateway runs PoE2's quests, and where each quest the server can reach stands. Sources: the Quest,
 QuestStates, QuestFlags, NPCTalk, NPCs, QuestRewardOffers, QuestRewards, QuestItems and QuestStaticRewards tables, the
 `.ot` scripts of the quest NPCs, and the waves of [PORTING-POE2.md](../../PORTING-POE2.md) (27, 50, 97, 102, 103). The Act 1

@@ -228,12 +228,55 @@ public class PermanentRewardsPoe2Tests : SharedState
     }
 
     [Fact]
+    public void BothClansDropRelicsAndOnlyPickedUpRelicsCanBeInstalledAndReselected()
+    {
+        List<string> saved = [];
+        var altar = Object(Poe2QuestObjects.RelicAltar, 210);
+        var s = Session([], [altar], [Foe(M + "Skeletons/A", 211), Foe(M + "Skeletons/B", 225)], markers:
+            [new(SerpentMarker, null, null, 211, 200, 0),
+             new("Metadata/Terrain/Gallows/Act2/2_5_2/Objects/HyenaMedallionDrop", null, null, 225, 200, 0)], saved: saved);
+        void Collect(int monster, bool serpent, string item, double start)
+        {
+            Kill(s, monster, start);
+            var drop = Assert.Single(s.GroundItems, x => x.Value.Item.TypeHash == Types[item].Hash);
+            Assert.Empty(s.Handle(Choose(serpent), start + 11));
+            s.Handle(Click(drop.Key), start + 12);
+            s.Handle(InstanceCombatPoe2Tests.Release, start + 12);
+            s.Tick(start + 14);
+            Assert.Contains("OneMedallionHeld", saved);
+            Assert.Contains(s.MainInventory, x => x.Item.TypeHash == Types[item].Hash);
+        }
+        Collect(0, true, Serpent, 1);
+        Collect(1, false, Hyena, 20);
+        Assert.Contains("MedallionSerpentClanHeld", saved);
+        Assert.Contains("MedallionHyenaClanHeld", saved);
+        Use(s, 0, 36);
+        Assert.Contains("MedallionUISeen", saved);
+        Assert.Empty(s.Handle([0x02, 0xd5, 0, 2], 37.1));
+        Assert.True(InWindow(s.Handle(Choose(true), 38), 0xe800));
+        Assert.Single(s.MainInventory);
+        Assert.True(InWindow(s.Handle(Choose(false), 39), 0xcfed));
+        Assert.Empty(s.MainInventory);
+        Assert.Contains("MedallionSerpentClanUsed", saved);
+        Assert.Contains("MedallionHyenaClanUsed", saved);
+        var again = Session([.. saved], [altar]);
+        Assert.Contains("MedallionHyenaActive", again.QuestFlags);
+        Assert.True(InWindow(again.Handle(Choose(true), 1), 0xe800));
+        Assert.DoesNotContain("MedallionHyenaActive", again.QuestFlags);
+        Assert.Contains("MedallionSerpentActive", again.QuestFlags);
+        Assert.Empty(again.MainInventory);
+    }
+
+    [Fact]
     public void No_relic_is_used_without_it_or_away_from_the_altar()
     {
         var without = Session(["MedallionHyenaClanHeld"], [Object(Poe2QuestObjects.RelicAltar, 210)]);
         Assert.Empty(without.Handle(Choose(serpent: true), 1));
         var away = Session(["MedallionSerpentClanHeld"]);
         Assert.Empty(away.Handle(Choose(serpent: true), 1));
+        var distant = Session(["MedallionSerpentClanHeld"], [Object(Poe2QuestObjects.RelicAltar, 390)]);
+        Assert.Empty(distant.Handle(Choose(true), 1));
+        Assert.DoesNotContain("MedallionSerpentClanUsed", distant.QuestFlags);
         Assert.DoesNotContain("MedallionSerpentActive", without.QuestFlags.Concat(away.QuestFlags));
     }
 

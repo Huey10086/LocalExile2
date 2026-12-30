@@ -188,6 +188,16 @@ public sealed partial class InstanceSessionPoe2
             yield break;
         }
         yield return InstanceNpcsPoe2.Talk(t.Npc);
+        foreach (var m in IslandReward(_objects[ServerObjectIndex(t.Npc)!.Value])) yield return m;
+    }
+
+    private bool CanChoose(NpcTalk talk)
+    {
+        if (!talk.Available(_questFlags, _area?.Id)) return false;
+        // The held flag alone cannot hand in a hammer that is no longer in the bag.
+        if (talk.Finish != "TreasureVaultHamerDelivered") return true;
+        return _itemTypes.TryGetValue(Poe2LaterQuests.HandedOver[talk.Finish], out var hammer) &&
+            _mainInventory.Items.Any(e => e.Item.TypeHash == hammer.Hash);
     }
 
     // The talk a click starts at once, without the option list first (the client's dialogue 0x1424ff590 takes an option's
@@ -198,7 +208,7 @@ public sealed partial class InstanceSessionPoe2
     // ends the chat (Finn leaves after his) comes after the others. Null for none, and for a glyph with several texts.
     private byte? DirectTalk(int i)
     {
-        var unheard = _objects[i].Talks.Values.Where(t => t.Voiced && t.Available(_questFlags, _area?.Id) && t.Unheard(_questFlags))
+        var unheard = _objects[i].Talks.Values.Where(t => t.Voiced && CanChoose(t) && t.Unheard(_questFlags))
             .OrderBy(t => t.FinishesChat).ThenBy(t => t.Index).ToList();
         return unheard.Count == 0 || unheard.Count > 1 && unheard[0].Category == "Glyph" ? null : (byte)unheard[0].Index;
     }
@@ -248,7 +258,7 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
             return sent;
         }
-        if (!talk.Available(_questFlags, _area?.Id)) return [];
+        if (!CanChoose(talk)) return [];
         _finishAfterTalk = null;
         _lastTalk = option;
         if (EndgameWay(talk) is { } way) return [.. EndDialogue(), .. SetQuestFlags(talk.FinishFlags), .. TakeExit(way, now) ?? []];

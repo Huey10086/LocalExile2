@@ -78,6 +78,7 @@ public class PrisonerBallistasPoe2Tests
         Assert.Equal(Life / 2, s.MonsterLife(0));
         Run(s, 1, 2);
         Assert.True(s.BossKneels(0));
+        Assert.Contains("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         Assert.Equal((1, 1), (s.ServerObjects[0].State("glowup"), s.ServerObjects[1].State("boss_aim_point")));
         Hit(s, 5 * Life, 2);
         Assert.Equal(Life / 2, s.MonsterLife(0));
@@ -85,6 +86,7 @@ public class PrisonerBallistasPoe2Tests
         // He waits 10 s, and 2.38 s into standing up (2.733 s) his life is full.
         Run(s, 2, 12.5);
         Assert.False(s.BossKneels(0));
+        Assert.DoesNotContain("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         Assert.Equal(Life / 2, s.MonsterLife(0));
         Run(s, 12.5, 14.2);
         Assert.Equal((Life, 0), (s.MonsterLife(0), s.BossPhase(0)));
@@ -96,6 +98,7 @@ public class PrisonerBallistasPoe2Tests
         Assert.Equal(Life / 2, s.MonsterLife(0));
         Run(s, 14.5, 15);
         Assert.True(s.BossKneels(0));
+        Assert.Contains("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
     }
 
     [Fact]
@@ -109,12 +112,14 @@ public class PrisonerBallistasPoe2Tests
             Assert.Equal(left, s.MonsterLife(0));
             Run(s, t, t + 1);
             Assert.True(s.BossKneels(0));
+            Assert.Contains("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
             Assert.Equal((0, 1, phase), (s.ServerObjects[0].State("fired"), s.ServerObjects[0].State("glowup"), s.ServerObjects[1].State("boss_aim_point")));
             Assert.Equal(phase - 1, s.BossPhase(0));
             Assert.DoesNotContain(Killed, s.QuestFlags);
             Pull(s, t + 1);
             Run(s, t + 1, t + 3);
             Assert.False(s.BossKneels(0));
+            Assert.DoesNotContain("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
             Assert.Equal(phase, s.BossPhase(0));
             Assert.Equal((1, 0), (s.ServerObjects[0].State("fired"), s.ServerObjects[0].State("glowup")));
             Assert.Equal(phase < 3 ? left : 0, s.MonsterLife(0));
@@ -141,8 +146,10 @@ public class PrisonerBallistasPoe2Tests
         Hit(s, 5 * Life, 1);
         Run(s, 1, 2);
         Assert.True(s.BossKneels(0));
+        Assert.Contains("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("ResetBosses", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(s, [2.0])!).ToList();
         Assert.False(s.BossKneels(0));
+        Assert.DoesNotContain("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         Assert.Equal((Life, 0), (s.MonsterLife(0), s.BossPhase(0)));
         Assert.Equal((0, 0), (s.ServerObjects[0].State("glowup"), s.ServerObjects[1].State("boss_aim_point")));
 
@@ -151,6 +158,7 @@ public class PrisonerBallistasPoe2Tests
         Hit(s, 5 * Life, 4);
         Run(s, 4, 13);
         Assert.True(s.BossKneels(0));
+        Assert.Contains("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         Assert.Equal(Life / 2, s.MonsterLife(0));
     }
 
@@ -161,6 +169,7 @@ public class PrisonerBallistasPoe2Tests
         Hit(s, 5 * Life, 1);
         Run(s, 1, 2);
         Assert.False(s.BossKneels(0));
+        Assert.DoesNotContain("Act4SolitaryConfinmentPrisonerKneeling", s.QuestFlags);
         Assert.Equal(1, s.BossPhase(0));
     }
 

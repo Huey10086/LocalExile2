@@ -11,6 +11,189 @@ namespace GameServer.Core.Tests;
 /// and drop the Essence of Water.</summary>
 public class QuestMarkersPoe2Tests
 {
+    [Fact]
+    public void RatEaterNeedsBothBossFightsAndAnOpenedStashEvenAfterAllThreeConversations()
+    {
+        const string completed = "Act5UndercroftRafeQuestComplete";
+        var s = Session(["A5PrisonerIntroduction2Seen", "A5PrisonerBlightedCryptQuestMapSeen",
+            "A5PrisonerDenOfPleasureQuestMapSeen", "Act5PrisonerSuppliesQuestMapSeen"]);
+        Assert.Contains("Act5UndercroftRafeCryptTopicDone", s.QuestFlags);
+        Assert.Contains("Act5UndercroftRafeDenTopicDone", s.QuestFlags);
+        Assert.Contains("Act5UndercroftRafeTreasureTopicDone", s.QuestFlags);
+        Assert.DoesNotContain(completed, s.QuestFlags);
+        _ = s.SetQuestFlags(["Act5DenOfPleasureBossKilledJustNow", "Act5BlightedCoreKilled", "Act5PrisonerSuppliesQuestComplete"]).ToList();
+        Assert.DoesNotContain(completed, s.QuestFlags);
+        _ = s.SetQuestFlags(["Act5BlightedBossKilled"]).ToList();
+        Assert.Contains(completed, s.QuestFlags);
+        var early = Session(["Act5DenOfPleasureBossKilled", "Act5BlightedCoreFightComplete", "Act5PrisonerSuppliesQuestComplete"]);
+        Assert.DoesNotContain(completed, early.QuestFlags);
+        _ = early.SetQuestFlags(["A5PrisonerIntroduction2Seen"]).ToList();
+        Assert.Contains(completed, early.QuestFlags);
+    }
+
+    [Fact]
+    public void SirenShellWaitsForTheLastAmbusherAndNeverGrantsThePearlTwice()
+    {
+        const string shell = Poe2QuestObjects.SirenShell, pearl = Poe2QuestObjects.SirenPearl;
+        var marker = new Poe2Areas.PlacedObject(shell, null, null, 210, 200, 0);
+        Assert.Equal(shell, Assert.Single(Poe2QuestObjects.ChestsIn([marker, marker,
+            marker with { Type = Poe2QuestObjects.ChestTemplate(shell) }, marker with { Type = Poe2QuestObjects.SirenRoom + "EggRoomPackSpawner" }])).Type);
+        var data = new Poe2Chests.ChestType(Poe2QuestObjects.ChestTemplate(shell),
+            ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"]);
+        ChestObjectPoe2 Box(params string[] flags) => Poe2QuestObjects.ChestOf(data, 210, 200, 0, flags.ToHashSet(), new Random(1), shell);
+        Assert.True(Box("Act4SirenPearlHeld").Opened);
+        Assert.True(Box("Act4SirenPearlGiven").Opened);
+        Assert.True(Box("Act4SirenPearlRewardTaken").Opened);
+        var pearlType = Type(pearl, 0x7011);
+        static Poe2Monster Guard(int x) => new Poe2Monster("Metadata/Monsters/BrineMaiden/BrineMaiden", 11, 46,
+            new MonsterObjectPoe2(x, 205, 100, MonsterObjectPoe2.BaseComponents)) { Dormant = true, SirenAmbusher = true };
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), walkSpeed: 10, chests: [Box()],
+            area: new("G4_3_2", 1, 46, [], Act: 4), monsters: [Guard(221), Guard(223)],
+            walkable: (x, y) => x is >= 165 and < 214 && y is >= 194 and <= 206,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [pearl] = pearlType });
+        s.Handle(AreaGenerated, 0);
+        void Open(double at)
+        {
+            s.Handle(Click(s.ChestId(0)), at);
+            s.Handle(InstanceCombatPoe2Tests.Release, at);
+            s.Tick(at + 2);
+        }
+        Open(1);
+        Assert.False(Assert.Single(s.Chests).Opened);
+        Assert.Empty(s.GroundItems);
+        Assert.NotEqual(s.BossSpawnOf(0), s.BossSpawnOf(1));
+        foreach (var (x, y) in new[] { s.BossSpawnOf(0), s.BossSpawnOf(1) })
+        {
+            Assert.InRange(x, 165, 213);
+            Assert.InRange(y, 194, 206);
+            Assert.NotEqual(s.PlayerCellAt(3), (x, y));
+        }
+        foreach (var _ in s.DamageMonster(0, 200, 3.1, mitigated: true)) { }
+        Open(4);
+        Assert.False(Assert.Single(s.Chests).Opened);
+        foreach (var _ in s.DamageMonster(1, 200, 6.1, mitigated: true)) { }
+        s.Tick(7);
+        Assert.True(Assert.Single(s.Chests).Opened);
+        Assert.Single(s.GroundItems, it => it.Value.Item.TypeHash == pearlType.Hash);
+        Assert.DoesNotContain("Act4SirenPearlHeld", s.QuestFlags);
+        Open(8);
+        Assert.Single(s.GroundItems, it => it.Value.Item.TypeHash == pearlType.Hash);
+    }
+
+    [Theory]
+    [InlineData("5_3_1", "StolenArtLandmarkChest", "Act5CisternStolenArtChestLooted")]
+    [InlineData("5_8_2", "SarcophagusLandmarkChest_Rare", "Act5BlightedCryptSarcophagusLooted")]
+    public void Landmark_is_marked_on_open_and_not_by_the_adjacent_ordinary_chest(string area, string name, string flag)
+    {
+        ChestObjectPoe2 Box(string id) => Poe2Chests.Of(new("Metadata/Terrain/Gallows/Act5/" + area + "/Objects/" + id,
+            ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"]), 210, 200);
+        Assert.Empty(Box("SarcophagusLandmarkChest_01").QuestFlags);
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), walkSpeed: 10,
+            chests: [Box(name)], quests: new Poe2Quests([flag], []));
+        s.Handle(AreaGenerated, 0);
+        Assert.DoesNotContain(flag, s.QuestFlags);
+        s.Handle(Click(s.ChestId(0)), 1);
+        s.Handle(InstanceCombatPoe2Tests.Release, 1);
+        s.Tick(3);
+        Assert.Contains(flag, s.QuestFlags);
+    }
+
+    [Fact]
+    public void LibraryDoctrineCompletesOnUseAndDoesNotGrantAPassive()
+    {
+        const string scroll = Poe2QuestObjects.CradleScroll, held = "Act5CradleLibraryScrollHeld", used = "Act5CradleLibraryScrollUsed";
+        var type = Type(scroll, 0x7012);
+        var chest = new Poe2Chests.ChestType(Poe2QuestObjects.CradleLibrary,
+            ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"]);
+        ChestObjectPoe2 Box(params string[] flags) => Poe2QuestObjects.ChestOf(chest, 210, 200, 0, flags.ToHashSet(), new Random(1));
+        var quests = new Poe2Quests([held, used], [], questItems: new Dictionary<string, Poe2Quests.QuestItem> { [scroll] = new(held, used, "skill_book") });
+        var types = new Dictionary<string, Poe2Items.ItemType> { [scroll] = type };
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), walkSpeed: 10,
+            chests: [Box()], itemTypes: types, quests: quests);
+        s.Handle(AreaGenerated, 0);
+        s.Handle(Click(s.ChestId(0)), 1);
+        s.Handle(InstanceCombatPoe2Tests.Release, 1);
+        s.Tick(3);
+        Assert.Equal(type.Hash, Assert.Single(s.GroundItems).Value.Item.TypeHash);
+        Assert.DoesNotContain(used, s.QuestFlags);
+        Assert.True(Box(held).Opened);
+        var next = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), chests: [Box(held)], itemTypes: types,
+            quests: quests, questFlags: [held], items: [new SavedItem(Main, 0, 0, type.Hash, 1)]);
+        next.Handle(AreaGenerated, 0);
+        int before = next.PassivePointsLeft;
+        Assert.DoesNotContain(used, next.QuestFlags);
+        next.Handle(UseItem(Main, Assert.Single(next.MainInventory).Id), 1);
+        Assert.Contains(used, next.QuestFlags);
+        Assert.DoesNotContain(held, next.QuestFlags);
+        Assert.Equal(before, next.PassivePointsLeft);
+        Assert.True(Box(used).Opened);
+        Assert.Empty(next.MainInventory);
+    }
+
+    [Fact]
+    public void WaterfallRevealsTheStashButOnlyOpeningItCounts()
+    {
+        const string type = Poe2QuestObjects.RafeStash, complete = "Act5PrisonerSuppliesQuestComplete";
+        var controller = new Poe2Areas.PlacedObject(type + "Controller", null, null, 210, 200, 0);
+        Assert.Equal(type, Assert.Single(Poe2QuestObjects.ChestsIn([controller, controller])).Type);
+        var data = new Poe2Chests.ChestType(type, ["Positioned", "BaseEvents", "Animated", "Chest", "Stats",
+            "ObjectMagicProperties", "InteractionAction", "StateMachine"],
+            SharedStates: System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement[][]>("""[["opened",0],["chest_visible",0]]"""),
+            QuestFlagStates: System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement[][]>("""[["chest_visible",1,"G5_3_1NearWaterfallLandmark"]]"""));
+        ChestObjectPoe2 Box(IEnumerable<string> f) => Poe2QuestObjects.ChestOf(data, 210, 200, 0, f.ToHashSet(), new Random(1));
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), walkSpeed: 10, chests: [Box([])],
+            questFlags: ["A5PrisonerIntroduction2Seen", "Act5BlightedCoreFightComplete", "Act5DenOfPleasureBossKilled"],
+            area: new("G5_3_1", 1, 54, [], Act: 5), quests: Quests)
+            { QuestTriggers = [.. Poe2QuestMarkers.Triggers([controller])], LaterActsTravel = true };
+        Assert.Contains(("chest_visible", 0), Assert.Single(s.Chests).States);
+        s.Handle(AreaGenerated, 0);
+        s.Tick(1);
+        Assert.Contains(("chest_visible", 1), Assert.Single(s.Chests).States);
+        Assert.DoesNotContain(complete, s.QuestFlags);
+        s.Handle(Click(s.ChestId(0)), 2);
+        s.Handle(InstanceCombatPoe2Tests.Release, 2);
+        s.Tick(4);
+        Assert.Contains(complete, s.QuestFlags);
+        Assert.Contains("Act5UndercroftRafeQuestComplete", s.QuestFlags);
+        Assert.True(Box(s.QuestFlags).Opened);
+    }
+
+    [Fact]
+    public void DoorMarkerNeedsTheEstatesEncounterAndAReachableMarker()
+    {
+        const string door = "Metadata/Terrain/Gallows/Act5/5_10/Objects/ElwynianDoorSequenceMarkerTemp";
+        bool Seen(int x, params string[] flags)
+        {
+            var s = Session(flags, [.. Poe2QuestMarkers.Triggers([new(door, null, null, x, 200, 0)])]);
+            s.Handle(AreaGenerated, 0);
+            s.Tick(1);
+            return s.QuestFlags.Contains("ElwynianDoorSequenceSeen");
+        }
+        Assert.False(Seen(210));
+        Assert.False(Seen(290, "FallenEstatesCedrusElwynianSummonSeen"));
+        Assert.True(Seen(210, "FallenEstatesCedrusElwynianSummonSeen"));
+    }
+
+    [Fact]
+    public void ArenaAndDenFinishOnlyWithTheirOwnBooksAndObjectives()
+    {
+        const string arena = "Act5GladiatorArenaQuestComplete", den = "Act5DenOfPleasureQuestComplete";
+        var s = Session(["Act5GladiatorArenaBossKilled", "Act5DenOfPleasureBossKilledJustNow",
+            "CyclopsBossDropGiven", "Act5GladiatorArenaRewardTaken", "CyclopsBossSkillBookHeld", "DwarvenPipeBossSkillBookHeld"]);
+        Assert.DoesNotContain(arena, s.QuestFlags);
+        Assert.DoesNotContain(den, s.QuestFlags);
+        _ = s.SetQuestFlags(["DwarvenPipeBossSkillBookUsed"]).ToList();
+        Assert.DoesNotContain(arena, s.QuestFlags);
+        Assert.Contains(den, s.QuestFlags);
+        _ = s.SetQuestFlags(["CyclopsBossSkillBookUsed"]).ToList();
+        Assert.Contains(arena, s.QuestFlags);
+        var legacy = Session(s.QuestFlags.Except([arena, den]));
+        Assert.Contains(arena, legacy.QuestFlags);
+        Assert.Contains(den, legacy.QuestFlags);
+        Assert.DoesNotContain(arena, Session(["CyclopsBossSkillBookUsed"]).QuestFlags);
+        Assert.DoesNotContain(den, Session(["DwarvenPipeBossSkillBookUsed"]).QuestFlags);
+    }
+
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
     static readonly uint Main = InstanceInventoriesPoe2.InventoryId(0);

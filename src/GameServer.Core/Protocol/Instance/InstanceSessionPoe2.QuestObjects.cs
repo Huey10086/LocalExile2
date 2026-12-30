@@ -419,12 +419,16 @@ public sealed partial class InstanceSessionPoe2
 
     // The relic goes into the altar (its used flag takes the item) and becomes the one in use; the other's bonus ends. Null for
     // any other message; nothing away from the altar or without the relic.
-    private IReadOnlyList<byte[]>? ChooseRelic(ReadOnlySpan<byte> message)
+    private IReadOnlyList<byte[]>? ChooseRelic(ReadOnlySpan<byte> message, double now)
     {
         if (message.Length < 4 || BinaryPrimitives.ReadUInt16BigEndian(message) != RelicChoiceId) return null;
         var (relic, other) = message[3] != 0 ? (Poe2QuestObjects.SerpentRelic, Poe2QuestObjects.HyenaRelic) : (Poe2QuestObjects.HyenaRelic, Poe2QuestObjects.SerpentRelic);
-        if (!_objects.Any(o => string.Equals(o.TypePath, Poe2QuestObjects.RelicAltar, StringComparison.OrdinalIgnoreCase))
-            || !HadQuestItem(relic.Item) || _questFlags.Contains(relic.Active)) return [];
+        // HadQuestItem also counts drops still on the ground. Only carried or already installed relics
+        // can be selected, and only while still in reach of a present altar.
+        var from = Walk.Cell(now);
+        if (message[3] > 1 || !_quests.HadItem(relic.Item, _questFlags) || _questFlags.Contains(relic.Active) ||
+            !_objects.Any(o => string.Equals(o.TypePath, Poe2QuestObjects.RelicAltar, StringComparison.OrdinalIgnoreCase) &&
+                o.Present(_questFlags) && InInteractionRange(from, (o.GridX, o.GridY), o.InteractionSize, o.InteractionDistance))) return [];
         NoteSheetKeys();
         _questFlags.Remove(other.Active);
         return [.. SetQuestFlags([relic.Used, "OneMedallionUsed", "MedallionsUsedMaster", relic.Active]), PassivesMessage()];
@@ -477,6 +481,29 @@ public sealed partial class InstanceSessionPoe2
     /// <c>Game_POE2_TALK_GOES_ON=0</c>: such an item goes straight into the bag, as until then.</summary>
     private bool TakenInWindow(Poe2Quests.RewardOffer? offer) =>
         RewardWindow && offer is { Row: >= 0, Rewards.Count: > 0 } && (TalkGoesOn || !offer.Direct || offer.Rewards.Count > 1);
+
+    // 1.0.1 has these offers but no NPC option for them. Local collection point on a fresh click only,
+    // after the mentor's normal dialogue. Never send an invented option to the client or auto-pick a reward.
+    private static readonly (string Kill, string Offer)[] IslandOffers =
+    [
+        ("G4_7ScourgeKilled", "Act4ScourgeSkies"),
+        ("G4_3_2SirenBossKilled", "Act4KillSiren"),
+        ("G4_5_2PrisonerBossKilled", "Act4KillPrisoner"),
+    ];
+
+    private List<byte[]> IslandReward(ServerObjectPoe2 npc)
+    {
+        if (!LaterActsQuests || !RewardWindow || _rewardOffer is not null || _area?.Id != "G4_town" ||
+            npc.TypePath != "Metadata/NPC/Four_Act4/HoodedMentorKingsmarch") return [];
+        foreach (var (kill, id) in IslandOffers)
+        {
+            if (!_questFlags.Contains(kill) || _quests.Offer(id) is not { Taken: { } taken } ||
+                _questFlags.Contains(taken) || npc.Talks.Values.Any(t => t.Offer == id)) continue;
+            var gate = new NpcTalk(-1, "QuestReward", Requires: [kill], Excludes: [taken], Offer: id, Areas: ["G4_town"]);
+            if (OpenRewardWindow(gate) is { Count: > 0 } messages) return messages;
+        }
+        return [];
+    }
 
     // A QuestReward option whose offer is taken in the window: the choices in the reward inventory (0xdf, 0xde, manager 1),
     // then 0xa8 with the offer's row. Empty when the offer was taken already or none of its items is known; null when

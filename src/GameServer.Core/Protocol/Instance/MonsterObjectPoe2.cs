@@ -371,6 +371,7 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// registered with the area's on entering, but the object is created only when the boss wakes it
     /// (<see cref="BossContextPoe2.Summon"/>); until then it neither acts nor counts as alive.</summary>
     public bool Dormant { get; init; }
+    public bool SirenAmbusher { get; init; }
 
     /// <summary>The ACT stance it waits in when its spawner names one (<see cref="World.Poe2RoomSpawners"/>): its name and its place among the ACT's.</summary>
     public (string Name, byte Number)? WaitStance { get; init; }

@@ -93,6 +93,20 @@ partial class Program
         return all;
     }
 
+    // Local encounter composition. Use the area's Brine Maiden at the ambush points, never the egg room.
+    internal static IEnumerable<Poe2Monster> Poe2SirenGuards(IEnumerable<Poe2Areas.PlacedObject> placed, byte level, List<string> notes,
+        IReadOnlyDictionary<string, Poe2Monsters.Variety> varieties, IReadOnlyList<Poe2Monsters.LevelStats> levels)
+    {
+        var points = placed.Where(o => o.Type.StartsWith(Poe2QuestObjects.SirenRoom, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!points.Any(p => p.Type == Poe2QuestObjects.SirenShell)) yield break;
+        var guards = points.Where(o => o.Type == Poe2QuestObjects.SirenRoom + "SirenAmbushSpawner"
+            || o.Type == Poe2QuestObjects.SirenRoom + "SirenAmbushSpawnerMinion").DistinctBy(o => (o.X, o.Y));
+        foreach (var guard in guards)
+            foreach (var monster in Poe2Monsters.InArea([guard with { Type = "Metadata/Monsters/BrineMaiden/BrineMaiden", Model = null }],
+                varieties, level, levels, notes))
+                yield return monster with { Dormant = true, SirenAmbusher = true };
+    }
+
     /// <summary>The area's quest chests at their rooms' named points (the Lute Box, the Blacksmith's Chest, the Riverbank's
     /// two tutorial chests with the class's items).</summary>
     static IReadOnlyList<ChestObjectPoe2> Poe2QuestChests(string remote, ushort hash, ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags,
@@ -105,8 +119,8 @@ partial class Program
             if (Poe2TutorialChests.Of(table, p.Name, p.X, p.Y, p.Angle, classRow, startingGem, flags) is { } tutorial)
                 chests.Add(tutorial);
         foreach (var p in Poe2QuestObjects.ChestsIn(Poe2QuestChestPlaces(layout)))
-            if (table.Types.TryGetValue(p.Type, out var type) && Poe2Chests.Writable(type))
-                chests.Add(Poe2QuestObjects.ChestOf(type, p.X, p.Y, p.Rotation, flags, new Random(ServerRandom.Seed(hash, (uint)p.X, (uint)p.Y))));
+            if (table.Types.TryGetValue(Poe2QuestObjects.ChestTemplate(p.Type), out var type) && Poe2Chests.Writable(type))
+                chests.Add(Poe2QuestObjects.ChestOf(type, p.X, p.Y, p.Rotation, flags, new Random(ServerRandom.Seed(hash, (uint)p.X, (uint)p.Y)), p.Type));
         if (chests.Count > 0)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: quest chests " +
                 string.Join(", ", chests.Select(c => $"{c.TypePath.Split('/')[^1]} ({c.GridX}, {c.GridY}){(c.Opened ? " opened" : "")}")));

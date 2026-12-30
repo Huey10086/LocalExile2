@@ -389,7 +389,9 @@ public static class Poe2QuestObjects
     public static readonly IReadOnlyDictionary<string, (string State, int Value)[]> ServerDefaults =
         new Dictionary<string, (string, int)[]>(StringComparer.OrdinalIgnoreCase)
         {
-            [WoundedMan] = [("disabled", 0)],
+            // The base prisoner and one alternate share a position. Only the base one stands to talk.
+        [Rafe] = [("standing", 1)],
+        [WoundedMan] = [("disabled", 0)],
             [SummonFinnHuntingGrounds] = [("visible", 1)],
             [SummonFinnFreythorn] = [("visible", 1)],
             // NPCExplorerBase.ot disables her until intro_finished 1; periodic_inspect 1 shows her icon and enables her.
@@ -705,6 +707,9 @@ public static class Poe2QuestObjects
     public const string HoodedMentorHarbour = "Metadata/NPC/Four_Act5/HoodedMentorHarbour";
     public const string CedrusHarbour = "Metadata/Monsters/NPC/Cedrus/Cedrus";
     const string Act5 = "Metadata/NPC/Four_Act5/";
+    public const string Rafe = Act5 + "PrisonerUndergroundPassage";
+    public const string RafeStash = "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterfallLandmarkChest",
+        NearRafeStash = "G5_3_1NearWaterfallLandmark";
     public const string CedrusTownIntro = Act5 + "CedrusTownIntro", ElwynianTownIntro = Act5 + "Elwallian/ElwynianTownIntro",
         HoodedMentorTownIntro = Act5 + "HoodedMentorTownIntro", CedrusTown = Act5 + "CedrusTown", ElwynianTown = Act5 + "Elwallian/Elwynian",
         HoodedMentorTown = Act5 + "HoodedMentorRampartEncampment", HoodedMentorTownHoodDown = Act5 + "HoodedMentorRampartEncampmentHoodDown";
@@ -1067,10 +1072,26 @@ public static class Poe2QuestObjects
     /// whether it gives nothing else (QuestChest.ot drop_slots 0).</summary>
     public sealed record QuestChest(string? Drop, string[] Flags, string[] DoneFlags, bool NoLoot);
 
+    public const string CradleLibrary = "Metadata/Terrain/Gallows/Act5/5_13/Objects/LibraryScrollChest";
+    public const string CradleScroll = "Metadata/Items/QuestItems/Gallows/Act5/CradleScroll";
+    public const string SirenRoom = "Metadata/Terrain/Gallows/Act4/4_3_2/Objects/";
+    public const string SirenShell = SirenRoom + "SirenCaveShellChest";
+    public const string SirenPearl = "Metadata/Items/QuestItems/Gallows/Act4/SirenPearl";
+
+    // The room places a controller, absent from Chests. Only its placement uses a clickable Karui chest.
+    // Keep the source id for the quest and never turn ordinary Karui chests or egg pods into quest chests.
+    public static string ChestTemplate(string placement) => placement.Equals(SirenShell, StringComparison.OrdinalIgnoreCase)
+        ? "Metadata/Chests/KaruiChest_01_Redwood" : placement;
+
     public static readonly IReadOnlyDictionary<string, QuestChest> Chests = new Dictionary<string, QuestChest>(StringComparer.OrdinalIgnoreCase)
     {
         // UnaLuteSeenLute is not "done": QuestStates 66 "You have spotted Una's lute ... Retrieve it for her", and
         // Lutebox.ot shows the box open only with UnaLuteQuestDeliveredLute.
+        // Only using the Twilight Doctrine completes the library marker. Opening its chest or carrying it does not.
+        [CradleLibrary] = new(CradleScroll, [], ["Act5CradleLibraryScrollHeld", "Act5CradleLibraryScrollUsed"], true),
+        [SirenShell] = new(SirenPearl, [], ["Act4SirenPearlHeld", "Act4SirenPearlGiven", "Act4SirenPearlRewardTaken"], true),
+        [RafeStash] = new(null, ["A5CisternRafeStashLooted", "Act5PrisonerSuppliesQuestComplete"],
+            ["A5CisternRafeStashLooted", "Act5PrisonerSuppliesQuestComplete"], false),
         [Lutebox] = new("Metadata/Items/QuestItems/Gallows/Act1/Lute", ["UnaLuteSeenLute"],
             ["UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute"], true),
         [BlacksmithChest] = new(null, [], [], false),   // what it gives: Poe2GemRewards
@@ -1101,6 +1122,7 @@ public static class Poe2QuestObjects
     {
         ["Metadata/Terrain/Gallows/Act4/4_3_1/Objects/MapPieceChestSpawner"] = MapPiece + "3",
         ["Metadata/Terrain/Gallows/Act4/4_7/Objects/MapPieceNest"] = MapPiece + "4",
+        [RafeStash + "Controller"] = RafeStash,
     };
 
     /// <summary>The quest chests a level places, as points, as objects or by a spawner: each with its chest type.</summary>
@@ -1109,10 +1131,10 @@ public static class Poe2QuestObjects
             .Where(o => Chests.ContainsKey(o.Type)).DistinctBy(o => (o.Type, o.X, o.Y));
 
     /// <summary>A quest chest of its chests.json type at a named point, opened when the character is past it.</summary>
-    public static ChestObjectPoe2 ChestOf(Poe2Chests.ChestType type, int x, int y, float rotation, IReadOnlySet<string> flags, Random random)
+    public static ChestObjectPoe2 ChestOf(Poe2Chests.ChestType type, int x, int y, float rotation, IReadOnlySet<string> flags, Random random, string? placement = null)
     {
         var q = !ToolsApart && string.Equals(type.Id, BlacksmithChest, StringComparison.OrdinalIgnoreCase)
-            ? new QuestChest(BenchTools, [], ["CraftingBenchToolsHeld", BenchToolsUsed], false) : Chests[type.Id];
+            ? new QuestChest(BenchTools, [], ["CraftingBenchToolsHeld", BenchToolsUsed], false) : Chests[placement ?? type.Id];
         var chest = Poe2Chests.Of(type, x, y, rotation, null, Poe2Chests.RarityOf(type, random)) with
         {
             QuestDrop = q.Drop, QuestFlags = q.Flags, NoLoot = q.NoLoot,

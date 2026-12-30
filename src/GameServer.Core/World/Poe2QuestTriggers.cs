@@ -308,12 +308,18 @@ public static class Poe2QuestTriggers
         // finished any more. Ours.
         if (Poe2QuestObjects.RisuFreedFirst && (flags.Contains("DefectorQuestGiveSeen") || flags.Contains("RisuRevealedTraitorsPassage")))
             follow = [.. follow, Poe2QuestObjects.RisuFreed];
+        // Ancient Vows (208/210) starts on picking up either relic, even before visiting the altar.
+        if (flags.Contains("MedallionSerpentClanHeld") || flags.Contains("MedallionHyenaClanHeld"))
+            follow = [.. follow, "OneMedallionHeld"];
         // The busts of the High Templar's Estate, found or already on their plinths.
         int busts = Enumerable.Range(1, 4).Count(n => flags.Contains($"DominusBustHeldBefore{n}"));
         for (int n = 1; n <= busts; n++) follow = [.. follow, $"DominusBustsHeldOrPlacedTotal{n}"];
         // The way down behind the Temple of Kopec's door is hidden without the second flag (LowerDoorTransition.ot), which no
         // client file sets; QuestStates 252 "You have used the key to open the entrance ... Enter it" needs the first: with it. Ours.
         if (flags.Contains("G3_12EntranceOpened")) follow = [.. follow, "ZigguratEntranceUnlocked"];
+        // Utopia (416) uses the encounter flag, not the introduction written by ClericArastas #0.
+        // Leave the third-piece cutoff to the journal, including on returning characters.
+        if (flags.Contains("ClericIntroductionSeen")) follow = [.. follow, "ArastasClericSeen"];
         // Torvian stands behind the church of Arastas, whose fight (QuestStates 344 "Survive the ambush.", a script of the server's
         // that is not served) comes before his (342): the ambush is over for who has met him. Rhodri appears with it. Ours.
         if (flags.Contains("ArastasGuardBossSeen")) follow = [.. follow, "AratasAmbushComplete"];
@@ -326,6 +332,35 @@ public static class Poe2QuestTriggers
         // QuestStates 655 "Pick up the Gemcrust Skull": the fight is over with the Heart and the Revulsion dead.
         if (flags.Contains("Act5BlightedCoreKilled") && flags.Contains("Act5BlightedBossKilled"))
             follow = [.. follow, "Act5BlightedCoreFightCompleteJustNow", "Act5BlightedCoreFightComplete"];
+        // Dear Veronica (628) requires a return and a used book. Pleasure and Pain (641) ends with
+        // Armando's own book. The tracker and the actual encounter use different kill flags.
+        if (flags.Contains("Act5GladiatorArenaBossKilled") && flags.Contains("CyclopsBossDropGiven") &&
+            flags.Contains("Act5GladiatorArenaRewardTaken") && flags.Contains("CyclopsBossSkillBookUsed"))
+            follow = [.. follow, "Act5GladiatorArenaQuestComplete"];
+        bool den = flags.Contains("Act5DenOfPleasureBossKilled") || flags.Contains("Act5DenOfPleasureBossKilledJustNow");
+        if (den)
+        {
+            follow = [.. follow, "Act5DenOfPleasureBossKilled"];
+            if (flags.Contains("DwarvenPipeBossSkillBookUsed")) follow = [.. follow, "Act5DenOfPleasureQuestComplete"];
+        }
+        // Rafe's leads (1898-1914). His map topics are optional after finding the corresponding places.
+        // Keep actual objectives separate from topics. Nothing in his conversation opens the chest.
+        if (flags.Contains("A5PrisonerIntroductionSeen") || flags.Contains("A5PrisonerIntroduction2Seen"))
+            follow = [.. follow, "Act5UndercroftRafeSeen"];
+        if (flags.Contains("A5PrisonerIntroduction2Seen"))
+        {
+            bool crypt = flags.Contains("Act5BlightedCoreFightComplete") ||
+                flags.Contains("Act5BlightedCoreKilled") && flags.Contains("Act5BlightedBossKilled");
+            bool treasure = flags.Contains("Act5PrisonerSuppliesQuestComplete");
+            if (crypt || flags.Contains("A5PrisonerBlightedCryptQuestMapSeen") || flags.Contains("A5PrisonerBlightedCryptQuestCompleteSeen"))
+                follow = [.. follow, "Act5UndercroftRafeCryptTopicDone"];
+            if (den || flags.Contains("A5PrisonerDenOfPleasureQuestMapSeen") || flags.Contains("A5PrisonerDenOfPleasureQuestCompleteSeen"))
+                follow = [.. follow, "Act5UndercroftRafeDenTopicDone"];
+            if (treasure || flags.Contains("Act5PrisonerSuppliesQuestMapSeen"))
+                follow = [.. follow, "Act5UndercroftRafeTreasureTopicDone"];
+            if (crypt) follow = [.. follow, "Act5UndercroftRafeCryptQuestDone"];
+            if (crypt && den && treasure) follow = [.. follow, "Act5UndercroftRafeQuestComplete"];
+        }
         // QuestStates 268 "The Large Soul Core near Alva is now retrievable": with both generators on (269 "activate two Generators").
         if (Poe2QuestMarkers.Generators.All(flags.Contains)) follow = [.. follow, "MachinariumAll3GeneratorsActive"];
         // The flags of WorldAreas that raise the level of an act's other areas, where the boss's own have another name. The two

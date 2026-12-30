@@ -105,6 +105,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (use.TargetId is not uint id || ChestIndex(id) is not int i) return null;
         if (_chests[i].Opened || _chests[i].Started || _chests[i].Locked || StillBuried(_chests[i])) return [];
+        if (_chests[i].TypePath == Poe2QuestObjects.RafeStash && !_questFlags.Contains(Poe2QuestObjects.NearRafeStash)) return [];
         if (TrialExpeditionsOn && IsChaosChest(i) && !CanApproachChaosChest(i, now)) return [];
         if (_chests[i].Breakable && GemUnusable(use.SkillId, now)) return [];
         CancelAttack(now);
@@ -139,8 +140,37 @@ public sealed partial class InstanceSessionPoe2
         _chestAction = null;
     }
 
+    private int? _guardedShell;
+    private int[] _shellGuards = [];
+
+    // Keep the room's spawn when the player can approach it. Offshore markers and markers across a
+    // wall use distinct nearby standing cells. Do not gate the chest on an impossible spawn.
+    private (int X, int Y)? ShellGuardCell(int k, double now, List<(int X, int Y)> taken)
+    {
+        var player = Walk.Cell(now);
+        bool Clear((int X, int Y) at) => Distance(player, at) is >= GuardsFromPlayer and <= PackFarthest
+            && WalkableCell(at.X, at.Y) && LineBlockedAt(player, at, _playerWalkable) is null
+            && taken.All(t => Distance(t, at) >= Poe2MonsterPacks.MembersApart);
+        var o = _monsters[k].Object;
+        var source = (o.GridX, o.GridY);
+        if (Clear(source) && StandingCell(k, source, now) is var spot && Clear(spot)) return spot;
+        foreach (int radius in new[] { PackNearest, GuardRing, GuardsFromPlayer })
+            for (int j = 0; j < 16; j++)
+            {
+                double angle = (j + taken.Count * 5) * Math.Tau / 16;
+                var at = (player.X + (int)Math.Round(radius * Math.Cos(angle)), player.Y + (int)Math.Round(radius * Math.Sin(angle)));
+                if (Clear(at) && StandingCell(k, at, now) is var cell && Clear(cell)) return cell;
+            }
+        return null;
+    }
+
     private IEnumerable<byte[]> ChestTick(double now)
     {
+        if (_guardedShell is int shell && _shellGuards.All(MonsterDead) && _playerLife > 0)
+        {
+            _guardedShell = null;
+            foreach (var m in OpenChest(shell)) yield return m;
+        }
         foreach (var m in UnlockCampChests()) yield return m;
         if (_chestAction is not { } p) yield break;
         PlaceOn(p.Way, now);
@@ -148,6 +178,29 @@ public sealed partial class InstanceSessionPoe2
         _chestAction = null;
         var chest = _chests[p.Chest];
         if (p.Swing ? !p.Way.Reaches : !Reached(p.Way, (chest.GridX, chest.GridY), chest.ObjectSize)) yield break;
+        if (chest.QuestDrop == Poe2QuestObjects.SirenPearl)
+        {
+            if (_guardedShell.HasValue || chest.Opened) yield break;
+            var guards = new List<int>();
+            var occupied = new List<(int X, int Y)>();
+            for (int k = 0; k < _monsters.Count; k++)
+            {
+                if (!_monsters[k].SirenAmbusher || MonsterDead(k)) continue;
+                if (_dormant[k])
+                {
+                    if (ShellGuardCell(k, now, occupied) is not { } at) continue;
+                    occupied.Add(at);
+                    foreach (var m in WakeDormant(k, at, now, emerge: false)) yield return m;
+                }
+                guards.Add(k);
+            }
+            if (guards.Count > 0)
+            {
+                _shellGuards = [.. guards];
+                _guardedShell = p.Chest;
+                yield break;
+            }
+        }
         foreach (var m in chest.Strongbox is null ? OpenChest(p.Chest) : StartStrongbox(p.Chest, now)) yield return m;
     }
 
